@@ -70,13 +70,14 @@ function simulate(seed, n, o = PLAY) {
     // messier = more balls are kicked across to the other side, so their paths cross and they swap places on the way
     const across = mess > 0 && rnd() < 0.35 + mess * 0.25;
     let tx = CUP.x + (across ? -Math.sign(sx || 1) * (0.3 + rnd() * aimX) : (rnd() * 2 - 1) * aimX); const tz = CUP.z + (rnd() * 2 - 1) * aimZ;
-    const d = Math.hypot(tx - sx, tz - sz), sp = (6.6 + rnd() * 2.0) * o.speed;
+    const d = Math.hypot(tx - sx, tz - sz); let sp = (6.6 + rnd() * 2.0) * o.speed;
+    if (HERO) sp = Math.max(sp, (0.22 * d * 1.45 + 2.2) * (0.92 + rnd() * 0.16) * Math.min(1, o.speed));   // 🧍 a far trophy: a harder kick, so the ball still gets there (the grass slows it)
     const curl = (rnd() * 2 - 1) * 0.9 * Math.min(mess, 2.5) * Math.min(1, o.speed);   // the ball bends left or right a little while it rolls
     balls.push({ team: i, t, x: sx, y: R, z: sz, vx: (tx - sx) / d * sp, vy: 0, vz: (tz - sz) / d * sp, curl, on: false, id: balls.length });
     kicks.push({ team: i, t });
     t += o.within / (n - 1) * (0.4 + rnd() * 0.9);
   }
-  const steps = Math.ceil((t + 3 + 22 / (7.6 * o.speed)) / DT), track = balls.map(() => new Float32Array(steps * 3));
+  const steps = Math.ceil((t + 3 + Math.max(22, HERO ? Math.abs(CUP.z - PZi(0)) * 1.4 : 0) / (7.6 * o.speed)) / DT), track = balls.map(() => new Float32Array(steps * 3));
   const touches = [], near = [], bumps = [], lands = [];
   let simT = 0, cupUp = true, fall = null;
   const lying = { ax: 0, az: 0, bx: 0, bz: 0, r: 0.3 * CUP.s };   // the fallen cup, as a fat stick on the grass
@@ -810,6 +811,7 @@ async function main() {
       fitTop = (4.35 * 0.66 + 1.2) * PS * HH();   // the top of the flags
       fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z + SH.pb), CUP.z + 7 * CUP.s - 9.5); }
     if (HERO && scene.fog) { const f = scene.fog; if (!f.base) f.base = [f.near, f.far]; f.near = f.base[0] + fitD; f.far = f.base[1] + fitD; }   // (the fog moves back with the camera)
+    var heroCupZ = CUP.z;
     const fitZ = (k) => (HERO ? fitD + k * 1.6 : 0), fitY = (k) => (HERO ? fitD * 0.36 + fitTop * 0.4 + 1 + k * 0.3 : 0), fitL = (k) => (HERO ? fitTop * 0.22 - 1.4 : 0);   // a higher camera looking down a little: less sky, more field
     const sm = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     const sky = LOOP && play ? Math.max(1 - sm(vt / DOWN), sm((simT - endT0) / UP)) : 0;   // 🔁 0 = the field, 1 = up at the sky
@@ -819,14 +821,19 @@ async function main() {
     if (HERO) {   // 🧍 Hero Kick camera: the trophy sits low on the screen (menu → "Trophy on the screen"), the heroes and flags fit above it
       const tH = Math.tan(CAM.fov * Math.PI / 360), tW = tH * Math.min(1.2, camera.aspect);
       const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), ez = PZi(NP - 1), pz = HK.z - SH.pb;
-      const aT = Math.atan(Math.max(0, Math.min(0.95, SH.tb)) * tH), aF = Math.atan(0.6 * tH);   // (the title needs the top of the picture)
-      let zc = Math.max(ez + half / tW * 1.12, CUP.z + 4 * CUP.s), yc = 0, phi = 0;
-      for (let it = 0; it < 120; it++) {
-        yc = 2 + 0.5 * (zc - pz);
-        phi = Math.atan2(yc, zc - CUP.z) - aT;
-        if (Math.atan2(yc - fitTop, zc - pz) >= phi - aF) break;
-        zc += 0.75;
+      const aT = Math.atan(Math.max(0, Math.min(0.95, SH.tb)) * tH), aF = Math.atan(0.5 * tH);   // (the title needs the top of the picture)
+      // the camera stands just far enough back for every hero; the flags sit just under the title (little sky) …
+      let zc = ez + half / tW * 1.12, yc = 2 + 0.5 * (zc - pz);
+      let phi = Math.atan2(yc - fitTop, zc - pz) + aF;
+      // … and the trophy goes where it shows low on the screen, then "Trophy forward / back" moves it (any amount);
+      // when it is moved very far forward the camera steps back so it stays in the picture
+      if (!play) {
+        const dn = phi + aT, extra = SH.cf + (() => { try { const c = camCtl(); return c.cup ? c.cz : 0; } catch (e) { return 0; } })();
+        heroCupZ = Math.max(pz + 2, (dn > 0.02 ? zc - yc / Math.tan(dn) : zc - 3) + extra);
       }
+      const maxDn = Math.atan(0.9 * tH);
+      for (let it = 0; it < 600 && Math.atan2(yc, zc - heroCupZ) - phi > maxDn; it++) { zc += 0.5; yc = 2 + 0.5 * (zc - pz); phi = Math.atan2(yc - fitTop, zc - pz) + aF; }
+      if (!play && Math.abs(heroCupZ - CUP.z) > 0.01) { CUP.z = heroCupZ; placeCup(); }
       zc += CAM.z - k * 0.8; yc += CAM.y;
       if (scene.fog && scene.fog.base) { scene.fog.near = scene.fog.base[0] + zc - 9.5; scene.fog.far = scene.fog.base[1] + zc - 9.5; }
       const lx = 0, ly2 = yc - Math.sin(phi) * 10, lz = zc - Math.cos(phi) * 10;
@@ -899,9 +906,9 @@ async function main() {
     const c = camCtl();
     CAM.fov = c.on ? c.fov : 50; CAM.z = c.on ? c.z : 0; CAM.y = c.on ? c.y : 0;
     const gap = c.on ? c.gap : 0.2, cz = (HERO ? HK.cupz + SH.cf : -1.5) + (c.cup ? c.cz : 0), cx = c.cup ? c.cx : 0, cs = (c.cup ? c.cs : 1) * (HERO ? HK.cup * SH.ts : 1);
-    const moved = gap !== GAP || cz !== CUP.z || cx !== CUP.x || cs !== CUP.s || (HERO && CUP.h !== SH.th);
+    const moved = gap !== GAP || (!HERO && cz !== CUP.z) || cx !== CUP.x || cs !== CUP.s || (HERO && CUP.h !== SH.th);
     if (HERO) CUP.h = SH.th;
-    GAP = gap; CUP.z = cz; CUP.x = cx; CUP.s = cs; CUP.r = 0.32 * cs;
+    GAP = gap; if (!HERO) CUP.z = cz; CUP.x = cx; CUP.s = cs; CUP.r = 0.32 * cs;
     $('camBody').hidden = !c.on; $('cupBody').hidden = !c.cup;
     $('camfovV').textContent = c.fov <= 50 ? 'Normal' : `+${Math.round((c.fov - 50) / 22 * 100)}% wider`;
     $('camzV').textContent = c.z === 0 ? 'Normal' : c.z < 0 ? `${-c.z} closer` : `${c.z} further back`;
@@ -965,8 +972,9 @@ async function main() {
       try { localStorage.setItem('fft_herokick_shape', JSON.stringify(SH)); } catch (e) { /* ignore */ }
       clearTimeout(st); st = setTimeout(() => { PS = ctl().size * HERO_X(); field.scale.x = SH.fw; R = -1; setBall(ctl().ball); showCam(); rebuild(); }, 250); };
     ids.forEach((id) => $(id).addEventListener('input', apply));
+    if ($('cfR')) { $('cfR').value = SH.cf; $('cfR').addEventListener('input', () => { $('cf').value = $('cfR').value; apply(); }); $('cf').addEventListener('input', () => { $('cfR').value = $('cf').value; }); }
     if (SH.bs !== 1) { R = -1; setBall(ctl().ball); }
-    $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); apply(); });
+    $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); if ($('cfR')) $('cfR').value = 0; apply(); });
   }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
   setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false);

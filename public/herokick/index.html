@@ -27,7 +27,7 @@
 
 <div class="menu" id="menu">
   <div class="card">
-    <h1>⚽ CUP KICK</h1>
+    <h1>🧍 HERO KICK</h1>
     <p class="muted">Pick the countries and press START. Then record your screen. Tap the screen any time for this menu.</p>
     <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
     <div class="teams" id="teams"></div>
@@ -79,9 +79,11 @@
         <label class="row"><span>⚽ Ball size (type any number): <b id="bsV"></b></span>
           <input type="number" id="bs" step="0.1" min="0.1" value="1" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
           <small style="color:#9fb0d6">1 = normal · 2 = twice as big · 0.5 = half · no top limit</small></label>
-        <label class="row"><span>🏆 Trophy nearer to you (type a number): <b id="cfV"></b></span>
+        <label class="row"><span>🏆 Trophy forward / back (slide or type any number): <b id="cfV"></b></span>
+          <input type="range" id="cfR" min="-20" max="40" step="0.5" value="0" style="width:100%">
+          <span class="ends"><i>⬆ Back (to the players)</i><i>Forward (to you) ⬇</i></span>
           <input type="number" id="cf" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
-          <small style="color:#9fb0d6">0 = normal · bigger number = nearer to you (balls roll longer, longer video) · minus = nearer to the players</small></label>
+          <small style="color:#9fb0d6">0 = normal · + = forward, nearer to you (balls roll longer, longer video) · − = back, nearer to the players · type bigger numbers to go further</small></label>
         <label class="row"><span>🧍 Players further back (type a number): <b id="pbV"></b></span>
           <input type="number" id="pb" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
           <small style="color:#9fb0d6">0 = normal · bigger number = further back · minus = nearer</small></label>
@@ -165,6 +167,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=47"></script>
+<script type="module" src="/cupkick/cupkick.js?v=49"></script>
 </body>
 </html>
