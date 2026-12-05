@@ -30,6 +30,7 @@
     <h1>🧍 HERO KICK</h1>
     <p class="muted">Pick the countries and press START. Then record your screen. Tap the screen any time for this menu.</p>
     <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
+    <label class="row"><span><input type="checkbox" id="fnOn" checked> 🏷 Name under the flag</span><select id="fnMode"><option value="short">Short — 3 letters (BRA, IND, USA)</option><option value="name">Full name (BRAZIL, INDIA)</option></select></label>
     <div class="teams" id="teams"></div>
     <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
     <div class="ctl">
@@ -167,6 +168,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=51"></script>
+<script type="module" src="/cupkick/cupkick.js?v=52"></script>
 </body>
 </html>

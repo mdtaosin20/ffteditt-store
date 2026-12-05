@@ -440,6 +440,22 @@ async function main() {
   const info = await (await fetch('/flags/flags.json?v=2')).json();
   const C = info.countries, idx = new Map(C.map((c, i) => [c.code, i]));
   const NAME = (code) => C[idx.get(code)].name;
+  // 🏷 the country's name under its flag (menu → "Name under the flag"): name = full name, short = 3 letters (FIFA style), off
+  const FIFA = { ar: 'ARG', br: 'BRA', fr: 'FRA', de: 'GER', es: 'ESP', pt: 'POR', it: 'ITA', gb: 'GBR', 'gb-eng': 'ENG', nl: 'NED', be: 'BEL', hr: 'CRO', ma: 'MAR', tr: 'TUR', pl: 'POL', us: 'USA', mx: 'MEX', jp: 'JPN', kr: 'KOR', cn: 'CHN', in: 'IND', id: 'IDN', bd: 'BAN', pk: 'PAK', sa: 'KSA', ae: 'UAE', qa: 'QAT', eg: 'EGY', ng: 'NGA', sn: 'SEN', gh: 'GHA', cm: 'CMR', za: 'RSA', au: 'AUS', ca: 'CAN', uy: 'URU', co: 'COL', cl: 'CHI', pe: 'PER', ec: 'ECU', py: 'PAR', ve: 'VEN', ch: 'SUI', at: 'AUT', se: 'SWE', no: 'NOR', dk: 'DEN', fi: 'FIN', ie: 'IRL', gr: 'GRE', ru: 'RUS', ua: 'UKR', rs: 'SRB', cz: 'CZE', ro: 'ROU', hu: 'HUN', ir: 'IRN', iq: 'IRQ', dz: 'ALG', tn: 'TUN', np: 'NEP', lk: 'SRI', my: 'MAS', th: 'THA', vn: 'VIE', ph: 'PHI', af: 'AFG', ci: 'CIV', ml: 'MLI', bf: 'BFA', jo: 'JOR', lb: 'LBN', sy: 'SYR', ps: 'PLE', nz: 'NZL', is: 'ISL', sc: 'SCO', 'gb-sct': 'SCO', 'gb-wls': 'WAL', pa: 'PAN', cr: 'CRC', jm: 'JAM', hn: 'HON', sv: 'SLV', bo: 'BOL', sk: 'SVK', si: 'SVN', bg: 'BUL', ba: 'BIH', al: 'ALB', ge: 'GEO', am: 'ARM', az: 'AZE', kz: 'KAZ', uz: 'UZB', kw: 'KUW', om: 'OMA', bh: 'BHR', ye: 'YEM', ke: 'KEN', et: 'ETH', tz: 'TAN', ug: 'UGA', ly: 'LBY', sd: 'SDN' };
+  let FNAME = 'short'; try { FNAME = localStorage.getItem('fft_' + GAME + '_fname') || 'short'; } catch (e) { /* ignore */ }
+  if (window.__FN) FNAME = window.__FN;
+  const tagText = (code) => (FNAME === 'short' ? FIFA[code] || NAME(code).replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() : NAME(code).toUpperCase());
+  const TAGUP = () => (FNAME === 'off' ? 0 : 0.5);   // the flag goes up a little to make room for the name
+  const nameTag = (code, y, p) => {   // a dark strip with white letters, just under the flag
+    if (FNAME === 'off') return;
+    const t = tagText(code);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.42), new THREE.MeshBasicMaterial({ map: tex(450, 126, (g, w, h) => {
+      g.fillStyle = '#0a0e1e'; g.fillRect(0, 0, w, h);
+      let fs = 70; g.font = `900 ${fs}px Arial Black, Arial, sans-serif`; while (g.measureText(t).width > w - 20 && fs > 22) { fs -= 2; g.font = `900 ${fs}px Arial Black, Arial, sans-serif`; }
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, w / 2, h / 2 + 3);
+    }) }));
+    m.position.set(0, y - 0.72, 0.005); m.scale.set(1 / HW(), 1 / HH(), 1); p.add(m);
+  };
   const drawFlag = (g, code, x, y, w, h) => { const i = idx.get(code); const fw = atlas.naturalWidth / info.cols, fh = fw * info.h / info.w; g.drawImage(atlas, (i % info.cols) * fw, Math.floor(i / info.cols) * fh, fw, fh, x, y, w, h); };
   // a shirt for any country: the two main colours of its flag
   const flagKit = (code) => {
@@ -577,9 +593,9 @@ async function main() {
     const eyes = [-ex, ex].map((x) => { const e = new THREE.Group(); e.position.set(x, ey, k.eye.z * HU);
       const pupil = new THREE.Mesh(eyeGeo, eyeMat); pupil.scale.set(0.052, 0.074, 1); e.add(pupil);
       const shine = new THREE.Mesh(eyeGeo, shineMat); shine.scale.set(0.02, 0.02, 1); shine.position.set(0.017, 0.028, 0.002); e.add(shine); p.add(e); return e; });
-    const fy = k.top * HU + 0.62;
+    const fy = k.top * HU + 0.62 + TAGUP();
     const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, fy, -0.01); frame.scale.set(1 / HW(), 1 / HH(), 1); p.add(frame);
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl); nameTag(code, fy, p);
     team.add(p);
     return { p, legL, legR, armL, armR, eyes, ex, ey, kicks: [], blinkAt: 1 + Math.random() * 3, look: new THREE.Vector2() };
   };
@@ -613,8 +629,8 @@ async function main() {
         p.add(e); return e;
       });
       const hair = box(0.82, 0.2, 0.78, std(['#2b1d14', '#111', '#5b3a1e', '#111', '#c9a26b', '#111'][i % 6])); hair.position.y = 3.15; p.add(hair);
-      const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, 4.05, -0.01); frame.scale.set(1 / HW(), 1 / HH(), 1); p.add(frame);
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, 4.05, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
+      const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, 4.05 + TAGUP(), -0.01); frame.scale.set(1 / HW(), 1 / HH(), 1); p.add(frame);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, 4.05 + TAGUP(), 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl); nameTag(code, 4.05 + TAGUP(), p);
       team.add(p);
       return { p, legL, legR, armL, armR, eyes, kicks: [], blinkAt: 1 + Math.random() * 3, look: new THREE.Vector2() };
     });
@@ -814,7 +830,7 @@ async function main() {
     var fitD = 0;
     var fitTop = 0;
     if (LAY) { const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), tv = Math.tan(CAM.fov * Math.PI / 360), tn = tv * Math.min(1.2, camera.aspect), ez = PZi(NP - 1);
-      fitTop = (HERO ? 4.35 * 0.66 + 1.2 : 4.6) * PS * HH();   // the top of the flags
+      fitTop = ((HERO ? 4.35 * 0.66 + 1.2 : 4.6) + TAGUP()) * PS * HH();   // the top of the flags
       fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z + SH.pb), CUP.z + 7 * CUP.s - 9.5); }
     if (LAY && scene.fog) { const f = scene.fog; if (!f.base) f.base = [f.near, f.far]; f.near = f.base[0] + fitD; f.far = f.base[1] + fitD; }   // (the fog moves back with the camera)
     var heroCupZ = CUP.z;
@@ -968,6 +984,14 @@ async function main() {
     let nt = 0; $('hname').addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => {
       try { localStorage.setItem('fft_herokick_name', $('hname').value.trim()); } catch (e) { /* ignore */ }
       play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); }, 400); });
+  }
+  if ($('fnOn')) {   // 🏷 the country's name under the flag: a switch (on / off) and full name or 3 letters
+    let kind = FNAME === 'off' ? 'short' : FNAME; try { kind = localStorage.getItem('fft_' + GAME + '_fkind') || kind; } catch (e) { /* ignore */ }
+    $('fnOn').checked = FNAME !== 'off'; $('fnMode').value = kind; $('fnMode').disabled = FNAME === 'off';
+    const setFn = () => { FNAME = $('fnOn').checked ? $('fnMode').value : 'off'; $('fnMode').disabled = !$('fnOn').checked;
+      try { localStorage.setItem('fft_' + GAME + '_fname', FNAME); localStorage.setItem('fft_' + GAME + '_fkind', $('fnMode').value); } catch (e) { /* ignore */ }
+      play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); };
+    $('fnOn').addEventListener('change', setFn); $('fnMode').addEventListener('change', setFn);
   }
   if ($('layOn')) {   // 📐 big-field layout on / off (the page opens again with it)
     $('layOn').checked = LAY; $('layBody').hidden = !LAY;
