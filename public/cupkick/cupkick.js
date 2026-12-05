@@ -139,8 +139,11 @@ function simulate(seed, n, o = PLAY) {
 }
 // exactly ONE ball knocks the cup over, a little after the kicks, with other balls close by at that moment
 function findPlay(n, want, o = PLAY) {
-  const start = (Math.random() * 1e9) | 0, travel = Math.abs(CUP.z - (HERO ? HK.z - SH.pb : PZ)) / (7.6 * o.speed);
-  const minT = 0.8 + travel + Math.min(1.5, o.within * 0.5), maxT = 0.8 + o.within + travel * 1.8 + 1;
+  const start = (Math.random() * 1e9) | 0, dist = Math.abs(CUP.z - (HERO ? HK.z - SH.pb : PZ));
+  // 🧍 Hero Kick kicks harder when the trophy is far (see simulate), and the grass slows the ball: the real time to get there
+  const hv = HERO ? Math.max(7.6 * o.speed, (0.22 * dist * 1.45 + 2.2) * Math.min(1, o.speed)) : 0;
+  const travel = HERO ? -Math.log(Math.max(0.05, 1 - 0.22 * dist / hv)) / 0.22 : dist / (7.6 * o.speed);
+  const minT = 0.8 + travel * (HERO ? 0.75 : 1) + Math.min(1.5, o.within * 0.5), maxT = 0.8 + o.within + travel * 1.8 + 1;
   // looks for a good play; if it takes long (rare settings), it asks for a little less mixing, so START never hangs
   const t0 = Date.now(); let easy = 0;
   for (let s = start; s < start + 60000; s++) {
