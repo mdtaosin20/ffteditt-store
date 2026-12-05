@@ -11,6 +11,8 @@ import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
 import { makeGrass } from '/game/grass.js?v=1';
+import { makeHeroKit } from '/game/hero.js?v=1';
+const HERO = document.documentElement.dataset.hero === '1';   // 🧍 Hero Kick: the FF T EDITT character plays instead of the kit players
 
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
@@ -526,8 +528,29 @@ async function main() {
   const box = (w, h, d, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.castShadow = true; m.receiveShadow = true; return m; };
   let players = [];
   const team = new THREE.Group(); scene.add(team);
+  let heroKit = null;
+  const HK = 0.66;   // hero units → player units
+  const buildHero = (code, i) => {
+    heroKit = heroKit || makeHeroKit();
+    const k = heroKit, p = new THREE.Group(); p.position.set(PX(i), 0, PZ); p.scale.setScalar(PS);
+    const part = (meshes) => { const g = new THREE.Group(); g.scale.setScalar(HK); meshes.forEach((m) => g.add(m.clone())); return g; };
+    p.add(part(k.body));
+    const limb = (meshes, x, y) => { const g = new THREE.Group(); g.position.set(x * HK, y * HK, 0); g.add(part(meshes)); p.add(g); return g; };
+    const legL = limb(k.legL, -k.hip.x, k.hip.y), legR = limb(k.legR, k.hip.x, k.hip.y);
+    const armL = limb(k.armL, -k.shoulder.x, k.shoulder.y), armR = limb(k.armR, k.shoulder.x, k.shoulder.y);
+    const ex = k.eye.x * HK, ey = k.eye.y * HK;
+    const eyes = [-ex, ex].map((x) => { const e = new THREE.Group(); e.position.set(x, ey, k.eye.z * HK);
+      const pupil = new THREE.Mesh(eyeGeo, eyeMat); pupil.scale.set(0.052, 0.074, 1); e.add(pupil);
+      const shine = new THREE.Mesh(eyeGeo, shineMat); shine.scale.set(0.02, 0.02, 1); shine.position.set(0.017, 0.028, 0.002); e.add(shine); p.add(e); return e; });
+    const fy = k.top * HK + 0.62;
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, fy, -0.01); p.add(frame);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); p.add(fl);
+    team.add(p);
+    return { p, legL, legR, armL, armR, eyes, ex, ey, kicks: [], blinkAt: 1 + Math.random() * 3, look: new THREE.Vector2() };
+  };
   const buildTeams = (codes) => {
     team.clear();
+    if (HERO) { players = codes.map((code, i) => buildHero(code, i)); return; }
     players = codes.map((code, i) => {
       const [sh, trim, shorts, socks] = flagKit(code), sk = skin[i % 6], p = new THREE.Group();
       p.position.set(PX(i), 0, PZ); p.scale.setScalar(PS);
@@ -676,7 +699,7 @@ async function main() {
       if (sec > pl.blinkAt + 0.14) pl.blinkAt = sec + 1.5 + Math.random() * 3;
       const blink = sec > pl.blinkAt && sec < pl.blinkAt + 0.14 ? 0.12 : 1;
       const since = play ? t - play.touchT : -1, wow = since > 0 && since < 0.9 ? 1.35 - Math.max(0, since - 0.6) : 1;
-      pl.eyes.forEach((e, k) => { e.position.x = (k ? 0.124 : -0.124) + pl.look.x; e.position.y = 2.775 + pl.look.y; e.scale.set(wow, blink * wow, 1); });
+      pl.eyes.forEach((e, k) => { e.position.x = (k ? 1 : -1) * (pl.ex || 0.124) + pl.look.x; e.position.y = (pl.ey || 2.775) + pl.look.y; e.scale.set(wow, blink * wow, 1); });
     });
   };
   const frame = (now) => {
@@ -960,7 +983,7 @@ main();
 /* ---------------------------------------------------------------- the phone app (install on the home screen, opens full screen) */
 (() => {
   const btn = $('install'), help = $('apphelp');
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/cupkick/sw.js', { scope: '/cupkick/' }).catch(() => {});
+  if (!HERO && 'serviceWorker' in navigator) navigator.serviceWorker.register('/cupkick/sw.js', { scope: '/cupkick/' }).catch(() => {});
   const inApp = matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (inApp) { help.textContent = '✅ Running as the Cup Kick app (full screen).'; return; }
   let ask = null;
