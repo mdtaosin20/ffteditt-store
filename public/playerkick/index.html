@@ -31,6 +31,7 @@
     <h1>⚽ PLAYER KICK</h1>
     <p class="muted">Pick the players and press START. Then record your screen. Tap the screen any time for this menu.</p>
     <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
+    <label class="row"><span>🔢 Shirt numbers</span><select id="nummode"><option value="diff">Different for every player (no two the same)</option><option value="rand">🎲 Random numbers (all different)</option><option value="off">No numbers</option><option value="real">Real numbers (can be the same)</option></select></label>
     <div class="teams" id="teams"></div>
     <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
     <div class="ctl">
@@ -168,6 +169,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/playerkick/playerkick.js?v=11"></script>
+<script type="module" src="/playerkick/playerkick.js?v=12"></script>
 </body>
 </html>

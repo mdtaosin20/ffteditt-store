@@ -459,6 +459,19 @@ async function main() {
   // the board above a player: his photo — or, without a photo, our own 3D-style player in his national shirt with his
   // number — and his name under it
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = (v) => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
+  // 🔢 shirt numbers (menu → "Shirt numbers"): diff = every player on the field gets his own number (no two the same),
+  // real = his real number (two players can have the same), off = no numbers
+  let NUMMODE = 'diff'; try { NUMMODE = localStorage.getItem('fft_playerkick_num') || 'diff'; } catch (e) { /* ignore */ }
+  let NUMS = new Map();
+  const setNums = (codes) => {
+    NUMS = new Map(); const used = new Set();
+    for (const c of codes) {
+      const want = NUMMODE === 'rand' ? 1 + Math.floor(Math.random() * 99) : PL(c).n || 10; let n = want;   // rand: a new random number every round
+      for (let d = 1; used.has(n) && d < 99; d++) { n = want + d <= 99 && !used.has(want + d) ? want + d : want - d >= 1 && !used.has(want - d) ? want - d : n; }
+      used.add(n); NUMS.set(c, n);
+    }
+  };
+  const numFor = (id) => (NUMMODE === 'off' ? '' : String(NUMMODE === 'real' ? PL(id).n : NUMS.get(id) || PL(id).n));
   const drawAvatar = (g, x0, y0, w, h, p, sk, hair) => {
     const [a, trim, shorts] = flagKit(p.c), shirt = a === 'stripes' ? '#ffffff' : a;
     const bg = a === 'stripes' ? '#74acdf' : a, gr = g.createLinearGradient(0, y0, 0, y0 + h);
@@ -474,7 +487,7 @@ async function main() {
     g.fillStyle = trim === '#ffffff' && shirt === '#ffffff' ? '#1e3a8a' : trim; g.fillRect(cx - tw / 2, ty, tw, h * 0.03);
     g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(cx + tw * 0.18, ty, tw * 0.32, h - (ty - y0));   // a little shade on one side (3D look)
     g.font = `bold ${Math.round(hs * 0.62)}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = a === 'stripes' ? '#111827' : (trim === shirt ? (shirt === '#ffffff' ? '#111' : '#fff') : trim); g.fillText(String(p.n), cx, ty + (h - (ty - y0)) * 0.48);
+    g.fillStyle = a === 'stripes' ? '#111827' : (trim === shirt ? (shirt === '#ffffff' ? '#111' : '#fff') : trim); g.fillText(numFor(p.id), cx, ty + (h - (ty - y0)) * 0.48);
     // head: skin, hair, eyes, smile
     g.fillStyle = sk; g.fillRect(cx - hs / 2, hy, hs, hs);
     g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(cx + hs * 0.28, hy, hs * 0.22, hs);
@@ -610,7 +623,7 @@ async function main() {
   let players = [];
   const team = new THREE.Group(); scene.add(team);
   const buildTeams = (codes) => {
-    team.clear();
+    team.clear(); setNums(codes);
     players = codes.map((code, i) => {
       const [sh, trim, shorts, socks] = flagKit(PL(code).c), sk = skin[i % 6], p = new THREE.Group();
       p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); if (LAY) p.rotation.y = Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
@@ -618,7 +631,7 @@ async function main() {
       const shirtM = new THREE.MeshStandardMaterial({ roughness: 0.85, map: tex(256, 256, (g, w, h) => {
         if (sh === 'stripes') { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#7dd3fc' : '#ffffff'; g.fillRect(k * 32, 0, 32, h); } } else { g.fillStyle = sh; g.fillRect(0, 0, w, h); }
         g.fillStyle = trim; g.fillRect(0, 0, w, 22);
-        g.fillStyle = sh === 'stripes' ? '#111827' : trim; g.font = 'bold 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(PL(code).n), w / 2, h / 2 + 14);
+        g.fillStyle = sh === 'stripes' ? '#111827' : trim; g.font = 'bold 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(numFor(code), w / 2, h / 2 + 14);
       }) });
       const leg = (sx) => { const g = new THREE.Group(); g.position.set(sx, 1.0, 0);
         const a = box(0.36, 0.62, 0.38, std(sk)); a.position.y = -0.31; g.add(a);
@@ -1072,6 +1085,10 @@ async function main() {
     if ($('cfR')) { $('cfR').value = SH.cf; $('cfR').addEventListener('input', () => { $('cf').value = $('cfR').value; apply(); }); $('cf').addEventListener('input', () => { $('cfR').value = $('cf').value; }); }
     if (SH.bs !== 1) { R = -1; setBall(ctl().ball); }
     $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); if ($('cfR')) $('cfR').value = 0; apply(); });
+  }
+  if ($('nummode')) {   // 🔢 shirt numbers
+    $('nummode').value = NUMMODE;
+    $('nummode').addEventListener('change', () => { NUMMODE = $('nummode').value; try { localStorage.setItem('fft_playerkick_num', NUMMODE); } catch (e) { /* ignore */ } play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
   }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
   setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false);
