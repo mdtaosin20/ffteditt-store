@@ -14,9 +14,9 @@ import { makeGrass } from '/game/grass.js?v=1';
 import { makeHeroKit } from '/game/hero.js?v=2';
 const HERO = document.documentElement.dataset.hero === '1';
 // 🧍 Hero Kick layout: big heroes, well apart, in a curve (a half-moon) around the trophy
-const HK = Object.assign({ size: 2.0, z: -12, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 3.5, cup: 1.6, ball: 1.4, wide: 3 }, HERO ? (window.__HK || {}) : {});
+const HK = Object.assign({ size: 2.0, z: -14, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 7, cup: 2, ball: 1.9, wide: 3 }, HERO ? (window.__HK || {}) : {});
 // 🧍 Hero Kick → menu "Hero, trophy & field": your own sizes (remembered on this phone)
-const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1 };
+const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1, bs: 1, cf: 0, pb: 0 };   // bs = ball size ×, cf = trophy nearer to you (+) / to the players (−), pb = players further back
 const SH = Object.assign({}, SH0);
 if (HERO) try { Object.assign(SH, JSON.parse(localStorage.getItem('fft_herokick_shape') || '{}')); } catch (e) { /* ignore */ }
 const HERO_X = () => (HERO ? HK.size * SH.hs : 1);
@@ -29,13 +29,13 @@ const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 const CLOSE = new URLSearchParams(location.search).has('closeup');
 let R = 0.45;   // ball size (menu → CONTROL → Ball size): 0.38 = small, 0.45 = a little bigger, 0.52 = big
-const CUP = { x: 0, z: HERO ? HK.cupz : -1.5, r: 0.32 * (HERO ? HK.cup * SH.ts : 1), s: HERO ? HK.cup * SH.ts : 1, h: HERO ? SH.th : 1 }, PZ = -19;   // the trophy: where it stands and how big (s) — menu → 🏆 Trophy
+const CUP = { x: 0, z: HERO ? HK.cupz + SH.cf : -1.5, r: 0.32 * (HERO ? HK.cup * SH.ts : 1), s: HERO ? HK.cup * SH.ts : 1, h: HERO ? SH.th : 1 }, PZ = -19;   // the trophy: where it stands and how big (s) — menu → 🏆 Trophy
 let PS = HERO_X();   // player size (menu → CONTROL): 1 = normal, 1.4 = bigger, 1.7 = biggest; bigger players stand further apart
 let NP = 6;   // how many players (menu: 2 … 6; Hero Kick 2 … 10)
 let GAP = 0.2;   // space between two players (menu → CONTROL → 📷 Camera & field)
 const CAM = { fov: 50, z: 0, y: 0 };   // camera: wider view, forward / back, up / down (same menu)
 const ARC = () => (HERO ? HK.arc * PS * SH.arc * SH.fw : 0);   // 🧍 Hero Kick: the heroes stand in a soft curve around the cup (the ends come a bit forward)
-const PZi = (i) => (HERO ? HK.z : PZ) + (NP > 1 ? ARC() * ((i - (NP - 1) / 2) / ((NP - 1) / 2)) ** 2 : 0);
+const PZi = (i) => (HERO ? HK.z - SH.pb : PZ) + (NP > 1 ? ARC() * ((i - (NP - 1) / 2) / ((NP - 1) / 2)) ** 2 : 0);
 const PX = (i) => { const u = i - (NP - 1) / 2, t = NP > 1 ? u / ((NP - 1) / 2) : 0; return u * (1.58 * PS * HW() + GAP + (HERO ? HK.gap : 0)) * (HERO ? SH.fw * (1 - HK.tuck * SH.arc * t * t) : 1); };   // heroes: the ends tuck in a little (they stand in a curve)   // a player is 1.58 wide (with arms): keep a small gap so they never touch
 const WALL = () => Math.max(6.2, PX(NP - 1) + 0.9);   // the side lines the balls bounce off
 const UP = 1.0, DOWN = 1.1;              // 🔁 loop: seconds the camera looks up at the sky at the end / comes down at the start
@@ -138,7 +138,7 @@ function simulate(seed, n, o = PLAY) {
 }
 // exactly ONE ball knocks the cup over, a little after the kicks, with other balls close by at that moment
 function findPlay(n, want, o = PLAY) {
-  const start = (Math.random() * 1e9) | 0, travel = Math.abs(CUP.z - (HERO ? HK.z : PZ)) / (7.6 * o.speed);
+  const start = (Math.random() * 1e9) | 0, travel = Math.abs(CUP.z - (HERO ? HK.z - SH.pb : PZ)) / (7.6 * o.speed);
   const minT = 0.8 + travel + Math.min(1.5, o.within * 0.5), maxT = 0.8 + o.within + travel * 1.8 + 1;
   // looks for a good play; if it takes long (rare settings), it asks for a little less mixing, so START never hangs
   const t0 = Date.now(); let easy = 0;
@@ -807,9 +807,9 @@ async function main() {
     var fitTop = 0;
     if (HERO) { const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), tv = Math.tan(CAM.fov * Math.PI / 360), tn = tv * Math.min(1.2, camera.aspect), ez = PZi(NP - 1);
       fitTop = (4.35 * 0.66 + 1.2) * PS * HH();   // the top of the flags
-      fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z)); }
+      fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z + SH.pb), CUP.z + 7 * CUP.s - 9.5); }
     if (HERO && scene.fog) { const f = scene.fog; if (!f.base) f.base = [f.near, f.far]; f.near = f.base[0] + fitD; f.far = f.base[1] + fitD; }   // (the fog moves back with the camera)
-    const fitZ = (k) => (HERO ? fitD + k * 1.6 : 0), fitY = (k) => (HERO ? fitD * 0.3 + fitTop * 0.3 + k * 0.3 : 0), fitL = (k) => (HERO ? fitD * 0.06 + fitTop * 0.3 - 1.6 : 0);
+    const fitZ = (k) => (HERO ? fitD + k * 1.6 : 0), fitY = (k) => (HERO ? fitD * 0.36 + fitTop * 0.4 + 1 + k * 0.3 : 0), fitL = (k) => (HERO ? fitTop * 0.22 - 1.4 : 0);   // a higher camera looking down a little: less sky, more field
     const sm = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     const sky = LOOP && play ? Math.max(1 - sm(vt / DOWN), sm((simT - endT0) / UP)) : 0;   // 🔁 0 = the field, 1 = up at the sky
     const cx = Math.sin(now / 3300) * 0.25 * (1 - sky), cy = 3.2 - k * 0.5 + CAM.y + fitY(k), cz = 9.5 - k * 2.2 + CAM.z + fitZ(k), ly = 2.6 - k * 0.6 + CAM.y * 0.6 + fitL(k);
@@ -864,7 +864,7 @@ async function main() {
     const c = JSON.parse(localStorage.getItem('fft_cupkick_ctl') || 'null');
     if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
   } catch (e) { /* ignore */ }
-  const setBall = (r) => { r *= HERO ? HK.ball : 1; if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
+  const setBall = (r) => { r *= HERO ? HK.ball * SH.bs : 1; if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
   // the channel name: redraw the grass and the LED board with it
   let themeNow = 'night';
   const setChannel = (name) => {
@@ -880,7 +880,7 @@ async function main() {
   const showCam = () => {
     const c = camCtl();
     CAM.fov = c.on ? c.fov : 50; CAM.z = c.on ? c.z : 0; CAM.y = c.on ? c.y : 0;
-    const gap = c.on ? c.gap : 0.2, cz = (HERO ? HK.cupz : -1.5) + (c.cup ? c.cz : 0), cx = c.cup ? c.cx : 0, cs = (c.cup ? c.cs : 1) * (HERO ? HK.cup * SH.ts : 1);
+    const gap = c.on ? c.gap : 0.2, cz = (HERO ? HK.cupz + SH.cf : -1.5) + (c.cup ? c.cz : 0), cx = c.cup ? c.cx : 0, cs = (c.cup ? c.cs : 1) * (HERO ? HK.cup * SH.ts : 1);
     const moved = gap !== GAP || cz !== CUP.z || cx !== CUP.x || cs !== CUP.s || (HERO && CUP.h !== SH.th);
     if (HERO) CUP.h = SH.th;
     GAP = gap; CUP.z = cz; CUP.x = cx; CUP.s = cs; CUP.r = 0.32 * cs;
@@ -939,14 +939,15 @@ async function main() {
       play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); }, 400); });
   }
   if (HERO && $('shape')) {   // 🧍 your own sizes: player tall / thick / big, trophy big / tall, field wide, curve
-    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc'];
-    const show = () => ids.forEach((id) => { $(id + 'V').textContent = `${Number($(id).value).toFixed(2).replace(/0$/, '')}×`; });
+    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc', 'bs', 'cf', 'pb'];
+    const show = () => ids.forEach((id) => { const v = Number($(id).value) || 0; $(id + 'V').textContent = id === 'cf' || id === 'pb' ? (v ? `${v > 0 ? '+' : ''}${v}` : 'Normal') : `${v.toFixed(2).replace(/0$/, '')}×`; });
     ids.forEach((id) => { $(id).value = SH[id]; });
     show();
-    let st = 0; const apply = () => { ids.forEach((id) => { SH[id] = Number($(id).value) || SH0[id]; }); show();
+    let st = 0; const apply = () => { ids.forEach((id) => { const v = Number($(id).value); SH[id] = Number.isFinite(v) && $(id).value !== '' ? v : SH0[id]; }); if (SH.bs <= 0) SH.bs = 0.1; show();
       try { localStorage.setItem('fft_herokick_shape', JSON.stringify(SH)); } catch (e) { /* ignore */ }
-      clearTimeout(st); st = setTimeout(() => { PS = ctl().size * HERO_X(); field.scale.x = SH.fw; showCam(); rebuild(); }, 250); };
+      clearTimeout(st); st = setTimeout(() => { PS = ctl().size * HERO_X(); field.scale.x = SH.fw; R = -1; setBall(ctl().ball); showCam(); rebuild(); }, 250); };
     ids.forEach((id) => $(id).addEventListener('input', apply));
+    if (SH.bs !== 1) { R = -1; setBall(ctl().ball); }
     $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); apply(); });
   }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once

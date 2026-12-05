@@ -73,6 +73,15 @@
         <label class="row"><span>Curve (the ends come forward): <b id="arcV"></b></span>
           <input type="range" id="arc" min="0" max="2.5" step="0.05" value="1">
           <span class="ends"><i>Straight line</i><i>Very round</i></span></label>
+        <label class="row"><span>⚽ Ball size (type any number): <b id="bsV"></b></span>
+          <input type="number" id="bs" step="0.1" min="0.1" value="1" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">1 = normal · 2 = twice as big · 0.5 = half · no top limit</small></label>
+        <label class="row"><span>🏆 Trophy nearer to you (type a number): <b id="cfV"></b></span>
+          <input type="number" id="cf" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">0 = normal · bigger number = nearer to you (balls roll longer, longer video) · minus = nearer to the players</small></label>
+        <label class="row"><span>🧍 Players further back (type a number): <b id="pbV"></b></span>
+          <input type="number" id="pb" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">0 = normal · bigger number = further back · minus = nearer</small></label>
       </div>
       <div class="cam">
         <label class="cam-h"><input type="checkbox" id="camOn"> 📷 Camera &amp; field <span class="cam-sw"></span></label>
@@ -153,6 +162,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=45"></script>
+<script type="module" src="/cupkick/cupkick.js?v=46"></script>
 </body>
 </html>
