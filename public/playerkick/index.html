@@ -13,7 +13,7 @@
 <link rel="manifest" href="/playerkick/manifest.json">
 <link rel="icon" href="/playerkick/icon-192.png">
 <link rel="apple-touch-icon" href="/playerkick/icon-180.png">
-<link rel="stylesheet" href="/playerkick/playerkick.css?v=4">
+<link rel="stylesheet" href="/playerkick/playerkick.css?v=5">
 </head>
 <body>
 <div id="stage">
@@ -30,7 +30,7 @@
   <div class="card">
     <h1>⚽ PLAYER KICK</h1>
     <p class="muted">Pick the players and press START. Then record your screen. Tap the screen any time for this menu.</p>
-    <label class="row"><span>How many players</span><select id="np"><option value="6">6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
+    <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
     <div class="teams" id="teams"></div>
     <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
     <div class="ctl">
@@ -48,6 +48,47 @@
         <select id="mess"><option value="0">Calm</option><option value="1">Normal</option><option value="2">Wild 🔥 (hard to guess)</option><option value="3">Very hard 🔥🔥 (watch it again!)</option><option value="4" selected>Extreme 🔥🔥🔥 (watch it 3–4 times!)</option></select></label>
       <label class="row"><span>Player size</span>
         <select id="size"><option value="1">Now (normal)</option><option value="1.4">Bigger (1.4×)</option><option value="1.7">Biggest (1.7×)</option></select></label>
+      <div class="cam" id="shape">
+        <label class="cam-h"><input type="checkbox" id="layOn" checked> 📐 Big field &amp; your own sizes <span class="cam-sw"></span></label>
+        <div id="layBody">
+        <div class="cam-r"><button type="button" id="shapeReset" class="ghost">↺ Normal</button></div>
+        <label class="row"><span>Player size (big): <b id="hsV"></b></span>
+          <input type="range" id="hs" min="0.5" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Smaller</i><i>Much bigger</i></span></label>
+        <label class="row"><span>Player height (tall): <b id="hhV"></b></span>
+          <input type="range" id="hh" min="0.7" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Shorter</i><i>Much taller</i></span></label>
+        <label class="row"><span>Player thickness (fat): <b id="hwV"></b></span>
+          <input type="range" id="hw" min="0.6" max="2" step="0.05" value="1">
+          <span class="ends"><i>Thinner</i><i>Much fatter</i></span></label>
+        <label class="row"><span>Trophy size: <b id="tsV"></b></span>
+          <input type="range" id="ts" min="0.4" max="5" step="0.1" value="1">
+          <span class="ends"><i>Smaller</i><i>5× bigger</i></span></label>
+        <label class="row"><span>Trophy height (tall): <b id="thV"></b></span>
+          <input type="range" id="th" min="0.6" max="3" step="0.05" value="1">
+          <span class="ends"><i>Shorter</i><i>Much taller</i></span></label>
+        <label class="row"><span>Field width (left / right): <b id="fwV"></b></span>
+          <input type="range" id="fw" min="0.8" max="3" step="0.05" value="1">
+          <span class="ends"><i>Narrower</i><i>Much wider</i></span></label>
+        <label class="row"><span>Curve (the ends come forward): <b id="arcV"></b></span>
+          <input type="range" id="arc" min="0" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Straight line</i><i>Very round</i></span></label>
+        <label class="row"><span>🏆 Trophy on the screen: <b id="tbV"></b></span>
+          <input type="range" id="tb" min="0" max="0.95" step="0.01" value="0.75">
+          <span class="ends"><i>Middle of the screen</i><i>Very bottom ⬇</i></span></label>
+        <label class="row"><span>⚽ Ball size (type any number): <b id="bsV"></b></span>
+          <input type="number" id="bs" step="0.1" min="0.1" value="1" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">1 = normal · 2 = twice as big · 0.5 = half · no top limit</small></label>
+        <label class="row"><span>🏆 Trophy forward / back (slide or type any number): <b id="cfV"></b></span>
+          <input type="range" id="cfR" min="-20" max="40" step="0.5" value="0" style="width:100%">
+          <span class="ends"><i>⬆ Back (to the players)</i><i>Forward (to you) ⬇</i></span>
+          <input type="number" id="cf" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">0 = normal · + = forward, nearer to you (balls roll longer, longer video) · − = back, nearer to the players · type bigger numbers to go further</small></label>
+        <label class="row"><span>🧍 Players further back (type a number): <b id="pbV"></b></span>
+          <input type="number" id="pb" step="1"  value="0" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700">
+          <small style="color:#9fb0d6">0 = normal · bigger number = further back · minus = nearer</small></label>
+      </div>
+      </div>
       <div class="cam">
         <label class="cam-h"><input type="checkbox" id="camOn"> 📷 Camera &amp; field <span class="cam-sw"></span></label>
         <div id="camBody" hidden>
@@ -127,6 +168,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/playerkick/playerkick.js?v=10"></script>
+<script type="module" src="/playerkick/playerkick.js?v=11"></script>
 </body>
 </html>
