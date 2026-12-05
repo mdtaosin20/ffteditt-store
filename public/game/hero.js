@@ -36,7 +36,8 @@ function bake(group) {
   return out;
 }
 
-export function makeHeroKit() {
+export function makeHeroKit(name = 'FF T EDITT') {
+  name = String(name || 'FF T EDITT').slice(0, 16);
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
   const skin = M('#f3d4bd', { roughness: 0.5 }), black = M('#17171a', { roughness: 0.65 }), hoodM = M('#141417', { roughness: 0.8 }), red = M('#d4141c', { roughness: 0.5 }),
     white = M('#f3f3f3', { roughness: 0.45 }), silver = M('#c9ccd2', { metalness: 0.9, roughness: 0.25 }), hair = M('#121216', { roughness: 0.4 }), hair2 = M('#22222a', { roughness: 0.4 }),
@@ -46,7 +47,7 @@ export function makeHeroKit() {
   const chestT = tex(512, 512, (g) => {
     crown(g, 256, 120, 1.3, '#f2f2f2');
     heart(g, 380, 150, 1.3, '#e3222b'); g.save(); g.strokeStyle = '#fff'; g.lineWidth = 4; for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(350 + i * 12, 110); g.lineTo(380 + i * 12, 190); g.stroke(); } g.restore(); heart(g, 380, 150, 0.7, '#1a1a1a');
-    g.fillStyle = '#ffffff'; g.font = 'italic 900 78px Impact, Arial Black, sans-serif'; g.textAlign = 'center'; g.fillText('FF T EDITT', 256, 290);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; let fs = 104; do { g.font = `italic 900 ${fs}px Impact, Arial Black, sans-serif`; fs -= 2; } while (fs > 30 && g.measureText(name).width > 420); g.fillText(name, 256, 290);   // the name on the chest (editable, shrinks to fit)
     heart(g, 256, 345, 0.75, '#e3222b');
   });
   const flamesT = tex(256, 512, (g, w, h) => { g.fillStyle = '#121214'; g.fillRect(0, 0, w, h);

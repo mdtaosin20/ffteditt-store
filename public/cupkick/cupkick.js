@@ -11,19 +11,32 @@ import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
 import { makeGrass } from '/game/grass.js?v=1';
-import { makeHeroKit } from '/game/hero.js?v=1';
-const HERO = document.documentElement.dataset.hero === '1';   // 🧍 Hero Kick: the FF T EDITT character plays instead of the kit players
+import { makeHeroKit } from '/game/hero.js?v=2';
+const HERO = document.documentElement.dataset.hero === '1';
+// 🧍 Hero Kick layout: big heroes, well apart, in a curve (a half-moon) around the trophy
+const HK = Object.assign({ size: 2.0, z: -12, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 3.5, cup: 1.6, ball: 1.4, wide: 3 }, HERO ? (window.__HK || {}) : {});
+// 🧍 Hero Kick → menu "Hero, trophy & field": your own sizes (remembered on this phone)
+const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1 };
+const SH = Object.assign({}, SH0);
+if (HERO) try { Object.assign(SH, JSON.parse(localStorage.getItem('fft_herokick_shape') || '{}')); } catch (e) { /* ignore */ }
+const HERO_X = () => (HERO ? HK.size * SH.hs : 1);
+const HW = () => (HERO ? SH.hw : 1), HH = () => (HERO ? SH.hh : 1);
+const MAXP = HERO ? 10 : 6;   // Hero Kick: up to 10 players
+const SW = HERO ? HK.wide : 1;   // Hero Kick: the stadium is wider (room for the big heroes)
+const heroName = () => { const el = document.getElementById('hname'); return (el && el.value.trim()) || 'FF T EDITT'; };   // 🧍 Hero Kick: the FF T EDITT character plays instead of the kit players
 
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
 const CLOSE = new URLSearchParams(location.search).has('closeup');
 let R = 0.45;   // ball size (menu → CONTROL → Ball size): 0.38 = small, 0.45 = a little bigger, 0.52 = big
-const CUP = { x: 0, z: -1.5, r: 0.32, s: 1 }, PZ = -19;   // the trophy: where it stands and how big (s) — menu → 🏆 Trophy
-let PS = 1;   // player size (menu → CONTROL): 1 = normal, 1.4 = bigger, 1.7 = biggest; bigger players stand further apart
-let NP = 6;   // how many players (menu: 2 … 6)
+const CUP = { x: 0, z: HERO ? HK.cupz : -1.5, r: 0.32 * (HERO ? HK.cup * SH.ts : 1), s: HERO ? HK.cup * SH.ts : 1, h: HERO ? SH.th : 1 }, PZ = -19;   // the trophy: where it stands and how big (s) — menu → 🏆 Trophy
+let PS = HERO_X();   // player size (menu → CONTROL): 1 = normal, 1.4 = bigger, 1.7 = biggest; bigger players stand further apart
+let NP = 6;   // how many players (menu: 2 … 6; Hero Kick 2 … 10)
 let GAP = 0.2;   // space between two players (menu → CONTROL → 📷 Camera & field)
 const CAM = { fov: 50, z: 0, y: 0 };   // camera: wider view, forward / back, up / down (same menu)
-const PX = (i) => (i - (NP - 1) / 2) * (1.58 * PS + GAP);   // a player is 1.58 wide (with arms): keep a small gap so they never touch
+const ARC = () => (HERO ? HK.arc * PS * SH.arc * SH.fw : 0);   // 🧍 Hero Kick: the heroes stand in a soft curve around the cup (the ends come a bit forward)
+const PZi = (i) => (HERO ? HK.z : PZ) + (NP > 1 ? ARC() * ((i - (NP - 1) / 2) / ((NP - 1) / 2)) ** 2 : 0);
+const PX = (i) => { const u = i - (NP - 1) / 2, t = NP > 1 ? u / ((NP - 1) / 2) : 0; return u * (1.58 * PS * HW() + GAP + (HERO ? HK.gap : 0)) * (HERO ? SH.fw * (1 - HK.tuck * SH.arc * t * t) : 1); };   // heroes: the ends tuck in a little (they stand in a curve)   // a player is 1.58 wide (with arms): keep a small gap so they never touch
 const WALL = () => Math.max(6.2, PX(NP - 1) + 0.9);   // the side lines the balls bounce off
 const UP = 1.0, DOWN = 1.1;              // 🔁 loop: seconds the camera looks up at the sky at the end / comes down at the start
 const SLOW = 1;                         // speed of the moment the cup is touched (1 = no slow motion)
@@ -37,7 +50,7 @@ const KITS = {   // known shirts; other countries get colours from their flag
   it: ['#1d4ed8', '#ffffff', '#ffffff', '#1d4ed8'], nl: ['#f97316', '#ffffff', '#f97316', '#f97316'], jp: ['#1e3a8a', '#ffffff', '#1e3a8a', '#1e3a8a'],
   mx: ['#15803d', '#ffffff', '#ffffff', '#dc2626'], ng: ['#16a34a', '#ffffff', '#16a34a', '#16a34a'], kr: ['#dc2626', '#111111', '#111111', '#dc2626'],
 };
-const DEFAULT = ['fr', 'br', 'tr', 'ar', 'pl', 'ma'];
+const DEFAULT = ['fr', 'br', 'tr', 'ar', 'pl', 'ma', 'de', 'es', 'pt', 'it'];
 const POPULAR = ['tr', 'br', 'fr', 'ar', 'pl', 'ma', 'us', 'gb', 'de', 'es', 'pt', 'it', 'in', 'pk', 'bd', 'dz', 'eg', 'sa', 'id', 'jp', 'kr', 'mx', 'nl', 'ng', 'ca'];
 
 const rng = (s) => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -53,7 +66,7 @@ function simulate(seed, n, o = PLAY) {
   let t = 0.8;
   const aimX = 2.4 - Math.min(mess, 2.6) * 0.5, aimZ = 1.1 - Math.min(mess, 2.6) * 0.2;   // messier = the balls are aimed closer together, so they crash more
   for (const i of order) {
-    const sx = PX(i) + 0.25 * PS, sz = PZ + 0.3 * PS + R + 0.06;   // in front of his right (kicking) foot
+    const sx = PX(i) + 0.25 * PS, sz = PZi(i) + 0.3 * PS + R + 0.06;   // in front of his right (kicking) foot
     // messier = more balls are kicked across to the other side, so their paths cross and they swap places on the way
     const across = mess > 0 && rnd() < 0.35 + mess * 0.25;
     let tx = CUP.x + (across ? -Math.sign(sx || 1) * (0.3 + rnd() * aimX) : (rnd() * 2 - 1) * aimX); const tz = CUP.z + (rnd() * 2 - 1) * aimZ;
@@ -125,7 +138,7 @@ function simulate(seed, n, o = PLAY) {
 }
 // exactly ONE ball knocks the cup over, a little after the kicks, with other balls close by at that moment
 function findPlay(n, want, o = PLAY) {
-  const start = (Math.random() * 1e9) | 0, travel = Math.abs(CUP.z - PZ) / (7.6 * o.speed);
+  const start = (Math.random() * 1e9) | 0, travel = Math.abs(CUP.z - (HERO ? HK.z : PZ)) / (7.6 * o.speed);
   const minT = 0.8 + travel + Math.min(1.5, o.within * 0.5), maxT = 0.8 + o.within + travel * 1.8 + 1;
   // looks for a good play; if it takes long (rare settings), it asks for a little less mixing, so START never hangs
   const t0 = Date.now(); let easy = 0;
@@ -292,8 +305,12 @@ async function main() {
     }
   });
   const fieldTex = groundTex('#2f8f34', '#287d2d', 'rgba(255,255,255,.9)');
-  const field = new THREE.Mesh(new THREE.PlaneGeometry(40, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(40 * SW, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
   field.rotation.x = -Math.PI / 2; field.position.z = -8; field.receiveShadow = true; scene.add(field);
+  // 🧍 Hero Kick: the camera can stand far back, so plain grass goes on under it (no black edge)
+  const apron = HERO ? new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#2b8530', roughness: 1 })) : null;
+  if (HERO) field.scale.x = SH.fw;
+  if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.02, 214.9); apron.receiveShadow = true; scene.add(apron); }
 // 🌱 3D grass blades on the field — only when "3D grass" is on in the menu (made the first time it is turned on).
   // The white lines stay free: the half-way line and the big circle.
   let grass = null, grassOn = false, lastTh = null;
@@ -307,26 +324,36 @@ async function main() {
   const standMat = new THREE.MeshStandardMaterial({ color: '#3a4050', roughness: 0.9 });
   const crowdCols = ['#f5c518', '#2563eb', '#e11d48', '#f8fafc', '#16a34a', '#f97316'];
   const stadium = new THREE.Group(); scene.add(stadium);   // stands, crowd, roof and lights (hidden on the beach and in the street)
-  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.5, 0.3), new THREE.MeshStandardMaterial({ roughness: 0.8 }), 3200);
+  const CROWD_MAX = Math.round(3200 * SW);
+  const crowd = new THREE.InstancedMesh(HERO ? new THREE.BoxGeometry(0.34, 0.3, 0.26).translate(0, -0.1, 0) : new THREE.BoxGeometry(0.34, 0.5, 0.3), new THREE.MeshStandardMaterial({ roughness: 0.8 }), CROWD_MAX);
+  // 🧍 Hero Kick: every fan in the stands is a small FF T EDITT hero (a head with a face and black hair on top of the coloured hoodie)
+  const crowdHeads = [];
+  if (HERO) {
+    const face = new THREE.MeshStandardMaterial({ roughness: 0.7, map: tex(64, 64, (g, w, h) => { g.fillStyle = '#f3d4bd'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b1b1b'; g.beginPath(); g.ellipse(22, 34, 5, 7, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(42, 34, 5, 7, 0, 0, 7); g.fill(); g.strokeStyle = '#1b1b1b'; g.lineWidth = 3; g.beginPath(); g.arc(32, 44, 8, 0.4, Math.PI - 0.4); g.stroke(); }) });
+    const skinM = new THREE.MeshStandardMaterial({ color: '#f3d4bd', roughness: 0.7 }), hairM = new THREE.MeshStandardMaterial({ color: '#141418', roughness: 0.5 });
+    crowdHeads.push(new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.25, 0.24).translate(0, 0.18, 0), [skinM, skinM, hairM, skinM, face, skinM], CROWD_MAX));
+    const spikes = new THREE.ConeGeometry(0.17, 0.16, 6).translate(0, 0.36, -0.01);   // fluffy black hair
+    crowdHeads.push(new THREE.InstancedMesh(spikes, hairM, CROWD_MAX));
+  }
   let ci = 0; const m4 = new THREE.Matrix4(), col = new THREE.Color(), crowdPos = [], crowdSlot = [];
   for (let r = 0; r < 16; r++) {
     const z = -22 - r * 1.1, y = 0.6 + r * 0.9;
-    const step = new THREE.Mesh(new THREE.BoxGeometry(40, 0.9, 1.1), standMat); step.position.set(0, y - 0.45, z); step.receiveShadow = true; stadium.add(step);
-    for (let k = 0; k < 96 && ci < 3200; k++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(40 * SW, 0.9, 1.1), standMat); step.position.set(0, y - 0.45, z); step.receiveShadow = true; stadium.add(step);
+    for (let k = 0; k < 96 * SW && ci < CROWD_MAX; k++) {
       if (R2() < 0.12) continue;
-      const x = -19 + k * 0.42 + (r % 2) * 0.2; crowdPos.push([x, y + 0.25, z, R2() * 6]);
-      m4.makeTranslation(x, y + 0.25, z); crowd.setMatrixAt(ci, m4); { const sl = (k * 7 + r * 3 + (R2() * 3 | 0)) % 6; crowdSlot.push(sl); crowd.setColorAt(ci, col.set(crowdCols[sl])); } ci++;
+      const x = -19 * SW + k * 0.42 + (r % 2) * 0.2; crowdPos.push([x, y + 0.25, z, R2() * 6]);
+      m4.makeTranslation(x, y + 0.25, z); crowd.setMatrixAt(ci, m4); for (const h of crowdHeads) h.setMatrixAt(ci, m4); { const sl = (k * 7 + r * 3 + (R2() * 3 | 0)) % 6; crowdSlot.push(sl); crowd.setColorAt(ci, col.set(crowdCols[sl])); } ci++;
     }
   }
-  crowd.count = ci; stadium.add(crowd);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(44, 0.8, 14), new THREE.MeshStandardMaterial({ color: '#141a2e' })); roof.position.set(0, 16.2, -32); stadium.add(roof);
+  crowd.count = ci; stadium.add(crowd); for (const h of crowdHeads) { h.count = ci; stadium.add(h); }
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(44 * SW, 0.8, 14), new THREE.MeshStandardMaterial({ color: '#141a2e' })); roof.position.set(0, 16.2, -32); stadium.add(roof);
   const lamps = new THREE.Group(); stadium.add(lamps);
-  for (let k = 0; k < 9; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.3), new THREE.MeshBasicMaterial({ color: '#fffbe6' })); l.position.set(-16 + k * 4, 15.6, -25.2); lamps.add(l); }
+  for (let k = 0; k < 9 * SW; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.3), new THREE.MeshBasicMaterial({ color: '#fffbe6' })); l.position.set(-16 * SW + k * 4, 15.6, -25.2); lamps.add(l); }
   const makeLed = () => { const t = tex(2048, 128, (g, w, h) => { g.fillStyle = '#0b1230'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23a'; g.font = 'bold 74px Arial'; g.textBaseline = 'middle'; const lt = WM ? '★ ' + WM + ' ★' : '★ FLAG CUP ★', step = g.measureText(lt).width + 90; for (let x = 30; x < w; x += step) g.fillText(lt, x, h / 2); });
 
-  t.wrapS = THREE.RepeatWrapping; t.repeat.set(2, 1); return t; };
+  t.wrapS = THREE.RepeatWrapping; t.repeat.set(2 * SW, 1); return t; };
   const ledTex = makeLed();
-  const led = new THREE.Mesh(new THREE.BoxGeometry(40, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: ledTex, emissive: '#fff', emissiveMap: ledTex, emissiveIntensity: 0.5 })); led.position.set(0, 0.45, -21); scene.add(led);
+  const led = new THREE.Mesh(new THREE.BoxGeometry(40 * SW, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: ledTex, emissive: '#fff', emissiveMap: ledTex, emissiveIntensity: 0.5 })); led.position.set(0, 0.45, -21); scene.add(led);
 
   /* ---------- places: night stadium, day stadium, sunset, beach, snow, street ---------- */
   const sky = (top, mid, low) => { const t = tex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, top); gr.addColorStop(0.55, mid); gr.addColorStop(1, low); g.fillStyle = gr; g.fillRect(0, 0, w, h); }); return t; };
@@ -388,7 +415,7 @@ async function main() {
     hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2];
     renderer.toneMappingExposure = th.exp;
     if (field.material.map) field.material.map.dispose();
-    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true;
+    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) apron.material.color.set(th.ground[1]);
     stadium.visible = th.stadium; lamps.visible = !!th.lamps;
     if (th.stand) standMat.color.set(th.stand);
     if (th.roof) roof.material.color.set(th.roof);
@@ -513,7 +540,7 @@ async function main() {
   const placeCup = () => {   // 🏆 the trophy moved or made bigger (menu): its stage, glow and ring go with it
     stage3.position.set(CUP.x, 0.03, CUP.z); stage3.scale.set(CUP.s, 1, CUP.s);
     glow.position.set(CUP.x, 0.04, CUP.z); glow.scale.setScalar(CUP.s);
-    ring.position.set(CUP.x, 0.45 * CUP.s, CUP.z); cupPivot.position.set(CUP.x, 0.06, CUP.z); cupPivot.scale.setScalar(CUP.s);
+    ring.position.set(CUP.x, 0.45 * CUP.s, CUP.z); cupPivot.position.set(CUP.x, 0.06, CUP.z); cupPivot.scale.set(CUP.s, CUP.s * CUP.h, CUP.s); ring.position.y = 0.45 * CUP.s * CUP.h;
   };
 
   /* ---------- players (our own blocky style), made again for each set of countries ---------- */
@@ -529,22 +556,22 @@ async function main() {
   let players = [];
   const team = new THREE.Group(); scene.add(team);
   let heroKit = null;
-  const HK = 0.66;   // hero units → player units
+  const HU = 0.66;   // hero units → player units
   const buildHero = (code, i) => {
-    heroKit = heroKit || makeHeroKit();
-    const k = heroKit, p = new THREE.Group(); p.position.set(PX(i), 0, PZ); p.scale.setScalar(PS);
-    const part = (meshes) => { const g = new THREE.Group(); g.scale.setScalar(HK); meshes.forEach((m) => g.add(m.clone())); return g; };
+    if (!heroKit || heroKit.name !== heroName()) { heroKit = makeHeroKit(heroName()); heroKit.name = heroName(); }
+    const k = heroKit, p = new THREE.Group(); p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); p.rotation.y = Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
+    const part = (meshes) => { const g = new THREE.Group(); g.scale.setScalar(HU); meshes.forEach((m) => g.add(m.clone())); return g; };
     p.add(part(k.body));
-    const limb = (meshes, x, y) => { const g = new THREE.Group(); g.position.set(x * HK, y * HK, 0); g.add(part(meshes)); p.add(g); return g; };
+    const limb = (meshes, x, y) => { const g = new THREE.Group(); g.position.set(x * HU, y * HU, 0); g.add(part(meshes)); p.add(g); return g; };
     const legL = limb(k.legL, -k.hip.x, k.hip.y), legR = limb(k.legR, k.hip.x, k.hip.y);
     const armL = limb(k.armL, -k.shoulder.x, k.shoulder.y), armR = limb(k.armR, k.shoulder.x, k.shoulder.y);
-    const ex = k.eye.x * HK, ey = k.eye.y * HK;
-    const eyes = [-ex, ex].map((x) => { const e = new THREE.Group(); e.position.set(x, ey, k.eye.z * HK);
+    const ex = k.eye.x * HU, ey = k.eye.y * HU;
+    const eyes = [-ex, ex].map((x) => { const e = new THREE.Group(); e.position.set(x, ey, k.eye.z * HU);
       const pupil = new THREE.Mesh(eyeGeo, eyeMat); pupil.scale.set(0.052, 0.074, 1); e.add(pupil);
       const shine = new THREE.Mesh(eyeGeo, shineMat); shine.scale.set(0.02, 0.02, 1); shine.position.set(0.017, 0.028, 0.002); e.add(shine); p.add(e); return e; });
-    const fy = k.top * HK + 0.62;
-    const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, fy, -0.01); p.add(frame);
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); p.add(fl);
+    const fy = k.top * HU + 0.62;
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, fy, -0.01); frame.scale.set(1 / HW(), 1 / HH(), 1); p.add(frame);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
     team.add(p);
     return { p, legL, legR, armL, armR, eyes, ex, ey, kicks: [], blinkAt: 1 + Math.random() * 3, look: new THREE.Vector2() };
   };
@@ -690,7 +717,7 @@ async function main() {
       if (play) {
         let best = -1, bt = -1; play.balls.forEach((b, k) => { if (b.team === i && b.t <= t && b.t > bt) { bt = b.t; best = k; } });
         if (best >= 0 && meshes[best]) { tx = meshes[best].position.x; tz = meshes[best].position.z; }
-        else { tx = pl.p.position.x; tz = PZ + 0.3 * PS + R; ty = 0.2; }   // before kicking: looks down at his ball
+        else { tx = pl.p.position.x; tz = PZi(i) + 0.3 * PS + R; ty = 0.2; }   // before kicking: looks down at his ball
       }
       pl.p.getWorldPosition(headV); headV.y += 2.75 * PS;
       tmpV.set(tx - headV.x, ty - headV.y, tz - headV.z).normalize();
@@ -771,13 +798,21 @@ async function main() {
       } else { cupPivot.position.set(CUP.x, 0.06, CUP.z); cup.position.set(0, 0, 0); cupPivot.quaternion.identity(); }
       ring.material.opacity = since > 0 && since < 0.6 ? 0.9 * (1 - since / 0.6) : 0; ring.scale.setScalar((since > 0 ? 1 + since * 3 : 1) * CUP.s);
       const jump = since > 0 && since < 3 ? 0.25 : 0.06;
-      for (let k = 0; k < ci; k++) { const [x, y, z, ph] = crowdPos[k]; m4.makeTranslation(x, y + Math.max(0, Math.sin(now / 140 + ph)) * jump, z); crowd.setMatrixAt(k, m4); }
-      crowd.instanceMatrix.needsUpdate = true;
+      for (let k = 0; k < ci; k++) { const [x, y, z, ph] = crowdPos[k]; m4.makeTranslation(x, y + Math.max(0, Math.sin(now / 140 + ph)) * jump, z); crowd.setMatrixAt(k, m4); for (const h of crowdHeads) h.setMatrixAt(k, m4); }
+      crowd.instanceMatrix.needsUpdate = true; for (const h of crowdHeads) h.instanceMatrix.needsUpdate = true;
     }
     const k = play ? Math.min(1, simT / endT0) : 0;
+    // 🧍 Hero Kick: the camera steps back until every hero (and his flag) fits the picture — more players = further back
+    var fitD = 0;
+    var fitTop = 0;
+    if (HERO) { const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), tv = Math.tan(CAM.fov * Math.PI / 360), tn = tv * Math.min(1.2, camera.aspect), ez = PZi(NP - 1);
+      fitTop = (4.35 * 0.66 + 1.2) * PS * HH();   // the top of the flags
+      fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z)); }
+    if (HERO && scene.fog) { const f = scene.fog; if (!f.base) f.base = [f.near, f.far]; f.near = f.base[0] + fitD; f.far = f.base[1] + fitD; }   // (the fog moves back with the camera)
+    const fitZ = (k) => (HERO ? fitD + k * 1.6 : 0), fitY = (k) => (HERO ? fitD * 0.3 + fitTop * 0.3 + k * 0.3 : 0), fitL = (k) => (HERO ? fitD * 0.06 + fitTop * 0.3 - 1.6 : 0);
     const sm = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     const sky = LOOP && play ? Math.max(1 - sm(vt / DOWN), sm((simT - endT0) / UP)) : 0;   // 🔁 0 = the field, 1 = up at the sky
-    const cx = Math.sin(now / 3300) * 0.25 * (1 - sky), cy = 3.2 - k * 0.5 + CAM.y, cz = 9.5 - k * 2.2 + CAM.z, ly = 2.6 - k * 0.6 + CAM.y * 0.6;
+    const cx = Math.sin(now / 3300) * 0.25 * (1 - sky), cy = 3.2 - k * 0.5 + CAM.y + fitY(k), cz = 9.5 - k * 2.2 + CAM.z + fitZ(k), ly = 2.6 - k * 0.6 + CAM.y * 0.6 + fitL(k);
     if (camera.fov !== CAM.fov) { camera.fov = CAM.fov; camera.updateProjectionMatrix(); }
     camera.position.set(cx, cy + (4.2 - cy) * sky, cz + (8.6 - cz) * sky); camera.lookAt(0, ly + (24 - ly) * sky, -10 + 4 * sky);
     if (CLOSE) { camera.position.set(0.2, 0.9, 1.4); camera.lookAt(0, 0.62, -1.5); }   // ?closeup=1: a close look at the trophy
@@ -800,9 +835,10 @@ async function main() {
   const sorted = [...POPULAR.filter((c) => idx.has(c)), ...C.map((c) => c.code).filter((c) => !POPULAR.includes(c)).sort((a, b) => NAME(a).localeCompare(NAME(b)))];
   const flagCss = (code) => { const i = idx.get(code), rows = Math.ceil(C.length / info.cols); return `background-size:${info.cols * 30}px ${rows * 22}px;background-position:${-(i % info.cols) * 30}px ${-Math.floor(i / info.cols) * 22}px`; };
   let saved = DEFAULT;
-  try { const s = JSON.parse(localStorage.getItem('fft_cupkick') || 'null'); if (Array.isArray(s) && s.length === 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
+  try { const s = JSON.parse(localStorage.getItem('fft_cupkick') || 'null'); if (Array.isArray(s) && s.length >= 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
   const selects = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = saved.length; i < MAXP; i++) saved = [...saved, DEFAULT.find((c) => !saved.includes(c)) || 'us'];
+  for (let i = 0; i < MAXP; i++) {
     const l = document.createElement('label'); const f = document.createElement('span'); f.className = 'fl';
     const s = document.createElement('select');
     s.innerHTML = sorted.map((c) => `<option value="${c}">${NAME(c)}</option>`).join('');
@@ -826,9 +862,9 @@ async function main() {
   $('bcol').innerHTML = Object.entries(BALL_GROUPS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('') + '<option value="rand">🎲 New colours every START (unlimited)</option>';
   try {
     const c = JSON.parse(localStorage.getItem('fft_cupkick_ctl') || 'null');
-    if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= 6) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
+    if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
   } catch (e) { /* ignore */ }
-  const setBall = (r) => { if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
+  const setBall = (r) => { r *= HERO ? HK.ball : 1; if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
   // the channel name: redraw the grass and the LED board with it
   let themeNow = 'night';
   const setChannel = (name) => {
@@ -844,8 +880,9 @@ async function main() {
   const showCam = () => {
     const c = camCtl();
     CAM.fov = c.on ? c.fov : 50; CAM.z = c.on ? c.z : 0; CAM.y = c.on ? c.y : 0;
-    const gap = c.on ? c.gap : 0.2, cz = -1.5 + (c.cup ? c.cz : 0), cx = c.cup ? c.cx : 0, cs = c.cup ? c.cs : 1;
-    const moved = gap !== GAP || cz !== CUP.z || cx !== CUP.x || cs !== CUP.s;
+    const gap = c.on ? c.gap : 0.2, cz = (HERO ? HK.cupz : -1.5) + (c.cup ? c.cz : 0), cx = c.cup ? c.cx : 0, cs = (c.cup ? c.cs : 1) * (HERO ? HK.cup * SH.ts : 1);
+    const moved = gap !== GAP || cz !== CUP.z || cx !== CUP.x || cs !== CUP.s || (HERO && CUP.h !== SH.th);
+    if (HERO) CUP.h = SH.th;
     GAP = gap; CUP.z = cz; CUP.x = cx; CUP.s = cs; CUP.r = 0.32 * cs;
     $('camBody').hidden = !c.on; $('cupBody').hidden = !c.cup;
     $('camfovV').textContent = c.fov <= 50 ? 'Normal' : `+${Math.round((c.fov - 50) / 22 * 100)}% wider`;
@@ -870,7 +907,7 @@ async function main() {
   setNeck($('neck').value);
   $('neck').addEventListener('change', () => { setNeck($('neck').value); try { localStorage.setItem('fft_cupkick_neck', $('neck').value); } catch (e) { /* ignore */ } });
   $('cupReset').addEventListener('click', () => { $('cupz').value = 0; $('cupx').value = 0; $('cups').value = 1; showCam(); });
-  showCtl(); PS = ctl().size; setBall(ctl().ball);
+  showCtl(); PS = ctl().size * HERO_X(); setBall(ctl().ball);
   $('ball').addEventListener('change', () => setBall(ctl().ball)); themeNow = ctl().place; setChannel(ctl().chan); applyTheme(themeNow); setQuality(ctl().quality);
   // 🎲 unlimited looks: a new stadium and/or new ball colours (shown under the place)
   let randBall = null;
@@ -895,7 +932,24 @@ async function main() {
   $('place').addEventListener('change', () => { themeNow = ctl().place; if (themeNow === 'rand') randTh = genStadium(newSeed()); applyTheme(themeNow); lookInfo(); });
   $('chan').addEventListener('change', () => setChannel(ctl().chan));
   $('quality').addEventListener('change', () => setQuality(ctl().quality));
-  $('size').addEventListener('change', () => { PS = ctl().size; play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
+  if (HERO && $('hname')) {   // 🧍 the name on the heroes' chest
+    try { const v = localStorage.getItem('fft_herokick_name'); if (v) $('hname').value = v; } catch (e) { /* ignore */ }
+    let nt = 0; $('hname').addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => {
+      try { localStorage.setItem('fft_herokick_name', $('hname').value.trim()); } catch (e) { /* ignore */ }
+      play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); }, 400); });
+  }
+  if (HERO && $('shape')) {   // 🧍 your own sizes: player tall / thick / big, trophy big / tall, field wide, curve
+    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc'];
+    const show = () => ids.forEach((id) => { $(id + 'V').textContent = `${Number($(id).value).toFixed(2).replace(/0$/, '')}×`; });
+    ids.forEach((id) => { $(id).value = SH[id]; });
+    show();
+    let st = 0; const apply = () => { ids.forEach((id) => { SH[id] = Number($(id).value) || SH0[id]; }); show();
+      try { localStorage.setItem('fft_herokick_shape', JSON.stringify(SH)); } catch (e) { /* ignore */ }
+      clearTimeout(st); st = setTimeout(() => { PS = ctl().size * HERO_X(); field.scale.x = SH.fw; showCam(); rebuild(); }, 250); };
+    ids.forEach((id) => $(id).addEventListener('input', apply));
+    $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); apply(); });
+  }
+  $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
   setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false);
   $('tstyle').addEventListener('change', () => { setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false); });
   $('kvol').addEventListener('change', () => { if (!$('snd').checked) return; snd.on = true; snd.start(); snd.kick(); });   // hear the new loudness at once
@@ -906,7 +960,7 @@ async function main() {
   fillWin();
   // 👥 how many players: the boxes for the others are hidden, the line-up is built again at once
   const setNP = () => {
-    NP = Math.max(2, Math.min(6, Number($('np').value) || 6));
+    NP = Math.max(2, Math.min(MAXP, Number($('np').value) || 6));
     selects.forEach((s, i) => { s.closest('label').hidden = i >= NP; });
     fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value));
   };
@@ -916,7 +970,7 @@ async function main() {
     // 🏭 Auto Shorts: countries with many football fans in the USA / Europe / Latin America (where Shorts earn most)
     const FANS = ['us', 'gb', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'br', 'ar', 'mx', 'ca', 'be', 'pl', 'se', 'no', 'hr', 'ch', 'dk', 'uy', 'co', 'jp'];
     const pool = (AUTO ? FANS.filter((c) => idx.has(c)) : sorted.slice(0, 40)).sort(() => Math.random() - 0.5), pick = [];
-    for (const c of pool) { if (pick.length >= 6) break; if (!pick.includes(c)) pick.push(c); }
+    for (const c of pool) { if (pick.length >= MAXP) break; if (!pick.includes(c)) pick.push(c); }
     selects.forEach((s, i) => { s.value = pick[i]; s.dispatchEvent(new Event('change')); });
   });
   const mv = setupMyVoice({ game: 'cupkick', after: $('snd').closest('label'), stage });
@@ -974,7 +1028,7 @@ async function main() {
   };
   stage.addEventListener('click', () => { if (!playing && !rec.active()) menu.hidden = false; });
   // a still picture behind the menu
-  buildTeams(saved);
+  buildTeams(saved.slice(0, NP));
   autoStart();   // 🏭 Auto Shorts: plays and records one round by itself (only with ?auto=…)
 }
 autoPrep('cupkick');

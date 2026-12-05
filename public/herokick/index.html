@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Hero Kick">
 <link rel="icon" href="/cupkick/icon-192.png">
 <link rel="apple-touch-icon" href="/cupkick/icon-180.png">
-<link rel="stylesheet" href="/cupkick/cupkick.css?v=9">
+<link rel="stylesheet" href="/cupkick/cupkick.css?v=10">
 </head>
 <body>
 <div id="stage">
@@ -29,7 +29,7 @@
   <div class="card">
     <h1>⚽ CUP KICK</h1>
     <p class="muted">Pick the countries and press START. Then record your screen. Tap the screen any time for this menu.</p>
-    <label class="row"><span>How many players</span><select id="np"><option value="6">6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
+    <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
     <div class="teams" id="teams"></div>
     <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
     <div class="ctl">
@@ -45,8 +45,35 @@
         <span class="ends"><i>🔇 Off</i><i>🔊 Very loud (300%)</i></span></label>
       <label class="row"><span>How messy (balls crash into each other)</span>
         <select id="mess"><option value="0">Calm</option><option value="1">Normal</option><option value="2">Wild 🔥 (hard to guess)</option><option value="3">Very hard 🔥🔥 (watch it again!)</option><option value="4" selected>Extreme 🔥🔥🔥 (watch it 3–4 times!)</option></select></label>
+      <label class="row"><span>🧍 Name on the shirt</span>
+        <input type="text" id="hname" maxlength="16" placeholder="FF T EDITT" value="FF T EDITT" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700"></label>
       <label class="row"><span>Player size</span>
         <select id="size"><option value="1">Now (normal)</option><option value="1.4">Bigger (1.4×)</option><option value="1.7">Biggest (1.7×)</option></select></label>
+      <div class="cam" id="shape">
+        <label class="cam-h" style="cursor:default">🧍 Hero, trophy &amp; field (your own sizes)</label>
+        <div class="cam-r"><button type="button" id="shapeReset" class="ghost">↺ Normal</button></div>
+        <label class="row"><span>Player size (big): <b id="hsV"></b></span>
+          <input type="range" id="hs" min="0.5" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Smaller</i><i>Much bigger</i></span></label>
+        <label class="row"><span>Player height (tall): <b id="hhV"></b></span>
+          <input type="range" id="hh" min="0.7" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Shorter</i><i>Much taller</i></span></label>
+        <label class="row"><span>Player thickness (fat): <b id="hwV"></b></span>
+          <input type="range" id="hw" min="0.6" max="2" step="0.05" value="1">
+          <span class="ends"><i>Thinner</i><i>Much fatter</i></span></label>
+        <label class="row"><span>Trophy size: <b id="tsV"></b></span>
+          <input type="range" id="ts" min="0.4" max="5" step="0.1" value="1">
+          <span class="ends"><i>Smaller</i><i>5× bigger</i></span></label>
+        <label class="row"><span>Trophy height (tall): <b id="thV"></b></span>
+          <input type="range" id="th" min="0.6" max="3" step="0.05" value="1">
+          <span class="ends"><i>Shorter</i><i>Much taller</i></span></label>
+        <label class="row"><span>Field width (left / right): <b id="fwV"></b></span>
+          <input type="range" id="fw" min="0.8" max="3" step="0.05" value="1">
+          <span class="ends"><i>Narrower</i><i>Much wider</i></span></label>
+        <label class="row"><span>Curve (the ends come forward): <b id="arcV"></b></span>
+          <input type="range" id="arc" min="0" max="2.5" step="0.05" value="1">
+          <span class="ends"><i>Straight line</i><i>Very round</i></span></label>
+      </div>
       <div class="cam">
         <label class="cam-h"><input type="checkbox" id="camOn"> 📷 Camera &amp; field <span class="cam-sw"></span></label>
         <div id="camBody" hidden>
@@ -126,6 +153,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=43"></script>
+<script type="module" src="/cupkick/cupkick.js?v=45"></script>
 </body>
 </html>
