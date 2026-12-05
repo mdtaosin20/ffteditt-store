@@ -14,9 +14,9 @@ import { makeGrass } from '/game/grass.js?v=1';
 import { makeHeroKit } from '/game/hero.js?v=2';
 const HERO = document.documentElement.dataset.hero === '1';
 // 🧍 Hero Kick layout: big heroes, well apart, in a curve (a half-moon) around the trophy
-const HK = Object.assign({ size: 2.0, z: -14, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 7, cup: 2, ball: 1.9, wide: 3 }, HERO ? (window.__HK || {}) : {});
+const HK = Object.assign({ size: 2.0, z: -14, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 10, cup: 2, ball: 1.9, wide: 3 }, HERO ? (window.__HK || {}) : {});
 // 🧍 Hero Kick → menu "Hero, trophy & field": your own sizes (remembered on this phone)
-const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1, bs: 1, cf: 0, pb: 0 };   // bs = ball size ×, cf = trophy nearer to you (+) / to the players (−), pb = players further back
+const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1, bs: 1, cf: 0, pb: 0, tb: 0.75 };   // tb = where the trophy sits on the screen (0 = middle, 0.95 = at the very bottom); bs = ball size ×, cf = trophy nearer to you (+) / to the players (−), pb = players further back
 const SH = Object.assign({}, SH0);
 if (HERO) try { Object.assign(SH, JSON.parse(localStorage.getItem('fft_herokick_shape') || '{}')); } catch (e) { /* ignore */ }
 const HERO_X = () => (HERO ? HK.size * SH.hs : 1);
@@ -308,7 +308,8 @@ async function main() {
   const field = new THREE.Mesh(new THREE.PlaneGeometry(40 * SW, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
   field.rotation.x = -Math.PI / 2; field.position.z = -8; field.receiveShadow = true; scene.add(field);
   // 🧍 Hero Kick: the camera can stand far back, so plain grass goes on under it (no black edge)
-  const apron = HERO ? new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#2b8530', roughness: 1 })) : null;
+  const stripeTex = (a, b) => { const t = tex(16, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 400 / (2 * 46 / 16)); return t; };
+  const apron = HERO ? new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ map: stripeTex('#2f8f34', '#287d2d'), roughness: 1 })) : null;   // (the same grass stripes as the field)
   if (HERO) field.scale.x = SH.fw;
   if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.02, 214.9); apron.receiveShadow = true; scene.add(apron); }
 // 🌱 3D grass blades on the field — only when "3D grass" is on in the menu (made the first time it is turned on).
@@ -415,7 +416,7 @@ async function main() {
     hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2];
     renderer.toneMappingExposure = th.exp;
     if (field.material.map) field.material.map.dispose();
-    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) apron.material.color.set(th.ground[1]);
+    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) { apron.material.map.dispose(); apron.material.map = stripeTex(th.ground[0], th.ground[1]); apron.material.needsUpdate = true; }
     stadium.visible = th.stadium; lamps.visible = !!th.lamps;
     if (th.stand) standMat.color.set(th.stand);
     if (th.roof) roof.material.color.set(th.roof);
@@ -815,6 +816,23 @@ async function main() {
     const cx = Math.sin(now / 3300) * 0.25 * (1 - sky), cy = 3.2 - k * 0.5 + CAM.y + fitY(k), cz = 9.5 - k * 2.2 + CAM.z + fitZ(k), ly = 2.6 - k * 0.6 + CAM.y * 0.6 + fitL(k);
     if (camera.fov !== CAM.fov) { camera.fov = CAM.fov; camera.updateProjectionMatrix(); }
     camera.position.set(cx, cy + (4.2 - cy) * sky, cz + (8.6 - cz) * sky); camera.lookAt(0, ly + (24 - ly) * sky, -10 + 4 * sky);
+    if (HERO) {   // 🧍 Hero Kick camera: the trophy sits low on the screen (menu → "Trophy on the screen"), the heroes and flags fit above it
+      const tH = Math.tan(CAM.fov * Math.PI / 360), tW = tH * Math.min(1.2, camera.aspect);
+      const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), ez = PZi(NP - 1), pz = HK.z - SH.pb;
+      const aT = Math.atan(Math.max(0, Math.min(0.95, SH.tb)) * tH), aF = Math.atan(0.6 * tH);   // (the title needs the top of the picture)
+      let zc = Math.max(ez + half / tW * 1.12, CUP.z + 4 * CUP.s), yc = 0, phi = 0;
+      for (let it = 0; it < 120; it++) {
+        yc = 2 + 0.5 * (zc - pz);
+        phi = Math.atan2(yc, zc - CUP.z) - aT;
+        if (Math.atan2(yc - fitTop, zc - pz) >= phi - aF) break;
+        zc += 0.75;
+      }
+      zc += CAM.z - k * 0.8; yc += CAM.y;
+      if (scene.fog && scene.fog.base) { scene.fog.near = scene.fog.base[0] + zc - 9.5; scene.fog.far = scene.fog.base[1] + zc - 9.5; }
+      const lx = 0, ly2 = yc - Math.sin(phi) * 10, lz = zc - Math.cos(phi) * 10;
+      camera.position.set(cx + (cx - cx) * sky, yc + (4.2 - yc) * sky, zc + (8.6 - zc) * sky);
+      camera.lookAt(lx, ly2 + (24 - ly2) * sky, lz + (-6 - lz) * sky);
+    }
     if (CLOSE) { camera.position.set(0.2, 0.9, 1.4); camera.lookAt(0, 0.62, -1.5); }   // ?closeup=1: a close look at the trophy
     for (const o of extras.children) if (o.userData.fall) { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - 0.03; if (y < 0) y = 18; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(now / 900 + i) * 0.004); } p.needsUpdate = true; }
     updateEyes(now);
@@ -939,8 +957,8 @@ async function main() {
       play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); }, 400); });
   }
   if (HERO && $('shape')) {   // 🧍 your own sizes: player tall / thick / big, trophy big / tall, field wide, curve
-    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc', 'bs', 'cf', 'pb'];
-    const show = () => ids.forEach((id) => { const v = Number($(id).value) || 0; $(id + 'V').textContent = id === 'cf' || id === 'pb' ? (v ? `${v > 0 ? '+' : ''}${v}` : 'Normal') : `${v.toFixed(2).replace(/0$/, '')}×`; });
+    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc', 'bs', 'cf', 'pb', 'tb'];
+    const show = () => ids.forEach((id) => { const v = Number($(id).value) || 0; $(id + 'V').textContent = id === 'tb' ? `${Math.round(v * 100)}% down` : id === 'cf' || id === 'pb' ? (v ? `${v > 0 ? '+' : ''}${v}` : 'Normal') : `${v.toFixed(2).replace(/0$/, '')}×`; });
     ids.forEach((id) => { $(id).value = SH[id]; });
     show();
     let st = 0; const apply = () => { ids.forEach((id) => { const v = Number($(id).value); SH[id] = Number.isFinite(v) && $(id).value !== '' ? v : SH0[id]; }); if (SH.bs <= 0) SH.bs = 0.1; show();
