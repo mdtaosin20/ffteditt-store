@@ -107,6 +107,11 @@ function games_list(): array
                     'tags' => ['football', 'flags', 'arcade'], 'thumb' => '/assets/site/herokick.jpg',
                     'desc' => 'Cup Kick with the FF T EDITT hero: six heroes with country flags kick their balls at the cup — only one touches it.',
                     'autoplay' => true, 'pace' => 'normal', 'detail' => '3D · 6 FF T EDITT heroes · for short videos (not for 24/7 lives)'],
+        'numkick' => ['id' => 14, 'key' => 'numkick', 'name' => 'Number Kick', 'url' => '/numkick/', 'settings' => '/numkick/',
+                    'title' => 'Number Kick · Which Number Touches the Cup?', 'category' => 'football',
+                    'tags' => ['football', 'numbers', 'arcade'], 'thumb' => '/assets/site/numkick.jpg',
+                    'desc' => 'Number Buddies with a big number on the shirt kick their balls at the cup — only one touches it.',
+                    'autoplay' => true, 'pace' => 'normal', 'detail' => '3D · Number Buddies (numbers only) · for short videos (not for 24/7 lives)'],
         'race'  => ['id' => 7, 'key' => 'race', 'name' => 'Flag Race', 'url' => '/race/', 'settings' => 'race.php',
                     'title' => 'Flag Race', 'category' => 'countries',
                     'tags' => ['countries', 'race', 'chat'], 'thumb' => '/assets/site/race.jpg',
@@ -151,6 +156,7 @@ function game_of_url(string $url): string
     if (preg_match('#/cupkick/?(\?|$)#', $path)) return 'cupkick';
     if (preg_match('#/actionkick/?(\?|$)#', $path)) return 'actionkick';
     if (preg_match('#/playerkick/?(\?|$)#', $path)) return 'playerkick';
+    if (preg_match('#/numkick/?(\?|$)#', $path)) return 'numkick';
     if (preg_match('#/herokick/?(\?|$)#', $path)) return 'herokick';
     if (preg_match('#/snake/?(\?|$)#', $path)) return 'snake';
     return preg_match('#/flags/?(\?|$)#', $path) ? 'flags' : 'ball';

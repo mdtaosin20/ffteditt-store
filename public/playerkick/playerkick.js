@@ -1117,7 +1117,7 @@ async function main() {
     const presets = ['9:16', '4:5', '1:1', '16:9', '3:4'], cur = `${RAT.w}:${RAT.h}`;
     $('ratSel').value = RAT.pct ? 'pct' : presets.includes(cur) ? cur : 'custom'; $('ratT').value = RAT.t; $('ratB').value = RAT.b; $('ratW').value = RAT.w; $('ratH').value = RAT.h; $('ratAuto').checked = RAT.auto; $('ratPos').value = RAT.pos;
     const show = () => { const v = $('ratSel').value; $('ratCustom').style.display = v === 'custom' ? 'flex' : 'none'; $('ratPct').style.display = v === 'pct' ? '' : 'none';
-      $('ratAutoRow').style.display = v === 'pct' ? 'none' : ''; $('ratPosRow').style.display = $('ratAuto').checked || v === 'pct' ? 'none' : ''; };
+      $('ratAutoRow').style.display = v === 'pct' ? 'none' : 'flex'; $('ratPosRow').style.display = $('ratAuto').checked || v === 'pct' ? 'none' : ''; };
     const save = () => {
       RAT.pct = $('ratSel').value === 'pct'; RAT.t = Number($('ratT').value) || 0; RAT.b = Number($('ratB').value) || 0;
       if (!RAT.pct && $('ratSel').value !== 'custom') { const [a, b] = $('ratSel').value.split(':').map(Number); $('ratW').value = a; $('ratH').value = b; }

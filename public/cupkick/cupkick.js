@@ -12,8 +12,10 @@ import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
 import { makeGrass } from '/game/grass.js?v=1';
 import { makeHeroKit } from '/game/hero.js?v=2';
+import { makeNumKid } from '/game/numkid.js?v=1';
 const HERO = document.documentElement.dataset.hero === '1';
-const GAME = HERO ? 'herokick' : document.documentElement.dataset.game || 'cupkick';
+const NUMK = document.documentElement.dataset.num === '1';   // 🔢 Number Kick: Number Buddies with only a number on the shirt
+const GAME = NUMK ? 'numkick' : HERO ? 'herokick' : document.documentElement.dataset.game || 'cupkick';
 // 📐 the big-field layout (Hero Kick style: up to 10 players, wide stadium, little sky, your own sizes); always on in Hero Kick, a menu switch elsewhere
 const LAY = HERO || (() => { try { return localStorage.getItem('fft_' + GAME + '_layout') !== '0'; } catch (e) { return true; } })();
 // 🧍 Hero Kick layout: big heroes, well apart, in a curve (a half-moon) around the trophy
@@ -467,6 +469,7 @@ async function main() {
   const FIFA = { ar: 'ARG', br: 'BRA', fr: 'FRA', de: 'GER', es: 'ESP', pt: 'POR', it: 'ITA', gb: 'GBR', 'gb-eng': 'ENG', nl: 'NED', be: 'BEL', hr: 'CRO', ma: 'MAR', tr: 'TUR', pl: 'POL', us: 'USA', mx: 'MEX', jp: 'JPN', kr: 'KOR', cn: 'CHN', in: 'IND', id: 'IDN', bd: 'BAN', pk: 'PAK', sa: 'KSA', ae: 'UAE', qa: 'QAT', eg: 'EGY', ng: 'NGA', sn: 'SEN', gh: 'GHA', cm: 'CMR', za: 'RSA', au: 'AUS', ca: 'CAN', uy: 'URU', co: 'COL', cl: 'CHI', pe: 'PER', ec: 'ECU', py: 'PAR', ve: 'VEN', ch: 'SUI', at: 'AUT', se: 'SWE', no: 'NOR', dk: 'DEN', fi: 'FIN', ie: 'IRL', gr: 'GRE', ru: 'RUS', ua: 'UKR', rs: 'SRB', cz: 'CZE', ro: 'ROU', hu: 'HUN', ir: 'IRN', iq: 'IRQ', dz: 'ALG', tn: 'TUN', np: 'NEP', lk: 'SRI', my: 'MAS', th: 'THA', vn: 'VIE', ph: 'PHI', af: 'AFG', ci: 'CIV', ml: 'MLI', bf: 'BFA', jo: 'JOR', lb: 'LBN', sy: 'SYR', ps: 'PLE', nz: 'NZL', is: 'ISL', sc: 'SCO', 'gb-sct': 'SCO', 'gb-wls': 'WAL', pa: 'PAN', cr: 'CRC', jm: 'JAM', hn: 'HON', sv: 'SLV', bo: 'BOL', sk: 'SVK', si: 'SVN', bg: 'BUL', ba: 'BIH', al: 'ALB', ge: 'GEO', am: 'ARM', az: 'AZE', kz: 'KAZ', uz: 'UZB', kw: 'KUW', om: 'OMA', bh: 'BHR', ye: 'YEM', ke: 'KEN', et: 'ETH', tz: 'TAN', ug: 'UGA', ly: 'LBY', sd: 'SDN' };
   let FNAME = 'short'; try { FNAME = localStorage.getItem('fft_' + GAME + '_fname') || 'short'; } catch (e) { /* ignore */ }
   if (window.__FN) FNAME = window.__FN;
+  if (NUMK) FNAME = 'off';   // no flags, no names
   const tagText = (code) => (FNAME === 'short' ? FIFA[code] || NAME(code).replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() : NAME(code).toUpperCase());
   const TAGUP = () => (FNAME === 'off' ? 0 : 0.5);   // the flag goes up a little to make room for the name
   const nameTag = (code, y, p) => {   // a dark strip with white letters, just under the flag
@@ -603,6 +606,19 @@ async function main() {
   let players = [];
   const team = new THREE.Group(); scene.add(team);
   let heroKit = null;
+  // 🔢 Number Kick: each player box has a number (menu); the country code stays only as the player's inner id
+  const NUM0 = [7, 10, 3, 9, 11, 23, 5, 14, 8, 21];
+  let NUMSET = NUM0.slice();
+  try { const v = JSON.parse(localStorage.getItem('fft_numkick_nums') || 'null'); if (Array.isArray(v)) v.forEach((n, i) => { if (i < 10 && Number.isFinite(Number(n))) NUMSET[i] = Number(n); }); } catch (e) { /* ignore */ }
+  let slotOf = new Map();   // code → its box number (set when the team is built)
+  const numOf = (code) => NUMSET[slotOf.has(code) ? slotOf.get(code) : 0];
+  const DISP = (code) => (NUMK ? `Number ${numOf(code)}` : NAME(code));
+  const buildKid = (code, i) => {
+    const k = makeNumKid(i, numOf(code)), p = new THREE.Group(); p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); p.rotation.y = Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
+    const g = new THREE.Group(); g.scale.setScalar(HU * 1.15); g.add(k.root); p.add(g);   // (a Number Buddy is a bit smaller than a hero)
+    team.add(p);
+    return { p, legL: k.legL, legR: k.legR, armL: k.armL, armR: k.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2() };
+  };
   const HU = 0.66;   // hero units → player units
   const buildHero = (code, i) => {
     if (!heroKit || heroKit.name !== heroName()) { heroKit = makeHeroKit(heroName()); heroKit.name = heroName(); }
@@ -624,6 +640,8 @@ async function main() {
   };
   const buildTeams = (codes) => {
     team.clear();
+    slotOf = new Map(codes.map((c, i) => [c, i]));
+    if (NUMK) { players = codes.map((code, i) => buildKid(code, i)); return; }
     if (HERO) { players = codes.map((code, i) => buildHero(code, i)); return; }
     players = codes.map((code, i) => {
       const [sh, trim, shorts, socks] = flagKit(code), sk = skin[i % 6], p = new THREE.Group();
@@ -853,7 +871,7 @@ async function main() {
     var fitD = 0;
     var fitTop = 0;
     if (LAY) { const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), tv = Math.tan(CAM.fov * Math.PI / 360), tn = tv * Math.min(1.2, camera.aspect), ez = PZi(NP - 1);
-      fitTop = ((HERO ? 4.35 * 0.66 + 1.2 : 4.6) + TAGUP()) * PS * HH();   // the top of the flags
+      fitTop = ((NUMK ? 4.2 * 0.76 + 0.3 : HERO ? 4.35 * 0.66 + 1.2 : 4.6) + TAGUP()) * PS * HH();   // the top of the flags
       fitD = Math.max(0, half / tn * 1.04 - (9.5 - ez), fitTop / tv * 0.95 - (9.5 - HK.z + SH.pb), CUP.z + 7 * CUP.s - 9.5); }
     if (LAY && scene.fog) { const f = scene.fog; if (!f.base) f.base = [f.near, f.far]; f.near = f.base[0] + fitD; f.far = f.base[1] + fitD; }   // (the fog moves back with the camera)
     var heroCupZ = CUP.z;
@@ -905,7 +923,7 @@ async function main() {
   const sorted = [...POPULAR.filter((c) => idx.has(c)), ...C.map((c) => c.code).filter((c) => !POPULAR.includes(c)).sort((a, b) => NAME(a).localeCompare(NAME(b)))];
   const flagCss = (code) => { const i = idx.get(code), rows = Math.ceil(C.length / info.cols); return `background-size:${info.cols * 30}px ${rows * 22}px;background-position:${-(i % info.cols) * 30}px ${-Math.floor(i / info.cols) * 22}px`; };
   let saved = DEFAULT;
-  try { const s = JSON.parse(localStorage.getItem('fft_cupkick') || 'null'); if (Array.isArray(s) && s.length >= 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
+  try { const s = JSON.parse(localStorage.getItem(NUMK ? 'fft_numkick' : 'fft_cupkick') || 'null'); if (Array.isArray(s) && s.length >= 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
   const selects = [];
   for (let i = saved.length; i < MAXP; i++) saved = [...saved, DEFAULT.find((c) => !saved.includes(c)) || 'us'];
   for (let i = 0; i < MAXP; i++) {
@@ -915,6 +933,16 @@ async function main() {
     s.value = saved[i]; f.style.cssText = flagCss(s.value);
     s.addEventListener('change', () => { f.style.cssText = flagCss(s.value); fillWin(); });
     l.append(f, s); teamsEl.appendChild(l); selects.push(s);
+    if (NUMK) {   // 🔢 the box shows only a number you can change
+      f.style.display = 'none'; s.style.display = 'none';
+      const n = document.createElement('input'); n.type = 'number'; n.min = '0'; n.max = '999'; n.value = NUMSET[i]; n.className = 'numin';
+      n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:900;font-size:18px;text-align:center';
+      const tag = document.createElement('b'); tag.textContent = `#${i + 1}`; tag.style.cssText = 'color:#9fb0d6;font-size:12px;margin-right:6px';
+      l.prepend(tag); l.append(n); l.classList.add('numrow');
+      n.addEventListener('input', () => { const v = Math.round(Number(n.value)); if (!Number.isFinite(v) || n.value === '') return; NUMSET[i] = Math.max(0, Math.min(999, v));
+        try { localStorage.setItem('fft_numkick_nums', JSON.stringify(NUMSET)); } catch (e) { /* ignore */ }
+        fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
+    }
   }
   // control: ball speed, all kicks within N seconds, how messy (remembered on this phone)
   const setQuality = (q) => {
@@ -1037,7 +1065,7 @@ async function main() {
     const presets = ['9:16', '4:5', '1:1', '16:9', '3:4'], cur = `${RAT.w}:${RAT.h}`;
     $('ratSel').value = RAT.pct ? 'pct' : presets.includes(cur) ? cur : 'custom'; $('ratT').value = RAT.t; $('ratB').value = RAT.b; $('ratW').value = RAT.w; $('ratH').value = RAT.h; $('ratAuto').checked = RAT.auto; $('ratPos').value = RAT.pos;
     const show = () => { const v = $('ratSel').value; $('ratCustom').style.display = v === 'custom' ? 'flex' : 'none'; $('ratPct').style.display = v === 'pct' ? '' : 'none';
-      $('ratAutoRow').style.display = v === 'pct' ? 'none' : ''; $('ratPosRow').style.display = $('ratAuto').checked || v === 'pct' ? 'none' : ''; };
+      $('ratAutoRow').style.display = v === 'pct' ? 'none' : 'flex'; $('ratPosRow').style.display = $('ratAuto').checked || v === 'pct' ? 'none' : ''; };
     const save = () => {
       RAT.pct = $('ratSel').value === 'pct'; RAT.t = Number($('ratT').value) || 0; RAT.b = Number($('ratB').value) || 0;
       if (!RAT.pct && $('ratSel').value !== 'custom') { const [a, b] = $('ratSel').value.split(':').map(Number); $('ratW').value = a; $('ratH').value = b; }
@@ -1058,7 +1086,7 @@ async function main() {
   ['speed', 'within', 'mess', 'size', 'np', 'ball', 'place', 'quality', 'chan', 'kvol', 'tstyle', 'bcol', 'grass3d'].forEach((id) => $(id).addEventListener('input', () => {
     showCtl(); try { localStorage.setItem('fft_cupkick_ctl', JSON.stringify(ctl())); } catch (e) { /* ignore */ }
   }));
-  const fillWin = () => { const v = winEl.value; winEl.innerHTML = '<option value="-1">🎲 Random</option>' + selects.slice(0, NP).map((s, i) => `<option value="${i}">${NAME(s.value)}</option>`).join(''); winEl.value = [...winEl.options].some((o) => o.value === v) ? v : '-1'; };
+  const fillWin = () => { const v = winEl.value; winEl.innerHTML = '<option value="-1">🎲 Random</option>' + selects.slice(0, NP).map((s, i) => `<option value="${i}">${NUMK ? 'Number ' + NUMSET[i] : NAME(s.value)}</option>`).join(''); winEl.value = [...winEl.options].some((o) => o.value === v) ? v : '-1'; };
   fillWin();
   // 👥 how many players: the boxes for the others are hidden, the line-up is built again at once
   const setNP = () => {
@@ -1068,6 +1096,14 @@ async function main() {
   };
   $('np').addEventListener('change', setNP);
   setNP();
+  if (NUMK) {   // 🎲 new random numbers (all different)
+    $('shuffle').textContent = '🎲 Random numbers';
+    $('shuffle').addEventListener('click', (e) => { e.stopImmediatePropagation();
+      const pool = Array.from({ length: 99 }, (_, k) => k + 1).sort(() => Math.random() - 0.5); NUMSET = pool.slice(0, 10);
+      try { localStorage.setItem('fft_numkick_nums', JSON.stringify(NUMSET)); } catch (e2) { /* ignore */ }
+      document.querySelectorAll('.numin').forEach((n, i) => { n.value = NUMSET[i]; });
+      fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
+  }
   $('shuffle').addEventListener('click', () => {
     // 🏭 Auto Shorts: countries with many football fans in the USA / Europe / Latin America (where Shorts earn most)
     const FANS = ['us', 'gb', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'br', 'ar', 'mx', 'ca', 'be', 'pl', 'se', 'no', 'hr', 'ch', 'dk', 'uy', 'co', 'jp'];
@@ -1078,7 +1114,7 @@ async function main() {
   const mv = setupMyVoice({ game: 'cupkick', after: $('snd').closest('label'), stage });
   vr = voiceRun(mv, snd);
   const metaBox = setupMeta();
-  const metaInfo = () => (play && lastCodes ? { kind: 'country', names: lastCodes.map((c) => NAME(c)), emojis: lastCodes.map((c) => flagEmoji(c)), winner: NAME(lastCodes[play.winner]), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
+  const metaInfo = () => (play && lastCodes ? { kind: NUMK ? 'number' : 'country', names: lastCodes.map((c) => DISP(c)), emojis: lastCodes.map((c) => (NUMK ? '🔢' : flagEmoji(c))), winner: DISP(lastCodes[play.winner]), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
   let lastCodes = null, snapDone = false;
   rec = setupRecorder({
     game: 'cupkick', ratio: () => [RAT.w, RAT.h], renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
@@ -1106,12 +1142,12 @@ async function main() {
     const codes = selects.slice(0, NP).map((s) => s.value);
     lastCodes = codes; snapDone = false;
     if (new Set(codes).size !== codes.length) { $('answer').textContent = `⚠️ Pick ${NP} different countries.`; return; }
-    try { localStorage.setItem('fft_cupkick', JSON.stringify(selects.map((s) => s.value))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(NUMK ? 'fft_numkick' : 'fft_cupkick', JSON.stringify(selects.map((s) => s.value))); } catch (e) { /* ignore */ }
     snd.on = $('snd').checked; snd.start();
     LOOP = $('loop').checked; vt = 0;
     newLook();   // 🎲 a new stadium / new ball colours when chosen
     if (!prepare(codes, Number(winEl.value))) { $('answer').textContent = 'Could not make a play — press START again.'; return; }
-    $('answer').textContent = `Answer for this play (only you see it here): ${NAME(codes[play.winner])}`;
+    $('answer').textContent = `Answer for this play (only you see it here): ${DISP(codes[play.winner])}`;
     setWords($('t1').value, $('t2').value, false);
     menu.hidden = true; $('tap').hidden = true;
     simT = 0; playing = false;
