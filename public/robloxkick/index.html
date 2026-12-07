@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Roblox Kick &middot; Which character touches the cup?</title>
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Roblox Kick">
+<link rel="manifest" href="/robloxkick/manifest.json">
+<link rel="icon" href="/robloxkick/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/robloxkick/icon.svg">
+<link rel="stylesheet" href="/robloxkick/robloxkick.css?v=1">
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" width="540" height="960"></canvas>
+  <div class="words st-classic" id="words"><div class="wbox">
+    <div class="w1" id="w1">Watch closely! &#128064;</div>
+    <div class="w2" id="w2">Which character touches the cup? &#127942;</div>
+  </div></div>
+  <div class="wm" id="wm"></div>
+  <div class="tap" id="tap" hidden>tap the screen for the menu</div>
+</div>
+
+<div class="menu" id="menu">
+  <div class="card">
+    <h1>&#9917; ROBLOX KICK</h1>
+    <p class="muted">Pick the characters and press START. Then record your screen. Tap the screen any time for this menu.</p>
+    <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
+    <label class="row"><span><input type="checkbox" id="nmOn" checked> &#127987; Name under the character</span><select id="nmMode"><option value="short">Short &mdash; first name</option><option value="full">Full &mdash; name + number</option></select></label>
+    <div class="teams" id="teams"></div>
+    <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
+    <div class="ctl">
+      <div class="ctl-h">&#127900; CONTROL</div>
+      <label class="row"><span>Ball speed: <b id="speedV">Normal (1.0&times;)</b></span>
+        <input type="range" id="speed" min="0.6" max="1.6" step="0.1" value="1">
+        <span class="ends"><i>&#128034; Slow</i><i>&#128640; Fast</i></span></label>
+      <label class="row"><span>All players kick within: <b id="withinV">2 seconds</b></span>
+        <input type="range" id="within" min="1" max="6" step="0.5" value="2">
+        <span class="ends"><i>1 s (all together)</i><i>6 s (one by one)</i></span></label>
+      <label class="row"><span>&#9917; Kick sound (ball hits): <b id="kvolV">100%</b></span>
+        <input type="range" id="kvol" min="0" max="3" step="0.1" value="1">
+        <span class="ends"><i>&#128263; Off</i><i>&#128266; Very loud (300%)</i></span></label>
+      <label class="row"><span>How messy (balls crash into each other)</span>
+        <select id="mess"><option value="0">Calm</option><option value="1">Normal</option><option value="2">Wild &#128293; (hard to guess)</option><option value="3">Very hard &#128293;&#128293; (watch it again!)</option><option value="4" selected>Extreme &#128293;&#128293;&#128293; (watch it 3&ndash;4 times!)</option></select></label>
+      <label class="row"><span>Character size</span>
+        <select id="size"><option value="1">Now (normal)</option><option value="1.4">Bigger (1.4&times;)</option><option value="1.7">Biggest (1.7&times;)</option></select></label>
+      <label class="row"><span>Ball size</span>
+        <select id="ball"><option value="11">Small</option><option value="13" selected>A little bigger</option><option value="16">Big</option></select></label>
+      <label class="row"><span>Channel name (watermark &mdash; leave empty for none)</span>
+        <input id="chan" maxlength="30" placeholder="@YourChannel"></label>
+      <label class="row"><span>Place</span>
+        <select id="place"><option value="night" selected>&#127769; Night stadium</option><option value="day">&#9728;&#65039; Day stadium</option><option value="sunset">&#127745; Sunset stadium</option><option value="beach">&#127965; Beach</option><option value="snow">&#10052;&#65039; Snow</option><option value="street">&#127961; Street court</option><option value="rand">&#127922; New stadium every START (unlimited)</option></select><small id="lookInfo" style="display:block;margin-top:4px;font-size:12px;color:#9fb0d6"></small></label>
+      <label class="row"><span>Picture quality</span>
+        <select id="quality"><option value="normal">Normal (smooth on every phone)</option><option value="sharp">Sharp &#10024; (full phone resolution, for HD/4K recording)</option></select></label>
+    </div>
+    <label class="row"><span>Text style (the two lines at the top)</span>
+      <select id="tstyle">
+        <option value="classic" selected>Classic (as before)</option>
+        <option value="gold">Gold 3D + red ribbon</option>
+        <option value="neon">E-sports neon</option>
+        <option value="off">Off &mdash; no text on the video</option>
+      </select></label>
+    <p class="small muted">Leave a text box empty to hide just that line.</p>
+    <label class="row"><span>Top text</span><input id="t1" maxlength="40" value="Watch closely! &#128064;"></label>
+    <label class="row"><span>Question</span><input id="t2" maxlength="44" value="Which character touches the cup? &#127942;"></label>
+    <label class="row"><span>Text at the end</span><input id="t3" maxlength="44" value="Comment below &#128071;"></label>
+    <label class="row chk"><input type="checkbox" id="snd" checked> Sound</label>
+    <label class="row chk"><input type="checkbox" id="loop"> &#128257; Loop video (the end goes back to the start &mdash; no jump when Shorts plays it again)</label>
+    <div class="btns"><button id="go" type="button">&#9654; START</button><button id="shuffle" type="button" class="ghost">&#127922; Random characters</button></div>
+    <div class="app" id="app">
+      <button id="install" type="button" class="ghost" hidden>&#128241; Install as app</button>
+      <p class="small muted" id="apphelp"></p>
+    </div>
+    <p class="small muted" id="answer"></p>
+  </div>
+</div>
+<script src="/robloxkick/robloxkick.js?v=1"></script>
+</body>
+</html>
