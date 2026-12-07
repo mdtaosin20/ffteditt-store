@@ -4,7 +4,7 @@
 // The owner picks the countries in the menu, presses START and records the screen. Tap the screen = menu again.
 import * as THREE from 'three';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { setupRecorder } from '/game/recorder.js?v=6';
+import { setupRecorder } from '/game/recorder.js?v=7';
 import { setupMeta, flagEmoji } from '/game/shortsmeta.js?v=2';
 import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
@@ -289,6 +289,25 @@ async function main() {
   let sharp = false;   // menu → CONTROL → Picture quality: Sharp = the phone's full resolution (for recording in high quality)
   const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(sharp ? Math.min(4, devicePixelRatio || 1) : Math.min(2, devicePixelRatio || 1)); renderer.setSize(w, h, false); };
   fit(); addEventListener('resize', fit);
+  // 📐 Video ratio (menu): the picture stays the same 9:16 game — a taller or wider frame just cuts the top / bottom (or the sides)
+  const RAT = { w: 9, h: 16, pos: 0.5, auto: true };
+  try { Object.assign(RAT, JSON.parse(localStorage.getItem('fft_' + GAME + '_ratio') || '{}')); } catch (e) { /* ignore */ }
+  if (AUTO) Object.assign(RAT, { w: 9, h: 16 });   // 🏭 Auto Shorts always makes 9:16
+  const cropF = () => (9 * RAT.h) / (16 * RAT.w);   // < 1: the frame keeps this part of the height; > 1: it cuts the sides
+  const cropTop = () => { const ch = cropF(); if (ch >= 1) return 0;
+    return RAT.auto ? Math.max(0, Math.min(1 - ch, 0.25 - 0.3 * ch)) : (1 - ch) * RAT.pos; };   // auto: the flags stay near the top, under the text
+  const applyRatio = () => {
+    stage.style.width = `min(100vw, calc(100vh * ${RAT.w} / ${RAT.h}))`; stage.style.height = `min(100vh, calc(100vw * ${RAT.h} / ${RAT.w}))`;
+    const ch = cropF();
+    if (Math.abs(ch - 1) < 0.001) camera.clearViewOffset();
+    else if (ch < 1) camera.setViewOffset(900, 1600, 0, cropTop() * 1600, 900, ch * 1600);
+    else { const cw = 1 / ch; camera.setViewOffset(900, 1600, ((1 - cw) / 2) * 900, 0, cw * 900, 1600); }
+  };
+  // with "keep the trophy in the picture", the trophy goes up into the frame when the frame is short (big-field camera)
+  const TB = () => { const ch = cropF(); if (!RAT.auto || ch >= 1) return Math.max(0, Math.min(0.95, SH.tb));
+    return Math.max(-0.3, Math.min(Math.max(0, Math.min(0.95, SH.tb)), 2 * (cropTop() + ch * 0.86) - 1)); };
+  applyRatio(); fit();
+
 
   const hemi = new THREE.HemisphereLight('#dfe8ff', '#2c5a2c', 0.7); scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff4e0', 2.0);
@@ -843,7 +862,7 @@ async function main() {
     if (LAY) {   // 🧍 Hero Kick camera: the trophy sits low on the screen (menu → "Trophy on the screen"), the heroes and flags fit above it
       const tH = Math.tan(CAM.fov * Math.PI / 360), tW = tH * Math.min(1.2, camera.aspect);
       const half = Math.abs(PX(NP - 1)) + 1.1 * PS * HW(), ez = PZi(NP - 1), pz = HK.z - SH.pb;
-      const aT = Math.atan(Math.max(0, Math.min(0.95, SH.tb)) * tH), aF = Math.atan(0.5 * tH);   // (the title needs the top of the picture)
+      const aT = Math.atan(TB() * tH), aF = Math.atan(0.5 * tH);   // (the title needs the top of the picture)
       // the camera stands just far enough back for every hero; the flags sit just under the title (little sky) …
       let zc = ez + half / tW * 1.12, yc = 2 + 0.5 * (zc - pz);
       let phi = Math.atan2(yc - fitTop, zc - pz) + aF;
@@ -1010,6 +1029,22 @@ async function main() {
     if (SH.bs !== 1) { R = -1; setBall(ctl().ball); }
     $('shapeReset').addEventListener('click', () => { ids.forEach((id) => { $(id).value = SH0[id]; }); if ($('cfR')) $('cfR').value = 0; apply(); });
   }
+  if ($('ratSel')) {   // 📐 Video ratio
+    const presets = ['9:16', '4:5', '1:1', '16:9', '3:4'], cur = `${RAT.w}:${RAT.h}`;
+    $('ratSel').value = presets.includes(cur) ? cur : 'custom'; $('ratW').value = RAT.w; $('ratH').value = RAT.h; $('ratAuto').checked = RAT.auto; $('ratPos').value = RAT.pos;
+    const show = () => { $('ratCustom').style.display = $('ratSel').value === 'custom' ? 'flex' : 'none'; $('ratPosRow').style.display = $('ratAuto').checked ? 'none' : ''; };
+    const save = () => {
+      if ($('ratSel').value !== 'custom') { const [a, b] = $('ratSel').value.split(':').map(Number); $('ratW').value = a; $('ratH').value = b; }
+      const a = Number($('ratW').value), b = Number($('ratH').value);
+      if (a > 0 && b > 0) { RAT.w = a; RAT.h = b; }
+      RAT.auto = $('ratAuto').checked; RAT.pos = Number($('ratPos').value);
+      try { localStorage.setItem('fft_' + GAME + '_ratio', JSON.stringify(RAT)); } catch (e) { /* ignore */ }
+      show(); applyRatio(); fit();
+    };
+    show();
+    ['ratSel', 'ratW', 'ratH', 'ratAuto', 'ratPos'].forEach((id) => $(id).addEventListener('input', save));
+    $('ratSel').addEventListener('change', save); $('ratAuto').addEventListener('change', save);
+  }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
   setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false);
   $('tstyle').addEventListener('change', () => { setStyle(ctl().tstyle); setWords($('t1').value, $('t2').value, false); });
@@ -1040,7 +1075,7 @@ async function main() {
   const metaInfo = () => (play && lastCodes ? { kind: 'country', names: lastCodes.map((c) => NAME(c)), emojis: lastCodes.map((c) => flagEmoji(c)), winner: NAME(lastCodes[play.winner]), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
   let lastCodes = null, snapDone = false;
   rec = setupRecorder({
-    game: 'cupkick', renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
+    game: 'cupkick', ratio: () => [RAT.w, RAT.h], renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
     cssUrl: document.querySelector('link[href*="cupkick.css"]').href,
     loop: () => LOOP,
     // 📝 after a recording: titles, description and a thumbnail from the moment just before the cup is hit

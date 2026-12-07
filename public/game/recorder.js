@@ -207,9 +207,12 @@ export function setupRecorder(o) {
     document.body.appendChild(el);
   };
 
+  // 📐 the video's own shape (menu → Video ratio): the short side is the chosen size (1080p 16:9 = 1920×1080, 1:1 = 1080×1080)
+  const dims = (q) => { const [w0, h0] = SIZES[q], rr = o.ratio ? o.ratio() : null; if (!rr || rr[0] * 16 === rr[1] * 9) return [w0, h0];
+    const ev = (x) => 2 * Math.round(x / 2); return rr[0] <= rr[1] ? [w0, ev(w0 * rr[1] / rr[0])] : [ev(w0 * rr[0] / rr[1]), w0]; };
   let bufLow = 0;
   const begin = (q) => {
-    [TW, TH] = SIZES[q];
+    [TW, TH] = dims(q);
     comp = document.createElement('canvas'); comp.width = TW; comp.height = TH; g = comp.getContext('2d', { alpha: false });
     const r = o.setSize(TW, TH); bufLow = typeof r === 'number' && r < 0.98 ? r : 0;   // the phone drew a smaller 3D picture than the video
     wImg = null; popAt = clock(); wBusy = rasterWords().then(() => { wBusy = null; }); snap = null;
@@ -226,7 +229,7 @@ export function setupRecorder(o) {
   const pickVideo = async (q, fps) => {
     // H.264 first (every phone and YouTube love it), then VP9 (also inside MP4) if the phone has no H.264 maker
     for (const qq of Object.keys(SIZES).map(Number).filter((x) => x <= q).sort((a, b) => b - a)) {
-      const [w, h] = SIZES[qq], bitrate = RATE[qq][fps === 60 ? 1 : 0] * 1e6;
+      const [w, h] = dims(qq), bitrate = RATE[qq][fps === 60 ? 1 : 0] * 1e6;
       const tries = [...avcCodec(w, h, fps).map((codec) => ({ mux: 'avc', c: { codec, avc: { format: 'avc' } } })), { mux: 'vp9', c: { codec: `vp09.00.${VP9_LV[qq]}.08` } }];
       for (const t of tries) {
         for (const hw of ['prefer-hardware', 'no-preference']) {
