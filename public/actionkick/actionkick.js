@@ -297,11 +297,13 @@ async function main() {
   const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(sharp ? Math.min(4, devicePixelRatio || 1) : Math.min(2, devicePixelRatio || 1)); renderer.setSize(w, h, false); };
   fit(); addEventListener('resize', fit);
   // 📐 Video ratio (menu): the picture stays the same 9:16 game — a taller or wider frame just cuts the top / bottom (or the sides)
-  const RAT = { w: 9, h: 16, pos: 0.5, auto: true };
-  try { Object.assign(RAT, JSON.parse(localStorage.getItem('fft_' + GAME + '_ratio') || '{}')); } catch (e) { /* ignore */ }
-  if (AUTO) Object.assign(RAT, { w: 9, h: 16 });   // 🏭 Auto Shorts always makes 9:16
+  const RAT = { w: 9, h: 16, pos: 0.6, auto: false, pct: false, t: 15, b: 10 };   // pos 0.6 = a bit more is cut from the top than from the bottom; pct: cut t % from the top and b % from the bottom
+  try { Object.assign(RAT, JSON.parse(localStorage.getItem('fft_' + GAME + '_ratio2') || '{}')); } catch (e) { /* ignore */ }
+  const pctFix = () => { if (!RAT.pct) return; RAT.t = Math.max(0, Math.min(90, RAT.t)); RAT.b = Math.max(0, Math.min(90 - RAT.t, RAT.b)); RAT.w = 9; RAT.h = +(16 * (1 - (RAT.t + RAT.b) / 100)).toFixed(4); };
+  pctFix();
+  if (AUTO) Object.assign(RAT, { w: 9, h: 16, pct: false });   // 🏭 Auto Shorts always makes 9:16
   const cropF = () => (9 * RAT.h) / (16 * RAT.w);   // < 1: the frame keeps this part of the height; > 1: it cuts the sides
-  const cropTop = () => { const ch = cropF(); if (ch >= 1) return 0;
+  const cropTop = () => { const ch = cropF(); if (ch >= 1) return 0; if (RAT.pct) return RAT.t / 100;
     return RAT.auto ? Math.max(0, Math.min(1 - ch, 0.25 - 0.3 * ch)) : (1 - ch) * RAT.pos; };   // auto: the flags stay near the top, under the text
   const applyRatio = () => {
     stage.style.width = `min(100vw, calc(100vh * ${RAT.w} / ${RAT.h}))`; stage.style.height = `min(100vh, calc(100vw * ${RAT.h} / ${RAT.w}))`;
@@ -309,9 +311,11 @@ async function main() {
     if (Math.abs(ch - 1) < 0.001) camera.clearViewOffset();
     else if (ch < 1) camera.setViewOffset(900, 1600, 0, cropTop() * 1600, 900, ch * 1600);
     else { const cw = 1 / ch; camera.setViewOffset(900, 1600, ((1 - cw) / 2) * 900, 0, cw * 900, 1600); }
+    // the two lines of text stay on the same spot of the game picture (never above the top of the frame)
+    const wd = document.querySelector('.words'); if (wd) wd.style.top = ch < 1 ? `${Math.max(2, ((0.115 - cropTop()) / ch) * 100).toFixed(2)}%` : '';
   };
   // with "keep the trophy in the picture", the trophy goes up into the frame when the frame is short (big-field camera)
-  const TB = () => { const ch = cropF(); if (!RAT.auto || ch >= 1) return Math.max(0, Math.min(0.95, SH.tb));
+  const TB = () => { const ch = cropF(); if (!RAT.auto || RAT.pct || ch >= 1) return Math.max(0, Math.min(0.95, SH.tb));
     return Math.max(-0.3, Math.min(Math.max(0, Math.min(0.95, SH.tb)), 2 * (cropTop() + ch * 0.86) - 1)); };
   applyRatio(); fit();
 
@@ -990,18 +994,20 @@ async function main() {
   }
   if ($('ratSel')) {   // 📐 Video ratio
     const presets = ['9:16', '4:5', '1:1', '16:9', '3:4'], cur = `${RAT.w}:${RAT.h}`;
-    $('ratSel').value = presets.includes(cur) ? cur : 'custom'; $('ratW').value = RAT.w; $('ratH').value = RAT.h; $('ratAuto').checked = RAT.auto; $('ratPos').value = RAT.pos;
-    const show = () => { $('ratCustom').style.display = $('ratSel').value === 'custom' ? 'flex' : 'none'; $('ratPosRow').style.display = $('ratAuto').checked ? 'none' : ''; };
+    $('ratSel').value = RAT.pct ? 'pct' : presets.includes(cur) ? cur : 'custom'; $('ratT').value = RAT.t; $('ratB').value = RAT.b; $('ratW').value = RAT.w; $('ratH').value = RAT.h; $('ratAuto').checked = RAT.auto; $('ratPos').value = RAT.pos;
+    const show = () => { const v = $('ratSel').value; $('ratCustom').style.display = v === 'custom' ? 'flex' : 'none'; $('ratPct').style.display = v === 'pct' ? '' : 'none';
+      $('ratAutoRow').style.display = v === 'pct' ? 'none' : ''; $('ratPosRow').style.display = $('ratAuto').checked || v === 'pct' ? 'none' : ''; };
     const save = () => {
-      if ($('ratSel').value !== 'custom') { const [a, b] = $('ratSel').value.split(':').map(Number); $('ratW').value = a; $('ratH').value = b; }
+      RAT.pct = $('ratSel').value === 'pct'; RAT.t = Number($('ratT').value) || 0; RAT.b = Number($('ratB').value) || 0;
+      if (!RAT.pct && $('ratSel').value !== 'custom') { const [a, b] = $('ratSel').value.split(':').map(Number); $('ratW').value = a; $('ratH').value = b; }
       const a = Number($('ratW').value), b = Number($('ratH').value);
-      if (a > 0 && b > 0) { RAT.w = a; RAT.h = b; }
+      if (RAT.pct) pctFix(); else if (a > 0 && b > 0) { RAT.w = a; RAT.h = b; }
       RAT.auto = $('ratAuto').checked; RAT.pos = Number($('ratPos').value);
-      try { localStorage.setItem('fft_' + GAME + '_ratio', JSON.stringify(RAT)); } catch (e) { /* ignore */ }
+      try { localStorage.setItem('fft_' + GAME + '_ratio2', JSON.stringify(RAT)); } catch (e) { /* ignore */ }
       show(); applyRatio(); fit();
     };
     show();
-    ['ratSel', 'ratW', 'ratH', 'ratAuto', 'ratPos'].forEach((id) => $(id).addEventListener('input', save));
+    ['ratSel', 'ratW', 'ratH', 'ratAuto', 'ratPos', 'ratT', 'ratB'].forEach((id) => $(id).addEventListener('input', save));
     $('ratSel').addEventListener('change', save); $('ratAuto').addEventListener('change', save);
   }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once

@@ -33,10 +33,11 @@
     <label class="row"><span>How many players</span><select id="np"><option value="10">10 players</option><option value="9">9 players</option><option value="8">8 players</option><option value="7">7 players</option><option value="6" selected>6 players</option><option value="5">5 players</option><option value="4">4 players</option><option value="3">3 players</option><option value="2">2 players</option></select></label>
     <div class="cam" id="ratio">
       <label class="cam-h" style="cursor:default">📐 Video ratio (the same game, the top / bottom are cut)</label>
-      <label class="row"><span>Ratio</span><select id="ratSel"><option value="9:16">9:16 — Shorts / TikTok / Reels (full picture)</option><option value="4:5">4:5 — Facebook / Instagram post</option><option value="1:1">1:1 — square</option><option value="3:4">3:4</option><option value="16:9">16:9 — wide YouTube video</option><option value="custom">✏️ Custom (type your own numbers)</option></select></label>
+      <label class="row"><span>Ratio</span><select id="ratSel"><option value="pct">✂️ Cut % from the top and the bottom (you choose)</option><option value="9:16">9:16 — Shorts / TikTok / Reels (full picture)</option><option value="4:5">4:5 — Facebook / Instagram post</option><option value="1:1">1:1 — square</option><option value="3:4">3:4</option><option value="16:9">16:9 — wide YouTube video</option><option value="custom">✏️ Custom (type your own numbers)</option></select></label>
+      <div class="row" id="ratPct" style="display:none"><div style="display:flex;gap:8px"><label style="flex:1"><span>⬆ Cut from the top (%)</span><input type="number" id="ratT" min="0" max="90" step="1" value="15" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700"></label><label style="flex:1"><span>⬇ Cut from the bottom (%)</span><input type="number" id="ratB" min="0" max="90" step="1" value="10" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700"></label></div><small style="color:#9fb0d6">The middle part stays. Example: 15 from the top + 10 from the bottom = 75% of the picture stays.</small></div>
       <div class="row" id="ratCustom" hidden style="display:flex;gap:8px;align-items:center"><input type="number" id="ratW" min="1" step="0.1" value="9" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700"><b>:</b><input type="number" id="ratH" min="1" step="0.1" value="16" style="width:100%;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-weight:700"></div>
-      <label class="row" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ratAuto" checked> <span>🏆 Keep the trophy and the flags in the picture (automatic)</span></label>
-      <label class="row" id="ratPosRow"><span>Which part stays</span><input type="range" id="ratPos" min="0" max="1" step="0.01" value="0.5"><span class="ends"><i>⬆ Top</i><i>Bottom ⬇</i></span></label>
+      <label class="row" id="ratAutoRow" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ratAuto"> <span>🏆 Keep the trophy and the flags in the picture (automatic)</span></label>
+      <label class="row" id="ratPosRow"><span>Which part stays</span><input type="range" id="ratPos" min="0" max="1" step="0.01" value="0.6"><span class="ends"><i>⬆ Top</i><i>Bottom ⬇</i></span></label>
     </div>
     <label class="row"><span><input type="checkbox" id="fnOn" checked> 🏷 Name under the flag</span><select id="fnMode"><option value="short">Short — 3 letters (BRA, IND, USA)</option><option value="name">Full name (BRAZIL, INDIA)</option></select></label>
     <div class="teams" id="teams"></div>
@@ -176,6 +177,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=53"></script>
+<script type="module" src="/cupkick/cupkick.js?v=54"></script>
 </body>
 </html>
