@@ -1,0 +1,19 @@
+{
+  "background_color": "#000000",
+  "description": "Which star touches the cup? Pick the stars and press START.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/starcup/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "name": "Star Cup",
+  "orientation": "portrait",
+  "scope": "/starcup/",
+  "short_name": "Star Cup",
+  "start_url": "/starcup/",
+  "theme_color": "#0b1026"
+}
