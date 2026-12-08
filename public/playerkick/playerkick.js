@@ -23,7 +23,7 @@ const LAY = (() => { try { return localStorage.getItem('fft_' + GAME + '_layout'
 const HERO = false;
 const HK = Object.assign({ size: 2.0, z: -14, arc: 2.6, tuck: 0.14, gap: 0.6, cupz: 10, cup: 2, ball: 1.9, wide: 3 }, LAY ? (window.__HK || {}) : {});
 // your own sizes (menu → "Big field & your own sizes", remembered on this phone)
-const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1, bs: 1, cf: 0, pb: 0, tb: 0.75 };   // tb = where the trophy sits on the screen; bs = ball size ×; cf = trophy forward (+) / back (−); pb = players further back
+const SH0 = { hs: 1, hh: 1.25, hw: 1, ts: 1, th: 1.3, fw: 1.2, arc: 1, bs: 1, cf: 0, pb: 0, tb: 0.75, sp: 0 };   // sp = extra space between the players   // tb = where the trophy sits on the screen; bs = ball size ×; cf = trophy forward (+) / back (−); pb = players further back
 const SH = Object.assign({}, SH0);
 if (LAY) try { Object.assign(SH, JSON.parse(localStorage.getItem('fft_' + GAME + '_shape') || '{}')); } catch (e) { /* ignore */ }
 const HERO_X = () => (LAY ? HK.size * SH.hs : 1);
@@ -37,7 +37,7 @@ let GAP = 0.2;   // space between two players (menu → CONTROL → 📷 Camera 
 const CAM = { fov: 50, z: 0, y: 0 };   // camera: wider view, forward / back, up / down (same menu)
 const ARC = () => (LAY ? HK.arc * PS * SH.arc * SH.fw : 0);   // the players stand in a soft curve around the cup (the ends come a bit forward)
 const PZi = (i) => (LAY ? HK.z - SH.pb : PZ) + (NP > 1 ? ARC() * ((i - (NP - 1) / 2) / ((NP - 1) / 2)) ** 2 : 0);
-const PX = (i) => { const u = i - (NP - 1) / 2, t = NP > 1 ? u / ((NP - 1) / 2) : 0; return u * (1.58 * PS * HW() + GAP + (LAY ? HK.gap : 0)) * (LAY ? SH.fw * (1 - HK.tuck * SH.arc * t * t) : 1); };   // a player is 1.58 wide (with arms): keep a small gap so they never touch
+const PX = (i) => { const u = i - (NP - 1) / 2, t = NP > 1 ? u / ((NP - 1) / 2) : 0; return u * (1.58 * PS * HW() + GAP + (LAY ? HK.gap + SH.sp : 0)) * (LAY ? SH.fw * (1 - HK.tuck * SH.arc * t * t) : 1); };   // a player is 1.58 wide (with arms): keep a small gap so they never touch
 const WALL = () => Math.max(6.2, PX(NP - 1) + 0.9);   // the side lines the balls bounce off
 const UP = 1.0, DOWN = 1.1;              // 🔁 loop: seconds the camera looks up at the sky at the end / comes down at the start
 const SLOW = 1;                         // speed of the moment the cup is touched (1 = no slow motion)
@@ -1134,8 +1134,8 @@ async function main() {
     $('layOn').addEventListener('change', () => { try { localStorage.setItem('fft_' + GAME + '_layout', $('layOn').checked ? '1' : '0'); } catch (e) { /* ignore */ } location.reload(); });
   }
   if (LAY && $('shape')) {   // 🧍 your own sizes: player tall / thick / big, trophy big / tall, field wide, curve
-    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc', 'bs', 'cf', 'pb', 'tb'];
-    const show = () => ids.forEach((id) => { const v = Number($(id).value) || 0; $(id + 'V').textContent = id === 'tb' ? `${Math.round(v * 100)}% down` : id === 'cf' || id === 'pb' ? (v ? `${v > 0 ? '+' : ''}${v}` : 'Normal') : `${v.toFixed(2).replace(/0$/, '')}×`; });
+    const ids = ['hs', 'hh', 'hw', 'ts', 'th', 'fw', 'arc', 'bs', 'cf', 'pb', 'tb', 'sp'];
+    const show = () => ids.forEach((id) => { const v = Number($(id).value) || 0; $(id + 'V').textContent = id === 'tb' ? `${Math.round(v * 100)}% down` : id === 'cf' || id === 'pb' || id === 'sp' ? (v ? `${v > 0 ? '+' : ''}${v}` : 'Normal') : `${v.toFixed(2).replace(/0$/, '')}×`; });
     ids.forEach((id) => { $(id).value = SH[id]; });
     show();
     let st = 0; const apply = () => { ids.forEach((id) => { const v = Number($(id).value); SH[id] = Number.isFinite(v) && $(id).value !== '' ? v : SH0[id]; }); if (SH.bs <= 0) SH.bs = 0.1; show();
