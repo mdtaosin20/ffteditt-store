@@ -291,6 +291,43 @@ async function main() {
   let sharp = false;   // menu → CONTROL → Picture quality: Sharp = the phone's full resolution (for recording in high quality)
   const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(sharp ? Math.min(4, devicePixelRatio || 1) : Math.min(2, devicePixelRatio || 1)); renderer.setSize(w, h, false); };
   fit(); addEventListener('resize', fit);
+  // 👁 before START a ball lies in front of every player, so the ball size can be seen while changing it
+  let idleKey = '';
+  const idleBalls = () => {
+    if (play) { idleKey = ''; return; }
+    const key = `${players.length}|${ballGeo.uuid}|${players.map((pl) => pl.p.uuid).join()}`;
+    if (key === idleKey) return; idleKey = key; ballGroup.clear();
+    players.forEach((pl, i) => { const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; m.position.set(PX(i) + 0.25 * PS, R, PZi(i) + 0.3 * PS + R + 0.06); ballGroup.add(m); });
+  };
+
+  // 👁 live preview in the menu: a small copy of the game picture stays at the top of the menu while you change sizes
+  const pvBox = document.createElement('div'); pvBox.id = 'pvBox';
+  pvBox.style.cssText = 'grid-column:1/-1;position:sticky;top:-18px;z-index:5;margin:-18px -18px 12px;padding:8px 8px 6px;background:#0a1026;border-bottom:2px solid #2a4a9a;border-radius:16px 16px 0 0;display:flex;flex-direction:column;align-items:center;gap:4px';
+  const pvCv = document.createElement('canvas'); pvCv.style.cssText = 'height:34vh;max-height:300px;border-radius:10px;border:2px solid #ffd43b;background:#000;display:block';
+  const pvBar = document.createElement('div'); pvBar.style.cssText = 'display:flex;gap:8px;align-items:center;font:700 12px system-ui;color:#9fb0d6';
+  pvBar.innerHTML = '<span>👁 Live preview</span><button type="button" id="pvSize" style="padding:2px 8px;border-radius:8px;border:1px solid #33406a;background:#16204a;color:#fff;font-weight:700">Bigger</button><button type="button" id="pvHide" style="padding:2px 8px;border-radius:8px;border:1px solid #33406a;background:#16204a;color:#fff;font-weight:700">Hide</button>';
+  pvBox.append(pvCv, pvBar);
+  const pvCard = document.querySelector('#menu .card'); if (pvCard) pvCard.prepend(pvBox);
+  let pvOn = true, pvBig = false; try { pvOn = localStorage.getItem('fft_pv_on') !== '0'; pvBig = localStorage.getItem('fft_pv_big') === '1'; } catch (e) { /* ignore */ }
+  const pvShow = () => { pvCv.style.display = pvOn ? 'block' : 'none'; pvCv.style.height = pvBig ? '52vh' : '34vh'; pvCv.style.maxHeight = pvBig ? '520px' : '300px';
+    pvBar.querySelector('#pvHide').textContent = pvOn ? 'Hide' : 'Show'; pvBar.querySelector('#pvSize').textContent = pvBig ? 'Smaller' : 'Bigger'; pvBar.querySelector('#pvSize').style.display = pvOn ? '' : 'none'; };
+  pvBar.querySelector('#pvHide').addEventListener('click', (e) => { e.stopPropagation(); pvOn = !pvOn; try { localStorage.setItem('fft_pv_on', pvOn ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); });
+  pvBar.querySelector('#pvSize').addEventListener('click', (e) => { e.stopPropagation(); pvBig = !pvBig; try { localStorage.setItem('fft_pv_big', pvBig ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); });
+  pvShow();
+  const pvDraw = () => {   // (called right after each render, so the WebGL picture is still there)
+    if (!pvOn || !pvCard || document.getElementById('menu').hidden) return;
+    const src = renderer.domElement, h = 600, w = Math.round(h * src.width / src.height);
+    if (pvCv.width !== w || pvCv.height !== h) { pvCv.width = w; pvCv.height = h; }
+    const g = pvCv.getContext('2d'); g.drawImage(src, 0, 0, w, h);
+    const wd = document.querySelector('.words');   // the two lines of text on top
+    if (wd && getComputedStyle(wd).display !== 'none' && wd.textContent.trim()) {
+      const sr = stage.getBoundingClientRect(); g.textAlign = 'center'; g.lineJoin = 'round';
+      [...wd.children].forEach((el) => { if (!el.textContent.trim() || getComputedStyle(el).display === 'none') return; const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        const fs = parseFloat(cs.fontSize) * h / sr.height; g.font = `900 ${fs}px ${cs.fontFamily}`; const y = (r.top - sr.top + r.height / 2) * h / sr.height;
+        g.lineWidth = fs * 0.22; g.strokeStyle = '#000'; g.strokeText(el.textContent, w / 2, y); g.fillStyle = cs.color; g.fillText(el.textContent, w / 2, y); });
+    }
+  };
+
   // 📐 Video ratio (menu): the picture stays the same 9:16 game — a taller or wider frame just cuts the top / bottom (or the sides)
   const RAT = { w: 9, h: 16, pos: 0.6, auto: false, pct: false, t: 15, b: 10 };   // pos 0.6 = a bit more is cut from the top than from the bottom; pct: cut t % from the top and b % from the bottom
   try { Object.assign(RAT, JSON.parse(localStorage.getItem('fft_' + GAME + '_ratio2') || '{}')); } catch (e) { /* ignore */ }
@@ -913,7 +950,7 @@ async function main() {
       el.style.transform = `translate(${x}px, ${y}px) rotate(-8deg)`; wmX = x; wmY = y;
     }
     if (grass) grass.tick(now / 1000);
-    renderer.render(scene, camera);
+    idleBalls(); renderer.render(scene, camera); pvDraw();
     rec.frame();
   };
   requestAnimationFrame(frame);
