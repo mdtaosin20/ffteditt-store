@@ -296,6 +296,13 @@ async function main() {
   let sharp = false;   // menu → CONTROL → Picture quality: Sharp = the phone's full resolution (for recording in high quality)
   const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(sharp ? Math.min(4, devicePixelRatio || 1) : Math.min(2, devicePixelRatio || 1)); renderer.setSize(w, h, false); };
   fit(); addEventListener('resize', fit);
+  // 🎥 the camera stands still (menu switch turns the slow left / right sway back on)
+  let swayOn = false; try { swayOn = localStorage.getItem('fft_' + GAME + '_sway') === '1'; } catch (e) { /* ignore */ }
+  { const ra = document.getElementById('ratio'); if (ra) { const l = document.createElement('label'); l.className = 'row'; l.style.cssText = 'display:flex;gap:8px;align-items:center';
+    l.innerHTML = '<input type="checkbox" id="swayOn" style="width:auto;flex:none;margin:0"> <span style="flex:1;text-align:left">🎥 Camera moves slowly left / right (off = the camera stays still)</span>';
+    ra.parentNode.insertBefore(l, ra); const cb = l.querySelector('input'); cb.checked = swayOn;
+    cb.addEventListener('change', () => { swayOn = cb.checked; try { localStorage.setItem('fft_' + GAME + '_sway', swayOn ? '1' : '0'); } catch (e) { /* ignore */ } }); } }
+
   // 👁 before START a ball lies in front of every player, so the ball size can be seen while changing it
   let idleKey = '';
   const idleBalls = () => {
@@ -868,7 +875,7 @@ async function main() {
     const fitZ = (k) => (LAY ? fitD + k * 1.6 : 0), fitY = (k) => (LAY ? fitD * 0.36 + fitTop * 0.4 + 1 + k * 0.3 : 0), fitL = (k) => (LAY ? fitTop * 0.22 - 1.4 : 0);   // a higher camera looking down a little: less sky, more field
     const sm = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
     const sky = LOOP && play ? Math.max(1 - sm(vt / DOWN), sm((simT - endT0) / UP)) : 0;   // 🔁 0 = the field, 1 = up at the sky
-    const cx = Math.sin(now / 3300) * 0.25 * (1 - sky), cy = 3.2 - k * 0.5 + CAM.y + fitY(k), cz = 9.5 - k * 2.2 + CAM.z + fitZ(k), ly = 2.6 - k * 0.6 + CAM.y * 0.6 + fitL(k);
+    const cx = swayOn ? Math.sin(now / 3300) * 0.25 * (1 - sky) : 0, cy = 3.2 - k * 0.5 + CAM.y + fitY(k), cz = 9.5 - k * 2.2 + CAM.z + fitZ(k), ly = 2.6 - k * 0.6 + CAM.y * 0.6 + fitL(k);
     if (camera.fov !== CAM.fov) { camera.fov = CAM.fov; camera.updateProjectionMatrix(); }
     camera.position.set(cx, cy + (4.2 - cy) * sky, cz + (8.6 - cz) * sky); camera.lookAt(0, ly + (24 - ly) * sky, -10 + 4 * sky);
     if (LAY) {   // 🧍 Hero Kick camera: the trophy sits low on the screen (menu → "Trophy on the screen"), the heroes and flags fit above it
