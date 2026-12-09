@@ -13,6 +13,7 @@ $cats  = [
     'countries' => ['Countries', '🏳️', '#1f6bff'],
     'battle'    => ['Battles', '🏆', '#f59e0b'],
     'arcade'    => ['Arcade', '🕹️', '#db2777'],
+    'tools'     => ['Tools', '🛠️', '#8b5cf6'],
 ];
 $catCount = [];
 foreach ($games as $g) {
@@ -62,6 +63,7 @@ header('Cache-Control: no-cache');
       <a href="#live"><?= $ic('live') ?>Live on YouTube</a>
       <a href="#games" data-filter="football"><?= $ic('ball') ?>Football Games</a>
       <a href="#games" data-filter="countries"><?= $ic('flag') ?>Country Games</a>
+      <a href="#games" data-filter="tools"><?= $ic('grid') ?>Tools</a>
       <a href="#games" data-filter="fav"><?= $ic('heart') ?>Favorites</a>
       <hr>
       <a href="#about"><?= $ic('info') ?>About</a>
