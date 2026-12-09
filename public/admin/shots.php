@@ -185,15 +185,15 @@ const saveCanvas = (cv, name) => new Promise((res) => cv.toBlob(async (b) => { c
 const baseName = (n) => n.replace(/\.[a-z0-9]+$/i, '');
 
 // ✂️ AI background removal (BiRefNet lite, MIT licence) — runs in this browser; the model is downloaded once and kept by the browser
-let seg = null;
+let seg = null, stage = '';
 const loadAI = async () => {
   if (seg) return seg;
-  msg('Loading the AI (only the first time takes a while)…');
+  stage = 'loading the AI library'; msg('Loading the AI (only the first time takes a while)…');
   let T;
   try { T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/dist/transformers.min.js'); }
   catch (e) { T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm'); }
   const prog = (p) => { if (p.status === 'progress' && p.total) msg(`Downloading the AI model… ${Math.round((p.loaded / p.total) * 100)}%`); };
-  const tries = [];
+  stage = 'loading the AI model'; const tries = [];
   if (navigator.gpu) tries.push({ device: 'webgpu', dtype: 'fp16' }, { device: 'webgpu', dtype: 'fp32' });
   tries.push({ device: 'wasm', dtype: 'fp16' }, { device: 'wasm', dtype: 'fp32' });
   let last;
@@ -207,14 +207,14 @@ const aiCut = async (f, btn) => {
   busyBtn = btn; btn.disabled = true; btn.textContent = '⏳ starting…'; $('shMsg').scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
     const s = await loadAI();
-    msg('✂️ Removing the background… (on a phone this can take 10–40 seconds)');
+    stage = 'cutting the picture'; msg('✂️ Removing the background… (on a phone this can take 10–40 seconds)');
     const out = await s(new URL(url(f), location.href).href);
     const img = Array.isArray(out) ? out[0] : out;
     const cv = img.toCanvas ? img.toCanvas() : (() => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0); return c; })();
     const j = await saveCanvas(cv, baseName(f.name) + '_cut.png');
     if (j.error) return msg(j.error, 1);
     busyBtn = null; msg(`✓ Saved as ${j.name} (next to the original)`); load();
-  } catch (e) { console.error(e); msg('The AI could not run in this browser (' + (e && e.message ? e.message.slice(0, 80) : 'error') + '). Try 🎨 or a computer with Chrome.', 1); busyBtn = null; }
+  } catch (e) { console.error(e); const why = e && e.message ? e.message : String(e); msg(`The AI stopped while ${stage}: ${why.slice(0, 140)}${/memory|alloc|abort|^\d+$/i.test(why) ? ' — the phone ran out of memory; try on a computer' : ''}`, 1); busyBtn = null; }
 };
 
 // 🎨 remove one colour (flood from the edges, or everywhere)
