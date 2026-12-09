@@ -1,6 +1,13 @@
 <?php
 // 🖼 Screenshots & background remover: pictures in folders; the background is removed in the browser (AI or one colour).
 require __DIR__ . '/../_boot.php';
+// 📸 the games ask for a token to save a picture here (only when the owner is logged in in this browser)
+if (isset($_GET['token'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!has_admin() || !current_admin()) { http_response_code(401); echo '{}'; exit; }
+    echo json_encode(['csrf' => csrf_token()]); exit;
+}
 $admin = require_login();
 
 // a picture (or a whole folder as .zip) — only for the logged-in owner
@@ -41,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['folders' => shots_folders(), 'files' => $slug !== '' ? shots_files($slug) : []]); exit;
     }
     if ($do === 'upload') {
+        if ($slug !== '' && shots_folder_path($slug) === null && trim((string) ($_POST['fname'] ?? '')) !== '') $slug = (string) shots_folder_make((string) $_POST['fname']);   // (a game's folder that was deleted comes back)
         $f = $_FILES['pic'] ?? null;
         if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK) { echo json_encode(['error' => 'The upload did not arrive (too big?).']); exit; }
         if ($f['size'] > 25 * 1024 * 1024) { echo json_encode(['error' => 'Pictures up to 25 MB.']); exit; }

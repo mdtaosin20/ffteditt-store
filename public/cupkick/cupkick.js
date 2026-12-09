@@ -281,7 +281,7 @@ class Sound {
 /* ---------------------------------------------------------------- scene */
 async function main() {
   const stage = $('stage'), canvas = $('c');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });   // (alpha: for the 📸 transparent picture)
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMappingExposure = 0.9;
   const scene = new THREE.Scene();
@@ -291,6 +291,48 @@ async function main() {
   let sharp = false;   // menu → CONTROL → Picture quality: Sharp = the phone's full resolution (for recording in high quality)
   const fit = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setPixelRatio(sharp ? Math.min(4, devicePixelRatio || 1) : Math.min(2, devicePixelRatio || 1)); renderer.setSize(w, h, false); };
   fit(); addEventListener('resize', fit);
+  // 📸 transparent picture: only the players, flags, balls and the trophy — no sky, field or stadium (a PNG ready for video editing).
+  // It is downloaded, and also saved into the admin panel → Screenshots → this game's folder when you are logged in there.
+  const snapPNG = (shadow) => {
+    const sr = stage.getBoundingClientRect(), H = 1920, W = Math.round(H * sr.width / sr.height);
+    const pr = renderer.getPixelRatio(), os = new THREE.Vector2(); renderer.getSize(os);
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+    const hide = [stadium, extras, field, led, apron].filter((o) => o && o.visible);
+    const bg = scene.background, fog = scene.fog, cc = new THREE.Color(); renderer.getClearColor(cc); const ca = renderer.getClearAlpha();
+    hide.forEach((o) => { o.visible = false; }); scene.background = null; scene.fog = null; renderer.setClearColor(0x000000, 0);
+    let catcher = null;
+    if (shadow) { catcher = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.28 })); catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.001; catcher.receiveShadow = true; scene.add(catcher); }
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');   // (read in the same moment, before the next frame)
+    if (catcher) { scene.remove(catcher); catcher.geometry.dispose(); catcher.material.dispose(); }
+    hide.forEach((o) => { o.visible = true; }); scene.background = bg; scene.fog = fog; renderer.setClearColor(cc, ca);
+    renderer.setPixelRatio(pr); renderer.setSize(os.x, os.y, false); fit();
+    return url;
+  };
+  { const btns = document.querySelector('#menu .btns');
+    if (btns) {
+      const box = document.createElement('div'); box.style.cssText = 'grid-column:1/-1;margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center';
+      box.innerHTML = '<button type="button" id="snapBtn" style="padding:10px 14px;border-radius:12px;border:0;background:#ffd43b;color:#111;font-weight:800">📸 Transparent PNG</button>'
+        + '<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="snapSh" style="width:auto;margin:0"> with shadow</label>'
+        + '<span id="snapMsg" style="font-size:13px;font-weight:700;color:#ffd43b;flex-basis:100%"></span>';
+      btns.after(box);
+      const FOLDER = { cupkick: ['cup-kick', 'Cup Kick'], herokick: ['hero-kick', 'Hero Kick'], numkick: ['number-kick', 'Number Kick'], actionkick: ['action-kick', 'Action Kick'], playerkick: ['player-kick', 'Player Kick'] }[GAME] || [GAME, GAME];
+      box.querySelector('#snapBtn').addEventListener('click', async (e) => {
+        e.stopPropagation(); const m = box.querySelector('#snapMsg'); m.textContent = '📸 …';
+        const url = snapPNG(box.querySelector('#snapSh').checked), name = `${GAME}_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
+        const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        try {
+          const t = await fetch('/admin/shots.php?token=1', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+          if (!t || !t.csrf) { m.textContent = '✓ Downloaded. (Log in to the admin panel in this browser to also save it in Screenshots.)'; return; }
+          const fd = new FormData(); fd.append('csrf', t.csrf); fd.append('do', 'upload'); fd.append('folder', FOLDER[0]); fd.append('fname', FOLDER[1]); fd.append('name', name);
+          fd.append('pic', await (await fetch(url)).blob(), name);
+          const j = await fetch('/admin/shots.php', { method: 'POST', body: fd, credentials: 'same-origin' }).then((r) => r.json());
+          m.textContent = j.ok ? `✓ Downloaded and saved in Screenshots → ${FOLDER[1]}` : `✓ Downloaded (not saved in the panel: ${j.error || 'error'})`;
+        } catch (err) { m.textContent = '✓ Downloaded.'; }
+      });
+    }
+  }
+
   // 🎥 the camera stands still (menu switch turns the slow left / right sway back on)
   let swayOn = false; try { swayOn = localStorage.getItem('fft_' + GAME + '_sway') === '1'; } catch (e) { /* ignore */ }
   { const ra = document.getElementById('ratio'); if (ra) { const l = document.createElement('label'); l.className = 'row'; l.style.cssText = 'display:flex;gap:8px;align-items:center';
