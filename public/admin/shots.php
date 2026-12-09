@@ -138,7 +138,8 @@ page_start('Screenshots', 'shots', $admin);
 const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let folders = [], files = [], cur = (() => { try { return localStorage.getItem('fft_shots_folder') || ''; } catch (e) { return ''; } })();
-const msg = (t, bad) => { $('shMsg').textContent = t; $('shMsg').style.color = bad ? '#f87171' : '#ffd43b'; };
+let busyBtn = null;   // the ✂️ button that is working shows the progress too (on a phone the message at the top is out of sight)
+const msg = (t, bad) => { $('shMsg').textContent = t; $('shMsg').style.color = bad ? '#f87171' : '#ffd43b'; if (busyBtn && t) { busyBtn.textContent = bad ? '❌ failed' : '⏳ ' + (t.match(/\d+%/) || ['working…'])[0]; } };
 const post = async (data, file) => {
   const fd = new FormData(); fd.append('csrf', csrf); for (const [k, v] of Object.entries(data)) fd.append(k, v);
   if (file) fd.append('pic', file, data.name || file.name || 'picture.png');
@@ -202,7 +203,8 @@ const loadAI = async () => {
   }
   throw last;
 };
-const aiCut = async (f) => {
+const aiCut = async (f, btn) => {
+  busyBtn = btn; btn.disabled = true; btn.textContent = '⏳ starting…'; $('shMsg').scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
     const s = await loadAI();
     msg('✂️ Removing the background… (on a phone this can take 10–40 seconds)');
@@ -211,8 +213,8 @@ const aiCut = async (f) => {
     const cv = img.toCanvas ? img.toCanvas() : (() => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0); return c; })();
     const j = await saveCanvas(cv, baseName(f.name) + '_cut.png');
     if (j.error) return msg(j.error, 1);
-    msg(`✓ Saved as ${j.name}`); load();
-  } catch (e) { console.error(e); msg('The AI could not run in this browser (' + (e && e.message ? e.message.slice(0, 80) : 'error') + '). Try 🎨 or a computer with Chrome.', 1); }
+    busyBtn = null; msg(`✓ Saved as ${j.name} (next to the original)`); load();
+  } catch (e) { console.error(e); msg('The AI could not run in this browser (' + (e && e.message ? e.message.slice(0, 80) : 'error') + '). Try 🎨 or a computer with Chrome.', 1); busyBtn = null; }
 };
 
 // 🎨 remove one colour (flood from the edges, or everywhere)
@@ -253,7 +255,7 @@ $('shColSave').addEventListener('click', async () => { const j = await saveCanva
 
 $('shGrid').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.ai) aiCut(files[+b.dataset.ai]);
+  if (b.dataset.ai) { if (busyBtn) return msg('Wait — one picture is still being cut.'); aiCut(files[+b.dataset.ai], b); }
   if (b.dataset.col) openCol(files[+b.dataset.col]);
   if (b.dataset.del) { const f = files[+b.dataset.del]; if (!confirm(`Delete ${f.name}?`)) return; const j = await post({ do: 'del', folder: cur, file: f.name }); if (j.error) msg(j.error, 1); load(); }
 });
