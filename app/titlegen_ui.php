@@ -39,6 +39,10 @@
 .tg-list li .m small{opacity:.6}
 .tg-list li button{padding:3px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font-weight:700;cursor:pointer;font-size:12px}
 .tg-list li.used{opacity:.55}
+.tg-list li button.cp{background:#ffd43b;color:#111;border:0}
+.tg-list li button.done,.tg-list .t.done{background:#22c55e!important;color:#08210f!important}
+.tg-list .t{cursor:pointer;user-select:text;-webkit-user-select:text;border-radius:6px}
+.tg-d pre{user-select:text;-webkit-user-select:text}
 .tg-tags{color:#60a5fa;font-size:12px;font-weight:700;margin-top:3px;word-break:break-word}
 .tg-d summary{cursor:pointer;font-size:12px;font-weight:800;margin-top:6px}
 .tg-d pre{white-space:pre-wrap;font:13px/1.45 system-ui,sans-serif;background:rgba(0,0,0,.25);padding:8px;border-radius:8px;margin:6px 0 0}
@@ -49,14 +53,20 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let got = [], tags = [], descs = [];
   const post = async (d) => { const fd = new FormData(); fd.append('csrf', csrf); for (const [k, v] of Object.entries(d)) fd.append(k, v); const r = await fetch('titles.php', { method: 'POST', body: fd, credentials: 'same-origin' }); return r.json(); };
-  const copy = async (t) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } $('tgMsg').textContent = '📋 Copied'; };
+  const copy = async (t, el) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(t); ok = true; } catch (e) { /* older phones: the old way */ }
+    if (!ok) { const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(a); a.focus(); a.select(); a.setSelectionRange(0, t.length); try { ok = document.execCommand('copy'); } catch (e) { ok = false; } a.remove(); }
+    if (el) { const o = el.dataset.lbl || el.textContent; el.dataset.lbl = o; el.textContent = ok ? '✓ Copied!' : '❌ Copy failed — long-press the text'; el.classList.add('done'); setTimeout(() => { el.textContent = o; el.classList.remove('done'); }, 1500); }
+    $('tgMsg').textContent = ok ? '📋 Copied' : 'Could not copy — long-press the text to copy it.';
+  };
   const showMine = (mine) => { $('tgMineN').textContent = mine.length;
     $('tgMine').innerHTML = mine.length ? mine.map((m) => `<li class="${m.used ? 'used' : ''}"><div class="t">${esc(m.t)}</div><div class="m"><small>${m.used ? '✓ used in a video' : 'waiting for a video'}</small><button type="button" data-cp="${esc(m.t)}">📋</button><button type="button" data-del="${esc(m.t)}">🗑</button></div></li>`).join('') : '<li class="used">None yet — ⭐ save titles above.</li>'; };
   const loadMine = async () => { const j = await post({ do: 'tgsave', game: $('tgGame').value, titles: '[]' }); showMine(j.mine || []); };
   const render = () => {
     const tg = tags.length ? tags.join(' ') : '';
-    $('tgList').innerHTML = got.map((t, i) => `<li><div class="t">${esc(t)}</div>${tg ? `<div class="tg-tags">${esc(tg)}</div>` : ''}
-      <div class="m"><small>${[...t].length} chars</small><button type="button" data-cp="${esc(t)}">📋 Title</button>${tg ? `<button type="button" data-cp="${esc(t + ' ' + tags.slice(0, 3).join(' '))}">📋 Title + #</button>` : ''}${descs[i] ? `<button type="button" data-cp="${esc(descs[i])}">📋 Description</button>` : ''}<button type="button" data-sv="${i}">⭐ Save</button></div>
+    $('tgList').innerHTML = got.map((t, i) => `<li><div class="t" data-cp="${esc(t)}" title="Tap to copy">${esc(t)}</div>${tg ? `<div class="tg-tags">${esc(tg)}</div>` : ''}
+      <div class="m"><small>${[...t].length} chars</small><button type="button" class="cp" data-cp="${esc(t)}">📋 Copy title</button>${tg ? `<button type="button" class="cp" data-cp="${esc(t + ' ' + tags.slice(0, 3).join(' '))}">📋 Copy title + #</button>` : ''}${descs[i] ? `<button type="button" class="cp" data-cp="${esc(descs[i])}">📋 Copy description</button>` : ''}<button type="button" data-sv="${i}">⭐ Save</button></div>
       ${descs[i] ? `<details class="tg-d"><summary>📝 Description</summary><pre>${esc(descs[i])}</pre></details>` : ''}</li>`).join('');
     ['tgMore', 'tgCopyAll', 'tgSaveAll'].forEach((id) => { $(id).hidden = !got.length; });
   };
@@ -77,12 +87,13 @@
   let tt = 0; $('tgTags').addEventListener('input', () => { clearTimeout(tt); tt = setTimeout(saveCfg, 600); });
   $('tgGo').addEventListener('click', async () => { await saveCfg(); gen(false); });
   $('tgMore').addEventListener('click', () => gen(true));
-  $('tgCopyAll').addEventListener('click', () => copy(got.join('\n')));
+  $('tgCopyAll').addEventListener('click', (e) => copy(got.join('\n'), e.currentTarget));
   $('tgSaveAll').addEventListener('click', async () => { const j = await post({ do: 'tgsave', game: $('tgGame').value, titles: JSON.stringify(got) }); showMine(j.mine || []); $('tgMsg').textContent = `⭐ Saved — Auto Shorts uses them for ${$('tgGame').selectedOptions[0].text}.`; });
   $('tgGame').addEventListener('change', () => { got = []; render(); $('tgMsg').textContent = ''; loadMine(); });
   document.getElementById('tg').addEventListener('click', async (e) => {
+    const tt = e.target.closest('.t[data-cp]'); if (tt) { copy(tt.dataset.cp, tt); return; }
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.cp !== undefined) copy(b.dataset.cp);
+    if (b.dataset.cp !== undefined) copy(b.dataset.cp, b);
     if (b.dataset.sv !== undefined) { const j = await post({ do: 'tgsave', game: $('tgGame').value, titles: JSON.stringify([got[+b.dataset.sv]]) }); showMine(j.mine || []); b.textContent = '✓ Saved'; b.disabled = true; }
     if (b.dataset.del !== undefined) { const j = await post({ do: 'tgdel', game: $('tgGame').value, title: b.dataset.del }); showMine(j.mine || []); }
   });
