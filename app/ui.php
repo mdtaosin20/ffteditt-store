@@ -89,6 +89,7 @@ function nav_items(): array
 {
     return [
         'dashboard' => ['Dashboard',           'dashboard.php', 'home'],
+        'titles'    => ['Title Generator',     'titles.php',    'pencil'],
         'assistant' => ['Ask Claude',          'assistant.php', 'spark'],
         'myvoice'   => ['My Voice',            'myvoice.php',   'mic'],
         'scripts'   => ['Script Studio',       'scripts.php',   'pencil'],
