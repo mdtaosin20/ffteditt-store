@@ -14,6 +14,63 @@ function tg_games(): array
     ];
 }
 
+/** settings: len short|normal, autotag (#️⃣ auto hashtags), desc (📝 description), tags (my own hashtags) */
+function tg_cfg(): array { $c = json_decode((string) (setting_get('tg_cfg') ?? ''), true); return array_merge(['len' => 'short', 'autotag' => true, 'desc' => true, 'tags' => ''], is_array($c) ? $c : []); }
+function tg_cfg_save(array $c): void { $d = tg_cfg(); setting_set('tg_cfg', json_encode(['len' => ($c['len'] ?? $d['len']) === 'normal' ? 'normal' : 'short', 'autotag' => !empty($c['autotag']), 'desc' => !empty($c['desc']), 'tags' => mb_substr(trim((string) ($c['tags'] ?? '')), 0, 500)])); }
+
+/** #️⃣ the hashtags of a game: my own first, then the game's own set (when auto is on) — at most 8, all about the video */
+function tg_tags(string $game, ?array $c = null): array
+{
+    $c = $c ?? tg_cfg();
+    $own = [];
+    foreach (preg_split('/[\s,]+/u', (string) $c['tags']) as $t) { $t = preg_replace('/[^\p{L}\p{N}_]/u', '', $t); if ($t !== '') $own[] = '#' . $t; }
+    $auto = [];
+    if ($c['autotag']) {
+        $per = ['cupkick' => ['#flags', '#countries', '#worldcup'], 'herokick' => ['#flags', '#countries', '#gaming'], 'numkick' => ['#numbers', '#luckynumber', '#gaming'],
+                'actionkick' => ['#subscribe', '#gaming', '#fun'], 'playerkick' => ['#footballplayers', '#soccerplayer', '#legends']][$game] ?? ['#gaming'];
+        $auto = array_merge(['#shorts', '#football', '#challenge'], $per, ['#puzzle', '#guess', '#soccer', '#viral']);
+    }
+    $out = [];
+    foreach (array_merge($own, $auto) as $t) { $k = mb_strtolower($t); if (!isset($out[$k])) $out[$k] = $t; }
+    return array_slice(array_values($out), 0, 8);
+}
+
+/** 📝 a short description with keywords about the video (+ the hashtags) */
+function tg_desc(string $game, string $title, ?array $c = null): string
+{
+    $c = $c ?? tg_cfg();
+    $g = tg_games()[$game] ?? tg_games()['cupkick'];
+    $q = ['cupkick' => 'Which country', 'herokick' => 'Which country', 'numkick' => 'Which number', 'actionkick' => 'Which sign', 'playerkick' => 'Which player'][$game] ?? 'Which one';
+    $A = ["{$g[1]} kick their balls at the golden trophy — only ONE ball touches it! {$q} will it be?",
+          "One golden cup, many balls, only ONE hits it. {$q} wins this football puzzle?",
+          "Watch closely: {$g[1]} race their balls to the golden cup. Only one makes it — " . lcfirst($q) . "?"];
+    $B = ['Pause the video, pick your answer and write it in the comments 👇', 'Guess before the end and comment your pick 👇', 'Comment your guess — then watch till the end to see if you were right 👇'];
+    $K = "⚽ Football guessing game · 🧠 brain & eye test · 🏆 golden cup challenge · 🎮 {$g[0]} — a new round every day.";
+    $tags = tg_tags($game, $c);
+    return trim($title . "\n\n" . ucfirst($A[array_rand($A)]) . "\n" . $B[array_rand($B)] . "\n\n" . $K . ($tags ? "\n\n" . implode(' ', $tags) : ''));
+}
+
+/** short titles (1–3 words): word mixes, so there are hundreds per game (the AI makes them endless) */
+function tg_short(string $game, int $n, array $skip): array
+{
+    $W = ['cupkick' => ['Country', 'Flag'], 'herokick' => ['Hero', 'Flag'], 'numkick' => ['Number', 'Lucky Number'], 'actionkick' => ['Sign', 'Button'], 'playerkick' => ['Player', 'Legend']][$game] ?? ['Ball'];
+    $fixed = ['99% Guess Wrong', 'Impossible To Guess', 'Don\'t Blink', 'Watch Closely', 'Nobody Saw This', 'Genius Test', 'Pick One Fast', 'Wait For It', 'Only 1% Know',
+              'Eyes On Cup', 'Guess The Winner', 'No Way!', 'Trust Me', 'Last Second Twist', 'Can You Guess?', 'Choose Wisely', 'Too Close!', 'Lucky Or Smart?', 'You Lose',
+              'Prove Me Wrong', 'Blink And Miss', 'Comment Your Pick', 'One Will Win', 'Who Wins?', 'Hardest Level', 'Brain Test', 'Final Kick'];
+    foreach ($W as $w) foreach (['Which %s Wins?', 'Pick Your %s', 'Your %s Wins?', '%s Vs Cup', 'Lucky %s?', 'Guess The %s'] as $f) $fixed[] = sprintf($f, $w);
+    $adj = ['Impossible', 'Crazy', 'Insane', 'Hardest', 'Secret', 'Lucky', 'Final', 'Golden', 'Epic', 'Tricky', 'Sneaky', 'Wild', 'Perfect', 'Unreal'];
+    $noun = ['Guess', 'Test', 'Kick', 'Shot', 'Challenge', 'Pick', 'Finish', 'Ending', 'Puzzle', 'Cup', 'Trick', 'Race'];
+    $E = ['🤯', '👀', '😱', '🏆', '🔥', '🧠', '🎯', '😳', '⚽', '👀🏆', '⏱️', '💯'];
+    $out = [];
+    for ($tries = 0; count($out) < $n && $tries < $n * 80; $tries++) {
+        $t = random_int(0, 2) ? $fixed[array_rand($fixed)] : $adj[array_rand($adj)] . ' ' . $noun[array_rand($noun)] . (random_int(0, 3) ? '' : ' Challenge');
+        $k = tg_key($t);
+        if (isset($skip[$k]) || count(preg_split('/\s+/', $t)) > 3) continue;
+        $skip[$k] = 1; $out[] = $t . ' ' . $E[array_rand($E)];
+    }
+    return $out;
+}
+
 /** ⭐ my saved titles: [game => [title, …]] */
 function tg_mine(): array { return json_decode((string) (setting_get('tg_mine') ?? ''), true) ?: []; }
 function tg_mine_save(array $m): void { setting_set('tg_mine', json_encode($m, JSON_UNESCAPED_UNICODE)); }
@@ -72,8 +129,9 @@ function tg_offline(string $game, int $n, array $skip, array $styles): array
 }
 
 /** n titles for a game: ✨ AI first (when there is a key), filled up by the built-in mix */
-function tg_generate(string $game, int $n, array $already, array $styles, bool $useAi): array
+function tg_generate(string $game, int $n, array $already, array $styles, bool $useAi, ?array $cfg = null): array
 {
+    $cfg = $cfg ?? tg_cfg(); $short = $cfg['len'] === 'short';
     $n = max(1, min(50, $n));
     $skip = array_flip(aus_used());
     foreach ($already as $t) $skip[tg_key((string) $t)] = 1;
@@ -85,23 +143,24 @@ function tg_generate(string $game, int $n, array $already, array $styles, bool $
         $txt = ai_call(
             'You write viral YouTube Shorts titles for a WORLDWIDE English-speaking audience (USA, UK, India, Europe, Africa, Asia). The video: ' . $g[1]
             . ' kick balls at a golden trophy and only ONE touches it — viewers guess which before the end. Every title must be a 100% curiosity hook that makes people stop scrolling and comment: '
-            . 'simple English anyone understands, max 70 characters, 1-2 emojis, family-friendly, no clickbait lies, NEVER reveal the answer, every title different in words and structure. '
+            . 'simple English anyone understands, ' . ($short ? 'ONLY 1 TO 3 WORDS (plus 1 emoji) — short, punchy, like "Impossible To Guess 🤯" or "Which Number Wins? 🔢",' : 'max 70 characters, 1-2 emojis,') . ' family-friendly, no clickbait lies, NEVER reveal the answer, every title different in words and structure. '
             . "Hook styles to use: {$styleTxt}. Reply ONLY with JSON {\"titles\":[\"…\"]} with exactly {$n} titles.",
             'Game: ' . $g[0] . "\nDo not repeat or closely copy these: " . implode(' | ', array_slice(array_merge($already, array_slice(array_keys($skip), -40)), -60)),
             min(2000, 60 + $n * 40), 40);
         if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true))) {
             foreach ((array) ($r['titles'] ?? []) as $t) {
                 $t = mb_substr(trim((string) $t), 0, 100); $k = tg_key($t);
-                if ($t === '' || isset($skip[$k])) continue;
+                if ($t === '' || isset($skip[$k]) || ($short && count(preg_split('/\s+/u', trim(preg_replace('/[^\p{L}\p{N}\s\'?!%]/u', '', $t)))) > 3)) continue;
                 $skip[$k] = 1; $out[] = $t;
             }
             if ($out) $src = 'ai';
         }
     }
     if (count($out) < $n) {
-        $more = tg_offline($game, $n - count($out), $skip, $styles);
+        $more = $short ? tg_short($game, $n - count($out), $skip) : tg_offline($game, $n - count($out), $skip, $styles);
         if ($more && $src === 'ai') $src = 'ai+built-in';
         $out = array_merge($out, $more);
     }
-    return ['titles' => array_slice($out, 0, $n), 'src' => $src];
+    $out = array_slice($out, 0, $n);
+    return ['titles' => $out, 'src' => $src, 'tags' => tg_tags($game, $cfg), 'descs' => $cfg['desc'] ? array_map(fn ($t) => tg_desc($game, $t, $cfg), $out) : []];
 }

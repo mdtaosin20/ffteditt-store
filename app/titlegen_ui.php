@@ -5,6 +5,16 @@
     <label class="field"><span>🎮 Game</span><select id="tgGame"><?php foreach (tg_games() as $k => $g): ?><option value="<?= $k ?>"><?= e($g[0]) ?></option><?php endforeach; ?></select></label>
     <label class="field"><span>🔢 How many at once</span><select id="tgN"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></label>
   </div>
+  <?php $tgc = tg_cfg(); ?>
+  <div class="row2" style="margin-top:6px">
+    <label class="field"><span>📏 Title length</span><select id="tgLen"><option value="short" <?= $tgc['len'] === 'short' ? 'selected' : '' ?>>Short — 1 to 3 words (best for Shorts)</option><option value="normal" <?= $tgc['len'] === 'normal' ? 'selected' : '' ?>>Normal — a full sentence</option></select></label>
+    <label class="field"><span>✍️ My own hashtags (optional — they come first)</span><input id="tgTags" value="<?= e($tgc['tags']) ?>" placeholder="#tasinpromax #ffteditt"></label>
+  </div>
+  <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">
+    <label class="check"><input type="checkbox" id="tgAuto" <?= $tgc['autotag'] ? 'checked' : '' ?>> <span>#️⃣ Auto hashtags <small class="muted">(about the game: #shorts #football #challenge …)</small></span></label>
+    <label class="check"><input type="checkbox" id="tgDesc" <?= $tgc['desc'] ? 'checked' : '' ?>> <span>📝 Description <small class="muted">(short, with keywords + hashtags)</small></span></label>
+  </div>
+  <p class="muted" style="font-size:12px;margin:6px 0 0">These settings are also used by 🏭 Auto Shorts for every video it uploads.</p>
   <div class="l" style="margin-top:10px;font-weight:700">🎣 Hook style (tick one or more — none = all)</div>
   <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">
     <?php foreach (['impossible' => '🤯 Impossible / 99% fail', 'iq' => '🧠 IQ / genius test', 'watch' => '👀 Watch closely', 'challenge' => '🎯 Guess / pick one', 'shock' => '😱 Shocking ending'] as $k => $n): ?>
@@ -29,34 +39,43 @@
 .tg-list li .m small{opacity:.6}
 .tg-list li button{padding:3px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font-weight:700;cursor:pointer;font-size:12px}
 .tg-list li.used{opacity:.55}
+.tg-tags{color:#60a5fa;font-size:12px;font-weight:700;margin-top:3px;word-break:break-word}
+.tg-d summary{cursor:pointer;font-size:12px;font-weight:800;margin-top:6px}
+.tg-d pre{white-space:pre-wrap;font:13px/1.45 system-ui,sans-serif;background:rgba(0,0,0,.25);padding:8px;border-radius:8px;margin:6px 0 0}
 </style>
 <script>
 (() => {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let got = [];
+  let got = [], tags = [], descs = [];
   const post = async (d) => { const fd = new FormData(); fd.append('csrf', csrf); for (const [k, v] of Object.entries(d)) fd.append(k, v); const r = await fetch('titles.php', { method: 'POST', body: fd, credentials: 'same-origin' }); return r.json(); };
   const copy = async (t) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } $('tgMsg').textContent = '📋 Copied'; };
   const showMine = (mine) => { $('tgMineN').textContent = mine.length;
     $('tgMine').innerHTML = mine.length ? mine.map((m) => `<li class="${m.used ? 'used' : ''}"><div class="t">${esc(m.t)}</div><div class="m"><small>${m.used ? '✓ used in a video' : 'waiting for a video'}</small><button type="button" data-cp="${esc(m.t)}">📋</button><button type="button" data-del="${esc(m.t)}">🗑</button></div></li>`).join('') : '<li class="used">None yet — ⭐ save titles above.</li>'; };
   const loadMine = async () => { const j = await post({ do: 'tgsave', game: $('tgGame').value, titles: '[]' }); showMine(j.mine || []); };
   const render = () => {
-    $('tgList').innerHTML = got.map((t, i) => `<li><div class="t">${esc(t)}</div><div class="m"><small>${[...t].length} chars</small><button type="button" data-cp="${esc(t)}">📋 Copy</button><button type="button" data-sv="${i}">⭐ Save</button></div></li>`).join('');
+    const tg = tags.length ? tags.join(' ') : '';
+    $('tgList').innerHTML = got.map((t, i) => `<li><div class="t">${esc(t)}</div>${tg ? `<div class="tg-tags">${esc(tg)}</div>` : ''}
+      <div class="m"><small>${[...t].length} chars</small><button type="button" data-cp="${esc(t)}">📋 Title</button>${tg ? `<button type="button" data-cp="${esc(t + ' ' + tags.slice(0, 3).join(' '))}">📋 Title + #</button>` : ''}${descs[i] ? `<button type="button" data-cp="${esc(descs[i])}">📋 Description</button>` : ''}<button type="button" data-sv="${i}">⭐ Save</button></div>
+      ${descs[i] ? `<details class="tg-d"><summary>📝 Description</summary><pre>${esc(descs[i])}</pre></details>` : ''}</li>`).join('');
     ['tgMore', 'tgCopyAll', 'tgSaveAll'].forEach((id) => { $(id).hidden = !got.length; });
   };
   const gen = async (more) => {
-    if (!more) got = [];
+    if (!more) { got = []; descs = []; }
     const styles = [...document.querySelectorAll('.tgSt:checked')].map((c) => c.value);
     $('tgMsg').textContent = '✨ Writing titles…'; $('tgGo').disabled = $('tgMore').disabled = true;
     try {
       const j = await post({ do: 'tg', game: $('tgGame').value, n: $('tgN').value, styles: JSON.stringify(styles), have: JSON.stringify(got), ai: $('tgAi').checked ? 1 : '' });
       if (j.error) { $('tgMsg').textContent = j.error; return; }
-      got = got.concat(j.titles || []); render();
+      got = got.concat(j.titles || []); descs = descs.concat(j.descs || []); tags = j.tags || []; render();
       $('tgMsg').textContent = `✓ ${(j.titles || []).length} new titles (${j.src === 'ai' ? '✨ AI' : j.src === 'built-in' ? 'built-in hook mix' : '✨ AI + built-in'}) — ${got.length} in the list. Press ➕ More for new ones.`;
     } catch (e) { $('tgMsg').textContent = 'Something went wrong — try again.'; }
     finally { $('tgGo').disabled = $('tgMore').disabled = false; }
   };
-  $('tgGo').addEventListener('click', () => gen(false));
+  const saveCfg = async () => { await post({ do: 'tgcfg', len: $('tgLen').value, tags: $('tgTags').value, autotag: $('tgAuto').checked ? 1 : '', desc: $('tgDesc').checked ? 1 : '' }); };
+  ['tgLen', 'tgAuto', 'tgDesc'].forEach((id) => $(id).addEventListener('change', async () => { await saveCfg(); $('tgMsg').textContent = '✓ Saved — press ✨ Generate.'; }));
+  let tt = 0; $('tgTags').addEventListener('input', () => { clearTimeout(tt); tt = setTimeout(saveCfg, 600); });
+  $('tgGo').addEventListener('click', async () => { await saveCfg(); gen(false); });
   $('tgMore').addEventListener('click', () => gen(true));
   $('tgCopyAll').addEventListener('click', () => copy(got.join('\n')));
   $('tgSaveAll').addEventListener('click', async () => { const j = await post({ do: 'tgsave', game: $('tgGame').value, titles: JSON.stringify(got) }); showMine(j.mine || []); $('tgMsg').textContent = `⭐ Saved — Auto Shorts uses them for ${$('tgGame').selectedOptions[0].text}.`; });

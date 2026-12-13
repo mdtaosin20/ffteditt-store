@@ -113,6 +113,7 @@ function aus_pick_title(array $j): string
     $used = array_flip(aus_used());
     $c = aus_cfg(); $info = (array) ($j['info'] ?? []);
     if (($mine = tg_take((string) ($j['game'] ?? ''), $used)) !== null) return $mine;   // ⭐ my saved titles first (Title Generator)
+    if (tg_cfg()['len'] === 'short') { $r = tg_generate((string) ($j['game'] ?? 'cupkick'), 1, [], [], (bool) aus_cfg()['ai']); if (!empty($r['titles'][0])) return $r['titles'][0]; }   // 📏 short titles (Title Generator setting)
     if ($c['ai'] && ai_key() !== '') {
         $kind = in_array($info['kind'] ?? '', ['country', 'sign', 'player'], true) ? $info['kind'] : 'country';
         $what = ['country' => 'country flag balls', 'sign' => 'players holding SUBSCRIBE / LIKE / COMMENT / SHARE signs', 'player' => 'famous football players'][$kind];
@@ -170,7 +171,7 @@ function aus_upload_tick(): void
                 if ($vid !== '') { aus_done($job, $tok, $vid, '', 'The first try reached YouTube after all — kept that one (no second copy)'); return; }
             }
             $publish = (int) $job['at'] > $now + 900 ? (int) $job['at'] : 0;
-            $meta = ['snippet' => ['title' => $title, 'description' => mb_substr((string) $job['desc'], 0, 4900), 'categoryId' => '17',
+            $meta = ['snippet' => ['title' => $title, 'description' => mb_substr(tg_cfg()['desc'] ? tg_desc((string) $job['game'], $title) : trim((string) $job['desc'] . (($tg = tg_tags((string) $job['game'])) ? "\n\n" . implode(' ', $tg) : '')), 0, 4900), 'categoryId' => '17',
                                    'tags' => ['shorts', 'football', 'challenge', 'puzzle', 'soccer']],
                      'status'  => ['privacyStatus' => $publish ? 'private' : 'public', 'selfDeclaredMadeForKids' => false, 'embeddable' => true]
                                   + ($publish ? ['publishAt' => gmdate('Y-m-d\TH:i:s\Z', $publish)] : [])];

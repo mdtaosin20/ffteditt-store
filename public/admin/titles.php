@@ -6,6 +6,7 @@ $admin = require_login();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $do = (string) ($_POST['do'] ?? '');
+    if ($do === 'tgcfg') { header('Content-Type: application/json; charset=utf-8'); tg_cfg_save($_POST); echo json_encode(['ok' => true, 'cfg' => tg_cfg()]); exit; }
     if (in_array($do, ['tg', 'tgsave', 'tgdel'], true)) {   // 🏷 Title Generator (answers in JSON)
         header('Content-Type: application/json; charset=utf-8');
         $g = (string) ($_POST['game'] ?? ''); if (!isset(tg_games()[$g])) { echo json_encode(['error' => 'Choose a game.']); exit; }
