@@ -35,6 +35,7 @@ require APP_DIR . '/auslook.php';
 require APP_DIR . '/vlive.php';
 require APP_DIR . '/finder.php';
 require APP_DIR . '/shots.php';
+require APP_DIR . '/titlegen.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';
 require APP_DIR . '/voice.php';

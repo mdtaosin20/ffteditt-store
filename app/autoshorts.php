@@ -112,6 +112,7 @@ function aus_pick_title(array $j): string
 {
     $used = array_flip(aus_used());
     $c = aus_cfg(); $info = (array) ($j['info'] ?? []);
+    if (($mine = tg_take((string) ($j['game'] ?? ''), $used)) !== null) return $mine;   // ⭐ my saved titles first (Title Generator)
     if ($c['ai'] && ai_key() !== '') {
         $kind = in_array($info['kind'] ?? '', ['country', 'sign', 'player'], true) ? $info['kind'] : 'country';
         $what = ['country' => 'country flag balls', 'sign' => 'players holding SUBSCRIBE / LIKE / COMMENT / SHARE signs', 'player' => 'famous football players'][$kind];
