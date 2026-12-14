@@ -10,6 +10,7 @@ const AI_PROVIDERS = [
     'openai'    => ['label' => 'ChatGPT (OpenAI)', 'model' => 'gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60],
     'anthropic' => ['label' => 'Claude (Anthropic)', 'model' => 'claude-haiku-5-5', 'in' => 1.00, 'out' => 5.00],
     'openrouter' => ['label' => 'OpenRouter (one key, many models — free ones too)', 'model' => 'openai/gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60, 'url' => 'https://openrouter.ai/api/v1/chat/completions'],
+    'custom'    => ['label' => 'Other LLM API (address + key from My AI Agent)', 'model' => '', 'in' => 1.0, 'out' => 3.0],
 ];
 
 function ai_defaults(): array
@@ -40,12 +41,25 @@ function ai_save(array $c): void
 function ai_key(): string
 {
     $k = (string) (setting_get('ai_key') ?? '');
-    if ($k === '' && ai_cfg()['provider'] === 'openrouter') $k = (string) (setting_get('ag_key_openrouter') ?? '');   // the same OpenRouter key as My AI Agent
+    $p = ai_cfg()['provider'];
+    if ($k === '' && in_array($p, ['openrouter', 'custom'], true)) $k = (string) (setting_get('ag_key_' . $p) ?? '');   // the same key as My AI Agent
     return $k;
 }
-function ai_url(array $c): string { return AI_PROVIDERS[$c['provider']]['url'] ?? 'https://api.openai.com/v1/chat/completions'; }
+function ai_url(array $c): string
+{
+    if ($c['provider'] === 'custom') {   // the address saved in My AI Agent → Other LLM API
+        $u = (string) (json_decode((string) (setting_get('ag_cfg') ?? ''), true)['custom_url'] ?? '');
+        return str_ends_with($u, '/chat/completions') ? $u : $u . '/chat/completions';
+    }
+    return AI_PROVIDERS[$c['provider']]['url'] ?? 'https://api.openai.com/v1/chat/completions';
+}
 
-function ai_model(array $c): string { return $c['model'] !== '' ? $c['model'] : AI_PROVIDERS[$c['provider']]['model']; }
+function ai_model(array $c): string
+{
+    if ($c['model'] !== '') return $c['model'];
+    if ($c['provider'] === 'custom') return (string) (json_decode((string) (setting_get('ag_cfg') ?? ''), true)['custom_model'] ?? '');
+    return AI_PROVIDERS[$c['provider']]['model'];
+}
 
 function ai_prices(array $c): array
 {
