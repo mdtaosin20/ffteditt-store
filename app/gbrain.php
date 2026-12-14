@@ -48,43 +48,61 @@ function gb_metric_kind(string $name): ?string
 /** pulls your sent posts of the last 30 days with their numbers (about every hour) */
 function gb_pull(): array
 {
-    $org = gb_org(); if (!$org) return ['error' => 'Save your Buffer key in Auto Upload first.'];
+    if (bp_key() === '') return ['error' => 'Save your Buffer key in Auto Upload first.'];
+    $o = bp_gql('query { account { organizations { id name } } }');
+    if (isset($o['error'])) return ['error' => $o['error']];
+    $orgs = array_column((array) ($o['data']['account']['organizations'] ?? []), 'id');
+    if (!$orgs) return ['error' => 'Buffer shows no organization for this key.'];
+    setting_set('bp_org', (string) $orgs[0]);
     $ours = [];   // Buffer post id → our video (title, topic)
     foreach (bp_list() as $v) foreach ((array) $v['posts'] as $p) $ours[$p['id']] = ['title' => $v['title'], 'about' => $v['about'], 'vid' => $v['id']];
-    $posts = gb_load('posts'); $names = [];
-    $after = null;
-    for ($page = 0; $page < 6; $page++) {
-        $meta = setting_get('gb_nometa') ? '' : 'metadata { __typename ... on YoutubePostMetadata { title } }';
-        $vars = ['first' => 50, 'after' => $after, 'input' => ['organizationId' => $org, 'filter' => ['status' => ['sent'], 'startDate' => gmdate('Y-m-d\TH:i:s\Z', time() - 30 * 86400)]]];
-        $q = fn ($m) => 'query Posts($after: String, $first: Int, $input: PostsInput!) { posts(after: $after, first: $first, input: $input) { edges { node {
+    $posts = gb_load('posts'); $names = []; $dbg = []; $err = null;
+    $since = gmdate('Y-m-d\TH:i:s\Z', time() - 60 * 86400);
+    // Buffer's filters are tried from narrow to wide until posts come back
+    $filters = [['status' => ['sent'], 'startDate' => $since], ['status' => ['sent']], null];
+    foreach ($orgs as $org) foreach ($filters as $fi => $filter) {
+        $got = 0; $after = null;
+        for ($page = 0; $page < 8; $page++) {
+            $meta = setting_get('gb_nometa') ? '' : 'metadata { __typename ... on YoutubePostMetadata { title } }';
+            $input = ['organizationId' => $org]; if ($filter) $input['filter'] = $filter;
+            $vars = ['first' => 50, 'after' => $after, 'input' => $input];
+            $q = fn ($m) => 'query Posts($after: String, $first: Int, $input: PostsInput!) { posts(after: $after, first: $first, input: $input) { edges { node {
               id text status channelId channelService sentAt dueAt externalLink metricsUpdatedAt metrics { name value unit } ' . $m . ' } } pageInfo { hasNextPage endCursor } } }';
-        $r = bp_gql($q($meta), $vars);
-        if (isset($r['error']) && $meta !== '' && stripos($r['error'], 'metadata') !== false) { setting_set('gb_nometa', '1'); $r = bp_gql($q(''), $vars); }
-        if (isset($r['error'])) return $posts ? ['warn' => $r['error']] : ['error' => $r['error']];
-        $con = $r['data']['posts'] ?? [];
-        foreach ((array) ($con['edges'] ?? []) as $e) {
-            $n = $e['node'] ?? null; if (!$n || empty($n['id'])) continue;
-            $m = []; $raw = [];
-            foreach ((array) ($n['metrics'] ?? []) as $x) {
-                $names[(string) $x['name']] = 1; $raw[(string) $x['name']] = (float) $x['value'];
-                $k = gb_metric_kind((string) $x['name']); if ($k && !isset($m[$k])) $m[$k] = (float) $x['value'];
+            $r = bp_gql($q($meta), $vars);
+            if (isset($r['error']) && $meta !== '' && stripos($r['error'], 'metadata') !== false) { setting_set('gb_nometa', '1'); $r = bp_gql($q(''), $vars); }
+            if (isset($r['error'])) { $err = $r['error']; $dbg[] = "filter{$fi}: " . $r['error']; break; }
+            $con = $r['data']['posts'] ?? [];
+            $edges = (array) ($con['edges'] ?? []);
+            foreach ($edges as $e) {
+                $n = $e['node'] ?? null; if (!$n || empty($n['id'])) continue;
+                if (strtolower((string) ($n['status'] ?? 'sent')) !== 'sent') continue;
+                $got++;
+                $m = []; $raw = [];
+                foreach ((array) ($n['metrics'] ?? []) as $x) {
+                    $names[(string) $x['name']] = 1; $raw[(string) $x['name']] = (float) $x['value'];
+                    $k = gb_metric_kind((string) $x['name']); if ($k && !isset($m[$k])) $m[$k] = (float) $x['value'];
+                }
+                $text = (string) ($n['text'] ?? '');
+                $title = $ours[$n['id']]['title'] ?? (string) ($n['metadata']['title'] ?? '');
+                if ($title === '') $title = mb_substr(trim(strtok($text, "\n") ?: ''), 0, 95);
+                preg_match_all('/#[\p{L}\p{N}_]+/u', $text, $hm);
+                $sent = strtotime((string) (($n['sentAt'] ?? '') ?: ($n['dueAt'] ?? ''))) ?: time();
+                $posts[$n['id']] = ['id' => $n['id'], 'svc' => strtolower((string) $n['channelService']), 'chan' => (string) $n['channelId'], 'title' => $title,
+                    'about' => $ours[$n['id']]['about'] ?? '', 'tags' => array_values(array_unique(array_map('mb_strtolower', $hm[0]))), 'sent' => $sent,
+                    'link' => (string) ($n['externalLink'] ?? ''), 'm' => $m, 'raw' => $raw, 'upd' => time()];
             }
-            $text = (string) ($n['text'] ?? '');
-            $title = $ours[$n['id']]['title'] ?? (string) ($n['metadata']['title'] ?? '');
-            if ($title === '') $title = mb_substr(trim(strtok($text, "\n") ?: ''), 0, 95);
-            preg_match_all('/#[\p{L}\p{N}_]+/u', $text, $hm);
-            $sent = strtotime((string) ($n['sentAt'] ?: $n['dueAt'])) ?: time();
-            $posts[$n['id']] = ['id' => $n['id'], 'svc' => strtolower((string) $n['channelService']), 'chan' => (string) $n['channelId'], 'title' => $title,
-                'about' => $ours[$n['id']]['about'] ?? '', 'tags' => array_values(array_unique(array_map('mb_strtolower', $hm[0]))), 'sent' => $sent,
-                'link' => (string) ($n['externalLink'] ?? ''), 'm' => $m, 'raw' => $raw, 'upd' => time()];
+            $dbg[] = "filter{$fi} page{$page}: " . count($edges) . ' posts';
+            if (empty($con['pageInfo']['hasNextPage'])) break;
+            $after = $con['pageInfo']['endCursor'] ?? null; if (!$after) break;
         }
-        if (empty($con['pageInfo']['hasNextPage'])) break;
-        $after = $con['pageInfo']['endCursor'] ?? null; if (!$after) break;
+        if ($got > 0) break;   // this filter worked for this organization
     }
-    foreach ($posts as $k => $p) if ($p['sent'] < time() - 90 * 86400) unset($posts[$k]);   // keep 90 days
+    foreach ($posts as $k => $p) if ($p['sent'] < time() - 365 * 86400) unset($posts[$k]);   // keep one year
     gb_store('posts', $posts);
+    setting_set('gb_debug', mb_substr(implode(' · ', $dbg), 0, 600));
     if ($names) setting_set('gb_metric_names', implode(', ', array_keys($names)));
     setting_set('gb_pulled', (string) time());
+    if (!$posts && $err) return ['error' => $err];
     return ['n' => count($posts)];
 }
 
@@ -99,7 +117,7 @@ function gb_words(string $t): array
 /** numbers per post, made fair between platforms (1.0 = a normal video on that platform) */
 function gb_scored(): array
 {
-    $posts = array_values(array_filter(gb_load('posts'), fn ($p) => time() - $p['sent'] > 3 * 3600));   // at least 3 hours old
+    $posts = array_values(array_filter(gb_load('posts'), fn ($p) => time() - $p['sent'] > 3 * 3600 && time() - $p['sent'] < 120 * 86400));   // at least 3 hours old
     $by = [];
     foreach ($posts as $p) $by[$p['svc']][] = (float) ($p['m']['views'] ?? 0);
     $med = [];

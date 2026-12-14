@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     @set_time_limit(120);
     $out = ['ok' => true];
     if ($do === 'cfg') gb_cfg_save($_POST);
-    elseif ($do === 'pull') { $r = gb_pull(); if (isset($r['error'])) $out = ['error' => $r['error']]; else { gb_learn(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' posts checked'; } }
+    elseif ($do === 'pull') { $r = gb_pull(); if (isset($r['error'])) $out = ['error' => $r['error']]; else { gb_learn(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' posts · ' . (string) (setting_get('gb_debug') ?? ''); } }
     elseif ($do === 'report') { if (time() - (int) (setting_get('gb_pulled') ?? 0) > 600) gb_pull(); gb_report(); }
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
     elseif ($do === 'replies') { $out['msg'] = implode(' · ', gb_comments_tick(60)) ?: '✓ checked'; }
@@ -76,7 +76,7 @@ page_start('Growth Brain', 'gbrain', $admin);
 
 <div class="gb-pane" id="t-videos" hidden>
   <section class="card">
-    <h2>🎬 Your posts (last 30 days)</h2>
+    <h2>🎬 Your posts</h2>
     <div class="gb-table"><table>
       <tr><th>Title</th><th>Where</th><th>Views</th><th>Likes</th><th>Comm.</th><th>Posted</th></tr>
       <?php $ps = array_values($posts); usort($ps, fn ($a, $b) => $b['sent'] <=> $a['sent']);
@@ -86,6 +86,7 @@ page_start('Growth Brain', 'gbrain', $admin);
       <?php endforeach; if (!$ps): ?><tr><td colspan="6" class="muted">No sent posts yet — press “🔄 Update numbers”.</td></tr><?php endif; ?>
     </table></div>
     <p class="muted small">Numbers Buffer gives: <?= e((string) (setting_get('gb_metric_names') ?? '—')) ?></p>
+    <p class="muted small">Last check: <?= e((string) (setting_get('gb_debug') ?? '—')) ?></p>
   </section>
 </div>
 
