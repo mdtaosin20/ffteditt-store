@@ -220,6 +220,18 @@ function bp_channels(?string $key = null): array
     return ['channels' => $out];
 }
 
+/** Buffer's posting limit per channel for one day: [channelId => [limit, used, full]] (null when Buffer does not answer) */
+function bp_limits(array $chanIds, int $at = 0): ?array
+{
+    if (!$chanIds) return [];
+    $r = bp_gql('query L($input: DailyPostingLimitsInput!) { dailyPostingLimits(input: $input) { channelId isAtLimit limit scheduled sent } }',
+        ['input' => ['channelIds' => array_values($chanIds), 'date' => gmdate('Y-m-d\TH:i:s\Z', $at ?: time())]]);
+    if (isset($r['error'])) return null;
+    $out = [];
+    foreach ((array) ($r['data']['dailyPostingLimits'] ?? []) as $x) $out[(string) $x['channelId']] = ['limit' => $x['limit'], 'used' => (int) $x['scheduled'] + (int) $x['sent'], 'full' => !empty($x['isAtLimit'])];
+    return $out;
+}
+
 /** schedules one video on one channel; returns [postId, error] */
 function bp_create(array $v, array $ch): array
 {
@@ -271,8 +283,14 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'ready' && $c['on'] && $useCh && $v['at'] - time() < 86400) {
             if ($v['at'] < time() + 5 * 60) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; continue; }   // missed its time → the next free slot
             $errs = [];
+            $lim = bp_limits(array_column($useCh, 'id'), (int) $v['at']) ?? [];
             foreach ($useCh as $ch) {
-                if (!empty($v['posts'][$ch['id']]['id'])) continue;
+                if (!empty($v['posts'][$ch['id']]['id']) || ($v['posts'][$ch['id']]['st'] ?? '') === 'limit') continue;
+                if (!empty($lim[$ch['id']]['full'])) {   // Buffer's daily limit for this channel is reached that day → this video skips that channel
+                    $v['posts'][$ch['id']] = ['id' => '', 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'limit'];
+                    $log[] = "⛔ {$ch['name']}: daily limit ({$lim[$ch['id']]['limit']}) reached — skipped";
+                    continue;
+                }
                 [$pid, $err] = bp_create($v, $ch);
                 if ($pid) $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
                 else $errs[] = "{$ch['name']}: {$err}";
@@ -284,14 +302,14 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'sent' && time() > $v['at'] + 10 * 60) {
             $all = true;
             foreach ($v['posts'] as $cid => &$p) {
-                if (in_array($p['st'], ['sent', 'error'], true)) continue;
+                if (in_array($p['st'], ['sent', 'error', 'limit'], true)) continue;
                 $s = bp_post_status($p['id']);
                 if ($s) $p['st'] = $s;
-                if (!in_array($p['st'], ['sent', 'error'], true)) $all = false;
+                if (!in_array($p['st'], ['sent', 'error', 'limit'], true)) $all = false;
             }
             unset($p);
             if ($all || time() > $v['at'] + 3 * 86400) {
-                $bad = array_filter($v['posts'], fn ($p) => $p['st'] !== 'sent');
+                $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit'], true));
                 $v['status'] = $bad ? 'error' : 'posted';
                 if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer)';
                 @unlink(bp_file($v)); $v['gone'] = true; $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];

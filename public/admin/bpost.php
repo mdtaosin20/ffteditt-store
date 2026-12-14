@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setting_set('buffer_key', $key); setting_set('bp_chans', json_encode($r['channels']));
         $json(['ok' => true, 'channels' => $r['channels']]);
     }
+    if ($do === 'limits') { $ids = array_column(json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [], 'id'); $l = bp_limits($ids); $json($l === null ? ['error' => 'Buffer did not answer'] : ['limits' => $l]); }
     if ($do === 'chans') { $r = bp_channels(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('bp_chans', json_encode($r['channels'])); $json(['ok' => true, 'channels' => $r['channels']]); }
     if ($do === 'cfg') {
         bp_cfg_save(['on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
@@ -185,10 +186,12 @@ page_start('Auto Upload', 'bpost', $admin);
 
   // 🔑 channels
   const drawCh = () => {
-    $('bpChans').innerHTML = CH.length ? CH.map((c) => `<label class="bp-ch ${CFG.channels.includes(c.id) ? 'on' : ''}"><input type="checkbox" value="${esc(c.id)}" ${CFG.channels.includes(c.id) ? 'checked' : ''}>${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ''}<b>${esc(c.name)}</b><span class="muted small">${ICON[c.service] || esc(c.service)}${c.paused ? ' · ⏸ queue paused in Buffer' : ''}</span></label>`).join('')
+    $('bpChans').innerHTML = CH.length ? CH.map((c) => `<label class="bp-ch ${CFG.channels.includes(c.id) ? 'on' : ''}"><input type="checkbox" value="${esc(c.id)}" ${CFG.channels.includes(c.id) ? 'checked' : ''}>${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ''}<b>${esc(c.name)}</b><span class="muted small">${ICON[c.service] || esc(c.service)}${c.paused ? ' · ⏸ queue paused in Buffer' : ''}${LIM[c.id] ? ` · <b>today ${LIM[c.id].used}/${LIM[c.id].limit ?? '∞'}</b>${LIM[c.id].full ? ' ⛔' : ''}` : ''}</span></label>`).join('')
       : '<p class="muted small">No channels yet — save your key.</p>';
   };
+  let LIM = {};
   drawCh();
+  if (CH.length) post({ do: 'limits' }).then((j) => { if (j.limits) { LIM = j.limits; drawCh(); } });
   $('bpChans').addEventListener('change', (e) => { e.target.closest('.bp-ch').classList.toggle('on', e.target.checked); saveCfg(); });
   $('bpKeySave').addEventListener('click', async () => { const k = $('bpKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('bpKeySave').disabled = true; const j = await post({ do: 'key', key: k }); $('bpKeySave').disabled = false;
@@ -260,7 +263,7 @@ page_start('Auto Upload', 'bpost', $admin);
         <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}</div>
         ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
         <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>`}
-        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}: <b>${esc(p.st)}</b>`).join(' · ')}</div>` : ''}
+        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : esc(p.st)}</b>`).join(' · ')}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
         <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
           <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
