@@ -41,7 +41,7 @@ function ag_key(string $p): string
 {
     $k = (string) (setting_get('ag_key_' . $p) ?? '');
     if ($k === '' && $p === 'anthropic') $k = (string) (setting_get('as_key') ?? '');                                   // the key of Ask Claude
-    if ($k === '' && in_array($p, ['openai', 'anthropic'], true) && ai_cfg()['provider'] === $p) $k = ai_key();           // the AI Replies key
+    if ($k === '' && in_array($p, ['openai', 'anthropic', 'openrouter'], true) && ai_cfg()['provider'] === $p) $k = (string) (setting_get('ai_key') ?? '');   // the AI Replies key
     return $k;
 }
 function ag_model(array $c): string { return $c['custom_model'] !== '' ? $c['custom_model'] : $c['model']; }

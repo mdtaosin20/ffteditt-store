@@ -122,8 +122,8 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
     }
     $content = [['type' => 'text', 'text' => $text]];
     foreach ($jpgs as $b) $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . $b, 'detail' => 'low']];
-    [$code, $j] = yt_http('POST', 'https://api.openai.com/v1/chat/completions', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
-        json_encode(['model' => $model, 'max_completion_tokens' => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 40);
+    [$code, $j] = yt_http('POST', ai_url($c), ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+        json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 40);
     $ok = $code === 200 && isset($j['choices'][0]['message']['content']);
     ai_add_usage((int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
     return $ok ? (string) $j['choices'][0]['message']['content'] : null;

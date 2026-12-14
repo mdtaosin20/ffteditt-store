@@ -9,6 +9,7 @@ declare(strict_types=1);
 const AI_PROVIDERS = [
     'openai'    => ['label' => 'ChatGPT (OpenAI)', 'model' => 'gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60],
     'anthropic' => ['label' => 'Claude (Anthropic)', 'model' => 'claude-haiku-5-5', 'in' => 1.00, 'out' => 5.00],
+    'openrouter' => ['label' => 'OpenRouter (one key, many models — free ones too)', 'model' => 'openai/gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60, 'url' => 'https://openrouter.ai/api/v1/chat/completions'],
 ];
 
 function ai_defaults(): array
@@ -36,7 +37,13 @@ function ai_save(array $c): void
     setting_set('ai_cfg', json_encode(array_intersect_key(array_merge(ai_defaults(), $c), ai_defaults())));
 }
 
-function ai_key(): string { return (string) (setting_get('ai_key') ?? ''); }
+function ai_key(): string
+{
+    $k = (string) (setting_get('ai_key') ?? '');
+    if ($k === '' && ai_cfg()['provider'] === 'openrouter') $k = (string) (setting_get('ag_key_openrouter') ?? '');   // the same OpenRouter key as My AI Agent
+    return $k;
+}
+function ai_url(array $c): string { return AI_PROVIDERS[$c['provider']]['url'] ?? 'https://api.openai.com/v1/chat/completions'; }
 
 function ai_model(array $c): string { return $c['model'] !== '' ? $c['model'] : AI_PROVIDERS[$c['provider']]['model']; }
 
@@ -139,9 +146,9 @@ function ai_call(string $system, string $user, int $maxTokens = 80, int $timeout
         $out = ''; foreach (($r[1]['content'] ?? []) as $b) if (($b['type'] ?? '') === 'text') $out .= $b['text'];
         $tin = (int) ($r[1]['usage']['input_tokens'] ?? 0); $tout = (int) ($r[1]['usage']['output_tokens'] ?? 0);
     } else {
-        $r = yt_http('POST', 'https://api.openai.com/v1/chat/completions',
+        $r = yt_http('POST', ai_url($c),
             ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
-            json_encode(['model' => $model, 'max_completion_tokens' => $maxTokens,
+            json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $maxTokens,
                 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $user]]]), $timeout);
         $out = (string) ($r[1]['choices'][0]['message']['content'] ?? '');
         $tin = (int) ($r[1]['usage']['prompt_tokens'] ?? 0); $tout = (int) ($r[1]['usage']['completion_tokens'] ?? 0);

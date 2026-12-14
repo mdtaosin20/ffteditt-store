@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['do'] ?? '') === 'ai_cfg') {
         $prov = isset(AI_PROVIDERS[$_POST['provider'] ?? '']) ? $_POST['provider'] : 'openai';
         $key = trim((string) ($_POST['ai_key'] ?? ''));
-        if ($key !== '' && !preg_match('/^[A-Za-z0-9_\-]{20,300}$/', $key)) {
+        if ($key !== '' && !preg_match('/^[A-Za-z0-9_\-.:]{20,300}$/', $key)) {
             flash('That API key looks wrong. Copy it again (it starts with sk-).', 'error');
             redirect('youtube.php#ai');
         }
@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ai_save([
             'on'        => isset($_POST['on']),
             'provider'  => $prov,
-            'model'     => mb_substr(preg_replace('/[^A-Za-z0-9._\-]/', '', (string) ($_POST['model'] ?? '')) ?? '', 0, 60),
+            'model'     => mb_substr(preg_replace('/[^A-Za-z0-9._:\/\-]/', '', (string) ($_POST['model'] ?? '')) ?? '', 0, 80),
             'daily'     => max(0.0, min(50.0, (float) ($_POST['daily'] ?? 1))),
             // a new AI company starts with its own default prices
             'price_in'  => $prov === ai_cfg()['provider'] ? max(0.0, (float) ($_POST['price_in'] ?? 0)) : 0.0,
