@@ -29,7 +29,7 @@ page_start('Growth Brain', 'gbrain', $admin);
 ?>
 <div class="page-head"><div>
   <h1>🧠 Growth Brain</h1>
-  <p class="muted">Learns from your own numbers (Buffer: YouTube, Facebook, Instagram) — every hour new numbers, every night a report and a plan for tomorrow. The plan is used by <a href="bpost.php">📤 Auto Upload</a>.</p>
+  <p class="muted">Learns from your own numbers (Buffer: YouTube, Facebook, Instagram) — new numbers every 3 hours, every night a report and a plan for tomorrow. The plan is used by <a href="bpost.php">📤 Auto Upload</a>.</p>
 </div></div>
 
 <?php if (bp_key() === ''): ?><div class="card" style="border-color:#f59e0b">⚠️ First save your Buffer key in <a href="bpost.php">📤 Auto Upload</a>.</div><?php endif; ?>
