@@ -9,12 +9,14 @@ const AG_PROVIDERS = [
     'openai'    => ['label' => 'ChatGPT (OpenAI)', 'url' => 'https://api.openai.com/v1/chat/completions', 'models' => ['gpt-4.1-mini' => [0.40, 1.60], 'gpt-4.1' => [2.0, 8.0]], 'key_hint' => 'sk-…  (platform.openai.com)'],
     'gemini'    => ['label' => 'Gemini (Google)', 'url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'models' => ['gemini-2.5-flash' => [0.30, 2.50], 'gemini-2.5-pro' => [1.25, 10.0]], 'key_hint' => 'AIza…  (aistudio.google.com)'],
     'deepseek'  => ['label' => 'DeepSeek', 'url' => 'https://api.deepseek.com/chat/completions', 'models' => ['deepseek-chat' => [0.27, 1.10]], 'key_hint' => 'sk-…  (platform.deepseek.com)'],
+    'openrouter' => ['label' => 'OpenRouter (many models, one key)', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'models' => ['openai/gpt-4.1-mini' => [0.40, 1.60], 'anthropic/claude-haiku-5-5' => [0.10, 0.50], 'google/gemini-2.5-flash' => [0.30, 2.50], 'deepseek/deepseek-chat' => [0.27, 1.10]], 'key_hint' => 'sk-or-…  (openrouter.ai)'],
+    'custom'    => ['label' => 'Other LLM API (OpenAI-compatible)', 'url' => '', 'models' => ['(write the model name below)' => [1.0, 3.0]], 'key_hint' => 'the key from that LLM API service'],
 ];
 
 function ag_cfg(): array
 {
     $d = ['provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'custom_model' => '', 'mode' => 'off', 'every' => 3, 'until' => 0, 'daily' => 0.5,
-          'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
+          'custom_url' => '', 'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
     $c = json_decode((string) (setting_get('ag_cfg') ?? ''), true);
     $c = array_merge($d, is_array($c) ? array_intersect_key($c, $d) : []);
     if (!isset(AG_PROVIDERS[$c['provider']])) $c['provider'] = 'anthropic';
@@ -26,6 +28,7 @@ function ag_save(array $in): void
     $c = ag_cfg();
     if (isset($in['provider']) && isset(AG_PROVIDERS[$in['provider']])) $c['provider'] = $in['provider'];
     if (isset($in['model'])) $c['model'] = (string) $in['model'];
+    if (isset($in['custom_url'])) { $u = trim((string) $in['custom_url']); $c['custom_url'] = preg_match('#^https://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?$#', $u) ? rtrim($u, '/') : ''; }
     if (isset($in['custom_model'])) $c['custom_model'] = preg_replace('/[^A-Za-z0-9._:\/\-]/', '', mb_substr((string) $in['custom_model'], 0, 80));
     if (isset($in['mode']) && in_array($in['mode'], ['off', 'always', 'every', 'until'], true)) $c['mode'] = $in['mode'];
     if (isset($in['every'])) $c['every'] = max(1, min(24, (int) $in['every']));
@@ -196,6 +199,11 @@ function ag_call(array $c, string $system, array $msgs): array
 {
     $p = $c['provider']; $P = AG_PROVIDERS[$p]; $model = ag_model($c); $key = ag_key($p);
     if (PHP_SAPI === 'cli' && getenv('AG_TEST_URL')) $P['url'] = getenv('AG_TEST_URL');   // local tests only
+    if ($p === 'custom') {
+        if ($c['custom_url'] === '') return ['error' => 'Write the API address (URL) of your LLM API in Settings.'];
+        if ($c['custom_model'] === '') return ['error' => 'Write the model name of your LLM API in Settings.'];
+        $P['url'] = str_ends_with($c['custom_url'], '/chat/completions') ? $c['custom_url'] : $c['custom_url'] . '/chat/completions';
+    }
     if ($key === '') return ['error' => 'No API key saved for ' . $P['label'] . '.'];
     if ($p === 'anthropic') {
         foreach ($msgs as &$m) if (is_array($m['content'])) foreach ($m['content'] as &$b) if (($b['type'] ?? '') === 'tool_use' && empty($b['input'])) $b['input'] = new stdClass();

@@ -90,7 +90,8 @@ page_start('My AI Agent', 'agent', $admin);
   <div class="ag-set">
     <label class="field"><span>AI company</span><select id="sProv"><?php foreach (AG_PROVIDERS as $k => $p): ?><option value="<?= $k ?>" <?= $c['provider'] === $k ? 'selected' : '' ?>><?= e($p['label']) ?><?= ag_key($k) !== '' ? ' — key ✓' : '' ?></option><?php endforeach; ?></select></label>
     <label class="field"><span>Model</span><select id="sModel"></select></label>
-    <label class="field"><span>Other model name (optional)</span><input id="sCustom" value="<?= e($c['custom_model']) ?>" placeholder="leave empty"></label>
+    <label class="field"><span>Other model name (optional; needed for “Other LLM API”)</span><input id="sCustom" value="<?= e($c['custom_model']) ?>" placeholder="leave empty"></label>
+    <label class="field" id="sUrlBox"><span>API address (URL) — from your LLM API service, e.g. https://api.example.com/v1</span><input id="sUrl" value="<?= e($c['custom_url']) ?>" placeholder="https://…/v1"></label>
     <label class="field"><span>API key for this company (paste here only — never in a chat)</span><input id="sKey" type="password" autocomplete="off" placeholder=""></label>
   </div>
   <h3>When it works</h3>
@@ -134,9 +135,9 @@ page_start('My AI Agent', 'agent', $admin);
   const post = async (d) => { const f = new FormData(); f.append('csrf', csrf); Object.entries(d).forEach(([k, v]) => f.append(k, v));
     const r = await fetch('agent.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
   const fillModels = () => { const p = $('sProv').value; $('sModel').innerHTML = PROV[p].models.map((m) => `<option ${m === MODEL ? 'selected' : ''}>${m}</option>`).join('');
-    $('sKey').placeholder = SAVED[p] ? '•••••••• saved — paste a new one to change' : PROV[p].hint; };
+    $('sKey').placeholder = SAVED[p] ? '•••••••• saved — paste a new one to change' : PROV[p].hint; $('sUrlBox').hidden = p !== 'custom'; };
   fillModels(); $('sProv').addEventListener('change', () => { MODEL = ''; fillModels(); });
-  const cfg = () => { const d = { do: 'cfg', provider: $('sProv').value, model: $('sModel').value, custom_model: $('sCustom').value, key: $('sKey').value,
+  const cfg = () => { const d = { do: 'cfg', provider: $('sProv').value, model: $('sModel').value, custom_model: $('sCustom').value, custom_url: $('sUrl').value, key: $('sKey').value,
     mode: document.querySelector('input[name=sMode]:checked').value, every: $('sEvery').value, until: $('sUntil').value.replace('T', ' '), daily: $('sDaily').value };
     document.querySelectorAll('[data-p]').forEach((b) => { d[b.dataset.p] = b.checked ? 1 : ''; }); return d; };
   const save = async (test) => { const d = cfg(); if (test) d.test = 1;
