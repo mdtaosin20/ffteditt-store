@@ -88,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $cfg = bp_cfg(); $key = bp_key(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
-$cron = '*/10 * * * * curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
+$cron = 'curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
 $inbox = bp_dir('inbox');
 $last = (int) (setting_get('bp_last_tick') ?? 0);
 page_start('Auto Upload', 'bpost', $admin);
@@ -128,8 +128,8 @@ page_start('Auto Upload', 'bpost', $admin);
 <section class="card">
   <h2>📱 3 · From the phone folder, by itself (one-time setup)</h2>
   <ol class="bp-steps">
-    <li><b>cPanel → FTP Accounts</b> → make a new account (for example <code>phone</code>), and as its <b>Directory</b> type exactly:<div class="bp-copy"><code id="cInbox"><?= e($inbox) ?></code><button type="button" data-cp="cInbox">📋</button></div></li>
-    <li><b>cPanel → Cron Jobs</b> → “Every 10 minutes” → in <b>Command</b> paste:<div class="bp-copy"><code id="cCron"><?= e($cron) ?></code><button type="button" data-cp="cCron">📋</button></div></li>
+    <li><b>cPanel → FTP Accounts</b> → make a new account (for example <code>phone</code>, domain <b>ffteditt.store</b>). In <b>Directory</b> cPanel already shows <code>/home/creaexbh/</code> — after it type only the part after that:<div class="bp-copy"><code id="cInbox"><?= e(preg_replace('#^/home/[^/]+/#', '', $inbox)) ?></code><button type="button" data-cp="cInbox">📋</button></div></li>
+    <li><b>cPanel → Cron Jobs</b> → Common Settings: <b>“Once Per Ten Minutes (*/10 * * * *)”</b> → in <b>Command</b> paste:<div class="bp-copy"><code id="cCron"><?= e($cron) ?></code><button type="button" data-cp="cCron">📋</button></div></li>
     <li>On the phone install <b>FolderSync</b> → add an <b>FTP</b> account (server <code>ftp.<?= e(preg_replace('/^www\./', '', bp_host())) ?></code>, the FTP user + password from step 1) → a <b>folderpair</b>: left = this FTP folder, right = your Alight Motion export folder, sync type <b>“To remote folder”</b>, ✅ “Delete source files after sync” (optional), schedule every 15 minutes.</li>
     <li>Name each video when you export it — for example <code>messi vs ronaldo cup kick.mp4</code>. The name tells the title what the video is about.</li>
   </ol>
