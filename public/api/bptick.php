@@ -3,7 +3,8 @@
 require __DIR__ . '/../_boot.php';
 header('Content-Type: text/plain; charset=utf-8');
 if (!hash_equals(bp_token(), (string) ($_GET['k'] ?? ($argv[1] ?? '')))) { http_response_code(403); exit('no'); }
-@set_time_limit(120);
+@set_time_limit(240);
 $log = bp_tick(60);
 $log = array_merge($log, gb_tick(50));
+$log = array_merge($log, ag_watch());
 echo implode("\n", $log) ?: 'ok';
