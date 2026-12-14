@@ -4,4 +4,6 @@ require __DIR__ . '/../_boot.php';
 header('Content-Type: text/plain; charset=utf-8');
 if (!hash_equals(bp_token(), (string) ($_GET['k'] ?? ($argv[1] ?? '')))) { http_response_code(403); exit('no'); }
 @set_time_limit(120);
-echo implode("\n", bp_tick(90)) ?: 'ok';
+$log = bp_tick(60);
+$log = array_merge($log, gb_tick(50));
+echo implode("\n", $log) ?: 'ok';

@@ -144,11 +144,15 @@ function bp_write(array &$v, array $jpgs = []): void
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
     $tags = tg_tags('', $tg);   // my own hashtags (+ #shorts … when auto is on)
+    $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
+    if ($P) { $drop = array_flip($P['drop_tags']); $tags = array_values(array_unique(array_merge(array_filter($tags, fn ($h) => !isset($drop[mb_strtolower($h)])), $P['add_tags']))); }
     if (ai_ready()) {
         $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for a WORLDWIDE English-speaking audience. '
             . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
             . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
             . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"]}.';
+        if ($P) $sys .= gb_hint_text($P);
+        if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\nDo not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
         $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs) : ai_call($sys, $user, 600, 30);
         if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
@@ -156,19 +160,21 @@ function bp_write(array &$v, array $jpgs = []): void
             $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', array_slice($all, 0, 10));
-            $v['src'] = $jpgs ? 'ai-frames' : 'ai-name';
+            $v['src'] = ($jpgs ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
             return;
         }
     }
     // no AI: a hook from the built-in mix + a description built from the name
     $skip = $used;
-    $t = tg_short('video', 1, $skip)[0] ?? 'Watch Till The End 👀';
+    $cands = tg_short('video', $P ? 6 : 1, $skip);
+    $t = $P ? gb_pick_title($cands, $P) : ($cands[0] ?? 'Watch Till The End 👀');
+    if ($t === '') $t = 'Watch Till The End 👀';
     $words = $v['about'] !== '' ? ucwords($v['about']) : '';
     if ($words !== '' && !$short) $t = mb_substr($words, 0, 50) . ' — ' . $t;
     $v['title'] = mb_substr($t, 0, 95);
     $kw = $words !== '' ? "{$words} 🎬\n" : '';
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
-    $v['src'] = 'built-in';
+    $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
 }
 
 // ---------- 📅 times ----------
