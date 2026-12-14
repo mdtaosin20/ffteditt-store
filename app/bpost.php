@@ -78,6 +78,10 @@ function bp_scan_inbox(): int
         if (!in_array($ext, BP_EXT, true)) continue;
         clearstatcache(true, $f);
         if (time() - filemtime($f) < 120 || filesize($f) < 50000) continue;
+        // the phone sends the same file again (FolderSync re-copies what we moved away): same name + size in the last 60 days → ignore it
+        $nm = basename($f); $sz = (int) filesize($f); $dup = false;
+        foreach (bp_list() as $v) if ($v['name'] === mb_substr($nm, 0, 120) && (int) $v['size'] === $sz && $v['added'] > time() - 60 * 86400) { $dup = true; break; }
+        if ($dup) { @unlink($f); continue; }
         $id = 'b' . bin2hex(random_bytes(5));
         if (@rename($f, bp_dir('videos') . "/{$id}.{$ext}")) { bp_add($id, $ext, basename($f), (int) filesize(bp_dir('videos') . "/{$id}.{$ext}")); $n++; }
     }
