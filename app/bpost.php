@@ -55,7 +55,7 @@ function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.
 function bp_clean_name(string $n): string
 {
     $n = preg_replace('/\.[a-z0-9]{2,4}$/i', '', $n);
-    $n = preg_replace('/\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
+    $n = preg_replace('/\[[^\]]*\]|\bNew[ _]?Project\b|\bUntitled\b|\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
     $n = trim(preg_replace('/[\s_\-.]+/', ' ', $n));
     return preg_match('/\p{L}{3,}/u', $n) ? $n : '';   // only numbers ("30978") tells nothing about the video
 }
