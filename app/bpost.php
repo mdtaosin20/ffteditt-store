@@ -1,0 +1,298 @@
+<?php
+// 📤 Auto Upload (Buffer): your edited videos → a new hook title + description + hashtags → scheduled on YouTube, Facebook and Instagram through Buffer.
+// Videos arrive in DATA_DIR/bpost/inbox (FTP from the phone, e.g. FolderSync) or are uploaded in the panel.
+// Buffer takes no file uploads through its API: it fetches each video from a signed link on this website (/api/bpvid.php/…),
+// so a video stays here until every platform has posted it, then it is deleted.
+
+function bp_dir(string $sub = ''): string
+{
+    $d = DATA_DIR . '/bpost' . ($sub !== '' ? '/' . $sub : '');
+    if (!is_dir($d)) @mkdir($d, 0755, true);   // (0755: the FTP account of the phone writes into inbox/)
+    return $d;
+}
+
+const BP_EXT = ['mp4', 'mov', 'm4v', 'webm'];
+
+// ---------- settings ----------
+function bp_cfg(): array
+{
+    $c = json_decode((string) (setting_get('bp_cfg') ?? ''), true);
+    return array_merge(['on' => false, 'channels' => [], 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka'], is_array($c) ? $c : []);
+}
+function bp_cfg_save(array $c): void
+{
+    $times = [];
+    foreach ((array) ($c['times'] ?? []) as $t) if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim((string) $t), $m)) $times[] = sprintf('%02d:%02d', $m[1], $m[2]);
+    $times = array_values(array_unique($times)); sort($times);
+    setting_set('bp_cfg', json_encode([
+        'on' => !empty($c['on']), 'channels' => array_values(array_filter(array_map('strval', (array) ($c['channels'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
+        'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
+        'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka',
+    ]));
+}
+function bp_key(): string { return (string) (setting_get('buffer_key') ?? ''); }
+function bp_token(): string
+{
+    $t = (string) (setting_get('bp_tick_token') ?? '');
+    if ($t === '') { $t = bin2hex(random_bytes(12)); setting_set('bp_tick_token', $t); }
+    return $t;
+}
+function bp_host(): string
+{
+    $h = preg_replace('/[^a-z0-9.\-:]/i', '', (string) ($_SERVER['HTTP_HOST'] ?? ''));
+    if ($h !== '' && $h !== (string) setting_get('bp_host')) setting_set('bp_host', $h);
+    return $h !== '' ? $h : ((string) (setting_get('bp_host') ?? '') ?: 'ffteditt.store');
+}
+
+// ---------- the list of videos ----------
+function bp_list(): array { $j = json_decode((string) @file_get_contents(bp_dir() . '/list.json'), true); return is_array($j) ? $j : []; }
+function bp_save(array $l): void { file_put_contents(bp_dir() . '/list.json', json_encode(array_values($l), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX); }
+function bp_file(array $v): string { return bp_dir('videos') . '/' . $v['id'] . '.' . $v['ext']; }
+function bp_sig(string $id): string { return substr(hash_hmac('sha256', 'bpost:' . $id, app_secret()), 0, 32); }
+function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']; }
+
+/** "messi_vs_ronaldo-cup kick (2)" → "messi vs ronaldo cup kick" (what the video is about, from the name you gave it) */
+function bp_clean_name(string $n): string
+{
+    $n = preg_replace('/\.[a-z0-9]{2,4}$/i', '', $n);
+    $n = preg_replace('/\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
+    return trim(preg_replace('/[\s_\-.]+/', ' ', $n));
+}
+
+/** a new video into the list (file is already at bp_file) */
+function bp_add(string $id, string $ext, string $name, int $size): void
+{
+    $l = bp_list();
+    $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(),
+            'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
+    bp_save($l);
+}
+
+/** 📥 files the phone put into inbox/ (only when they stopped growing: still uploading otherwise) */
+function bp_scan_inbox(): int
+{
+    $n = 0;
+    foreach (glob(bp_dir('inbox') . '/*') ?: [] as $f) {
+        if (!is_file($f)) continue;
+        $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
+        if (!in_array($ext, BP_EXT, true)) continue;
+        clearstatcache(true, $f);
+        if (time() - filemtime($f) < 120 || filesize($f) < 50000) continue;
+        $id = 'b' . bin2hex(random_bytes(5));
+        if (@rename($f, bp_dir('videos') . "/{$id}.{$ext}")) { bp_add($id, $ext, basename($f), (int) filesize(bp_dir('videos') . "/{$id}.{$ext}")); $n++; }
+    }
+    return $n;
+}
+
+// ---------- 🧠 title + description ----------
+/** frames from the video with ffmpeg on this server (when there is one); else the panel page sends them from the browser */
+function bp_server_frames(array $v): array
+{
+    if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string) ini_get('disable_functions'))), true)) return [];
+    $ff = trim((string) @shell_exec('command -v ffmpeg 2>/dev/null'));
+    if ($ff === '') return [];
+    $out = [];
+    foreach ([0.15, 0.5, 0.85] as $i => $p) {
+        $dur = (float) trim((string) @shell_exec('ffprobe -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(bp_file($v)) . ' 2>/dev/null'));
+        $jpg = bp_dir('frames') . "/{$v['id']}_{$i}.jpg";
+        @shell_exec(escapeshellcmd($ff) . ' -y -ss ' . number_format(max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
+        if (is_file($jpg) && filesize($jpg) > 1000) { $out[] = base64_encode((string) file_get_contents($jpg)); @unlink($jpg); }
+    }
+    return $out;
+}
+
+/** the AI with pictures (OpenAI or Claude, whichever key is saved) */
+function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens = 700): ?string
+{
+    if (!ai_ready()) return null;
+    $c = ai_cfg(); $model = ai_model($c); $key = ai_key();
+    if ($c['provider'] === 'anthropic') {
+        $content = array_map(fn ($b) => ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => $b]], $jpgs);
+        $content[] = ['type' => 'text', 'text' => $text];
+        [$code, $j] = yt_http('POST', 'https://api.anthropic.com/v1/messages', ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
+            json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $content]]]), 40);
+        $ok = $code === 200 && isset($j['content'][0]['text']);
+        ai_add_usage((int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
+        return $ok ? (string) $j['content'][0]['text'] : null;
+    }
+    $content = [['type' => 'text', 'text' => $text]];
+    foreach ($jpgs as $b) $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . $b, 'detail' => 'low']];
+    [$code, $j] = yt_http('POST', 'https://api.openai.com/v1/chat/completions', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+        json_encode(['model' => $model, 'max_completion_tokens' => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 40);
+    $ok = $code === 200 && isset($j['choices'][0]['message']['content']);
+    ai_add_usage((int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
+    return $ok ? (string) $j['choices'][0]['message']['content'] : null;
+}
+
+/** the titles already used (never the same title twice) */
+function bp_used(): array
+{
+    $u = [];
+    foreach (bp_list() as $v) if ($v['title'] !== '') $u[tg_key($v['title'])] = 1;
+    foreach ((array) json_decode((string) (setting_get('bp_used') ?? '[]'), true) as $k) $u[$k] = 1;
+    return $u;
+}
+
+/** writes the title + description (+ hashtags) of a video: AI with frames → AI with the name → the built-in hook mix */
+function bp_write(array &$v, array $jpgs = []): void
+{
+    $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
+    $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
+    $tags = tg_tags('', $tg);   // my own hashtags (+ #shorts … when auto is on)
+    if (ai_ready()) {
+        $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for a WORLDWIDE English-speaking audience. '
+            . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
+            . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
+            . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"]}.';
+        $user = "What the video is about (from its file name): {$about}\nDo not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
+        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs) : ai_call($sys, $user, 600, 30);
+        if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
+            $all = array_merge($tags, array_map(fn ($h) => '#' . ltrim(preg_replace('/[^\p{L}\p{N}_#]/u', '', (string) $h), '#'), (array) ($r['hashtags'] ?? [])));
+            $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
+            $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
+            $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', array_slice($all, 0, 10));
+            $v['src'] = $jpgs ? 'ai-frames' : 'ai-name';
+            return;
+        }
+    }
+    // no AI: a hook from the built-in mix + a description built from the name
+    $skip = $used;
+    $t = tg_short('video', 1, $skip)[0] ?? 'Watch Till The End 👀';
+    $words = $v['about'] !== '' ? ucwords($v['about']) : '';
+    if ($words !== '' && !$short) $t = mb_substr($words, 0, 50) . ' — ' . $t;
+    $v['title'] = mb_substr($t, 0, 95);
+    $kw = $words !== '' ? "{$words} 🎬\n" : '';
+    $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
+    $v['src'] = 'built-in';
+}
+
+// ---------- 📅 times ----------
+/** the next free time slot (your times of the day, Bangladesh time), one video per slot */
+function bp_next_slot(array $taken): int
+{
+    $c = bp_cfg(); $tz = new DateTimeZone($c['tz']);
+    $now = time() + 15 * 60;   // at least 15 minutes from now
+    for ($d = 0; $d < 120; $d++) {
+        $day = (new DateTime('@' . ($now + $d * 86400)))->setTimezone($tz)->format('Y-m-d');
+        foreach ($c['times'] as $t) {
+            $ts = (new DateTime("{$day} {$t}", $tz))->getTimestamp();
+            if ($ts >= $now && !isset($taken[$ts])) return $ts;
+        }
+    }
+    return $now + 3600;
+}
+
+// ---------- 🔌 Buffer ----------
+function bp_gql(string $query, array $vars = [], ?string $key = null): array
+{
+    $key = $key ?? bp_key();
+    if ($key === '') return ['error' => 'No Buffer API key saved.'];
+    [$code, $j, $raw] = yt_http('POST', 'https://api.buffer.com/graphql', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+        json_encode(['query' => $query, 'variables' => (object) $vars]), 40);
+    if ($code === 401 || $code === 403) return ['error' => 'Buffer said the API key is not valid (' . $code . ').'];
+    if (!is_array($j)) return ['error' => 'Buffer did not answer (' . ($code ?: 'no connection') . ').'];
+    if (!empty($j['errors'])) return ['error' => 'Buffer: ' . mb_substr((string) ($j['errors'][0]['message'] ?? 'error'), 0, 200)];
+    return ['data' => $j['data'] ?? []];
+}
+
+/** your Buffer channels: [[id, name, service, avatar], …] */
+function bp_channels(?string $key = null): array
+{
+    $o = bp_gql('query { account { organizations { id name } } }', [], $key);
+    if (isset($o['error'])) return $o;
+    $out = [];
+    foreach ((array) ($o['data']['account']['organizations'] ?? []) as $org) {
+        $c = bp_gql('query Channels($input: ChannelsInput!) { channels(input: $input) { id name displayName service avatar isQueuePaused } }', ['input' => ['organizationId' => $org['id']]], $key);
+        if (isset($c['error'])) return $c;
+        foreach ((array) ($c['data']['channels'] ?? []) as $ch) $out[] = ['id' => $ch['id'], 'name' => $ch['displayName'] ?: $ch['name'], 'service' => strtolower((string) $ch['service']), 'avatar' => $ch['avatar'] ?? '', 'paused' => !empty($ch['isQueuePaused'])];
+    }
+    return ['channels' => $out];
+}
+
+/** schedules one video on one channel; returns [postId, error] */
+function bp_create(array $v, array $ch): array
+{
+    $c = bp_cfg();
+    $meta = [];
+    $svc = $ch['service'];
+    if ($svc === 'youtube') $meta['youtube'] = ['title' => mb_substr($v['title'], 0, 100), 'type' => $c['yt_type'], 'categoryId' => '20', 'madeForKids' => (bool) $c['kids'], 'privacy' => 'public', 'notifySubscribers' => true];
+    if ($svc === 'instagram') $meta['instagram'] = ['type' => 'reel', 'shouldShareToFeed' => true];
+    if ($svc === 'facebook') $meta['facebook'] = ['type' => 'reel'];
+    $text = $svc === 'youtube' ? $v['desc'] : $v['title'] . "\n\n" . $v['desc'];
+    $input = ['channelId' => $ch['id'], 'text' => mb_substr($text, 0, $svc === 'instagram' ? 2200 : 4900), 'schedulingType' => 'automatic', 'mode' => 'customScheduled',
+              'dueAt' => gmdate('Y-m-d\TH:i:s\Z', (int) $v['at']), 'assets' => [['video' => ['url' => bp_url($v), 'metadata' => ['title' => mb_substr($v['title'], 0, 100)]]]]];
+    if ($meta) $input['metadata'] = $meta;
+    $r = bp_gql('mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }', ['input' => $input]);
+    if (isset($r['error'])) return [null, $r['error']];
+    $p = $r['data']['createPost'] ?? [];
+    if (!empty($p['post']['id'])) return [(string) $p['post']['id'], null];
+    return [null, 'Buffer: ' . (string) ($p['message'] ?? ($p['__typename'] ?? 'not created'))];
+}
+
+function bp_post_status(string $id): ?string
+{
+    $r = bp_gql('query Post($input: PostInput!) { post(input: $input) { id status } }', ['input' => ['id' => $id]]);
+    return isset($r['error']) ? null : (string) ($r['data']['post']['status'] ?? '');
+}
+
+// ---------- ⏱ the tick (cPanel cron every 10 minutes + whenever the page is open) ----------
+function bp_tick(int $budget = 40): array
+{
+    $t0 = time(); $log = [];
+    $lock = fopen(bp_dir() . '/.lock', 'c'); if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return ['busy'];
+    $got = bp_scan_inbox(); if ($got) $log[] = "📥 {$got} new video(s)";
+    $c = bp_cfg(); $l = bp_list();
+    $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+    $useCh = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $c['channels'], true)));
+    $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1;
+    foreach ($l as &$v) {
+        if (time() - $t0 > $budget) break;
+        // 1) title + description (frames from this server when it has ffmpeg; the page sends browser frames otherwise — wait up to 2 h for them)
+        if ($v['status'] === 'new') {
+            $jpgs = $v['frames'] ?: ($c['frames'] && ai_ready() ? bp_server_frames($v) : []);
+            if ($jpgs || !$c['frames'] || !ai_ready() || time() - $v['added'] > 7200) {
+                bp_write($v, $jpgs); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}";
+            }
+        }
+        // 2) a time slot
+        if ($v['status'] === 'ready' && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
+        // 3) to Buffer, when it is within the next 24 h (keeps the Buffer queue short) and the switch is on
+        if ($v['status'] === 'ready' && $c['on'] && $useCh && $v['at'] - time() < 86400) {
+            if ($v['at'] < time() + 5 * 60) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; continue; }   // missed its time → the next free slot
+            $errs = [];
+            foreach ($useCh as $ch) {
+                if (!empty($v['posts'][$ch['id']]['id'])) continue;
+                [$pid, $err] = bp_create($v, $ch);
+                if ($pid) $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
+                else $errs[] = "{$ch['name']}: {$err}";
+            }
+            if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
+            else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 sent to Buffer: {$v['title']}"; }
+        }
+        // 4) after its time: did every platform post it? then delete the file
+        if ($v['status'] === 'sent' && time() > $v['at'] + 10 * 60) {
+            $all = true;
+            foreach ($v['posts'] as $cid => &$p) {
+                if (in_array($p['st'], ['sent', 'error'], true)) continue;
+                $s = bp_post_status($p['id']);
+                if ($s) $p['st'] = $s;
+                if (!in_array($p['st'], ['sent', 'error'], true)) $all = false;
+            }
+            unset($p);
+            if ($all || time() > $v['at'] + 3 * 86400) {
+                $bad = array_filter($v['posts'], fn ($p) => $p['st'] !== 'sent');
+                $v['status'] = $bad ? 'error' : 'posted';
+                if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer)';
+                @unlink(bp_file($v)); $v['gone'] = true; $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
+            }
+        }
+    }
+    unset($v);
+    // the list keeps the last 200 finished videos
+    $done = array_filter($l, fn ($v) => in_array($v['status'], ['posted'], true));
+    if (count($done) > 200) { $drop = array_slice(array_keys($done), 0, count($done) - 200); foreach ($drop as $k) unset($l[$k]); }
+    bp_save($l);
+    setting_set('bp_last_tick', (string) time());
+    flock($lock, LOCK_UN);
+    return $log;
+}

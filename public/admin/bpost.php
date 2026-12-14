@@ -1,0 +1,287 @@
+<?php
+// 📤 Auto Upload (Buffer): edited videos → new title + description + hashtags → scheduled on YouTube, Facebook and Instagram.
+require __DIR__ . '/../_boot.php';
+$admin = require_login();
+bp_host();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    check_csrf();
+    header('Content-Type: application/json; charset=utf-8');
+    $json = function (array $a, int $code = 200) { http_response_code($code); echo json_encode($a, JSON_UNESCAPED_UNICODE); exit; };
+    $do = (string) ($_POST['do'] ?? '');
+    $id = (string) ($_POST['id'] ?? '');
+    $find = function (array &$l, string $id) { foreach ($l as $k => $v) if ($v['id'] === $id) return $k; return null; };
+
+    if ($do === 'key') {   // 🔑 save the Buffer key (checked first) + load the channels
+        $key = trim((string) ($_POST['key'] ?? ''));
+        if ($key === '') { setting_set('buffer_key', ''); $json(['ok' => true]); }
+        if (strlen($key) < 20 || preg_match('/\s/', $key)) $json(['error' => 'That does not look like a Buffer API key.']);
+        $r = bp_channels($key);
+        if (isset($r['error'])) $json(['error' => $r['error']]);
+        setting_set('buffer_key', $key); setting_set('bp_chans', json_encode($r['channels']));
+        $json(['ok' => true, 'channels' => $r['channels']]);
+    }
+    if ($do === 'chans') { $r = bp_channels(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('bp_chans', json_encode($r['channels'])); $json(['ok' => true, 'channels' => $r['channels']]); }
+    if ($do === 'cfg') {
+        bp_cfg_save(['on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
+                     'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids'])]);
+        $json(['ok' => true, 'cfg' => bp_cfg()]);
+    }
+    if ($do === 'up_begin') {   // ⬆ upload in pieces (big videos from a phone)
+        $name = mb_substr(trim((string) ($_POST['name'] ?? 'video.mp4')), 0, 120); $size = (int) ($_POST['size'] ?? 0);
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!in_array($ext, BP_EXT, true)) $json(['error' => 'Use an mp4, mov, m4v or webm video.'], 400);
+        if ($size <= 0 || $size > 1073741824) $json(['error' => 'The video must be smaller than 1 GB (Buffer\'s limit).'], 400);
+        $free = @disk_free_space(bp_dir()); if ($free !== false && $free < $size + 256 * 1048576) $json(['error' => 'Not enough free space on the website.'], 400);
+        $up = 'u' . bin2hex(random_bytes(5));
+        file_put_contents(bp_dir('parts') . "/{$up}.json", json_encode(['name' => $name, 'size' => $size, 'ext' => $ext]));
+        $json(['id' => $up]);
+    }
+    if ($do === 'up_part') {
+        if (!preg_match('/^u[a-f0-9]{10}$/', $id) || !is_file($meta = bp_dir('parts') . "/{$id}.json")) $json(['error' => 'Unknown upload'], 400);
+        $m = json_decode((string) file_get_contents($meta), true); $part = bp_dir('parts') . "/{$id}.part";
+        $off = (int) ($_POST['off'] ?? -1); clearstatcache(); $have = is_file($part) ? filesize($part) : 0;
+        if ($off !== $have) $json(['error' => 'wrong piece', 'have' => $have], 409);
+        $f = $_FILES['blob'] ?? null;
+        if (!$f || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name']) || $f['size'] > 8 * 1048576) $json(['error' => 'The piece did not arrive'], 400);
+        file_put_contents($part, file_get_contents($f['tmp_name']), FILE_APPEND | LOCK_EX);
+        clearstatcache(); $have = filesize($part);
+        if ($have >= (int) $m['size']) {
+            $vid = 'b' . bin2hex(random_bytes(5));
+            rename($part, bp_dir('videos') . "/{$vid}.{$m['ext']}"); @unlink($meta);
+            bp_add($vid, $m['ext'], $m['name'], $have);
+            $json(['have' => $have, 'done' => true]);
+        }
+        $json(['have' => $have]);
+    }
+    if ($do === 'frames') {   // 🖼 frames taken in the browser → the AI writes the title + description now
+        $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
+        $jpgs = [];
+        foreach ((array) json_decode((string) ($_POST['f'] ?? '[]'), true) as $d) if (is_string($d) && preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $d, $mm) && strlen($mm[1]) < 400000) $jpgs[] = $mm[1];
+        @set_time_limit(90);
+        bp_write($l[$k], array_slice($jpgs, 0, 4)); $l[$k]['status'] = 'ready'; $l[$k]['frames'] = [];
+        if (!$l[$k]['at']) { $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1; $l[$k]['at'] = bp_next_slot($taken); }
+        bp_save($l); $json(['ok' => true, 'v' => $l[$k]]);
+    }
+    if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now'], true)) {
+        $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
+        $v = &$l[$k];
+        if (in_array($v['status'], ['sent', 'posted'], true) && $do !== 'del') $json(['error' => 'Already sent to Buffer — change it in Buffer.']);
+        if ($do === 'edit') {
+            $v['title'] = mb_substr(trim((string) ($_POST['title'] ?? $v['title'])), 0, 95);
+            $v['desc'] = mb_substr(trim((string) ($_POST['desc'] ?? $v['desc'])), 0, 4500);
+            if (!empty($_POST['at']) && ($ts = strtotime((string) $_POST['at'] . ' Asia/Dhaka')) && $ts > time() + 600) $v['at'] = $ts;
+            if ($v['status'] === 'new' && $v['title'] !== '') $v['status'] = 'ready';
+        }
+        if ($do === 'regen') { @set_time_limit(90); bp_write($v, []); if ($v['status'] === 'new') $v['status'] = 'ready'; }
+        if ($do === 'retry') { $v['status'] = $v['title'] !== '' ? 'ready' : 'new'; $v['tries'] = 0; $v['err'] = ''; if ($v['at'] < time() + 600) $v['at'] = 0; }
+        if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
+        if ($do === 'del') {
+            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+            @unlink(bp_file($v)); unset($l[$k]);
+        }
+        unset($v); bp_save($l);
+        $json(['ok' => true]);
+    }
+    if ($do === 'tick') { @set_time_limit(90); $log = bp_tick(35); $json(['log' => $log, 'list' => array_map(fn ($v) => $v + ['url' => '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']], array_map(fn ($v) => array_diff_key($v, ['frames' => 1]), bp_list()))]); }
+    $json(['error' => 'unknown'], 400);
+}
+
+$cfg = bp_cfg(); $key = bp_key(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+$cron = '*/10 * * * * curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
+$inbox = bp_dir('inbox');
+$last = (int) (setting_get('bp_last_tick') ?? 0);
+page_start('Auto Upload', 'bpost', $admin);
+?>
+<div class="page-head"><div>
+  <h1>📤 Auto Upload <span class="muted" style="font-size:15px">→ YouTube · Facebook · Instagram (through Buffer)</span></h1>
+  <p class="muted">You only edit. Each video gets a new hook title, a description with keywords and hashtags, a time — and Buffer posts it everywhere at that time. After it is posted the video file is deleted from the website.</p>
+</div></div>
+
+<section class="card bp-top">
+  <label class="bp-switch"><input type="checkbox" id="bpOn" <?= $cfg['on'] ? 'checked' : '' ?>> <span></span> <b id="bpOnTxt"><?= $cfg['on'] ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF' ?></b></label>
+  <div class="muted small">Last check: <b id="bpLast"><?= $last ? date('d M H:i', $last + 6 * 3600) . ' (BD)' : 'never' ?></b> · <button class="btn btn-ghost btn-sm" id="bpTick" type="button">🔄 Check now</button></div>
+</section>
+
+<div class="bp-grid">
+<section class="card">
+  <h2>🔑 1 · Buffer</h2>
+  <p class="muted small">Buffer → <b>Settings → API</b> → create a key, then paste it here (never in a chat).</p>
+  <div class="bp-row"><input type="password" id="bpKey" placeholder="<?= $key !== '' ? '•••••••• saved — paste a new one to change' : 'Paste your Buffer API key' ?>" autocomplete="off"><button class="btn btn-blue" id="bpKeySave" type="button">💾 Save &amp; connect</button></div>
+  <div id="bpChans" class="bp-chans"></div>
+  <p class="muted small">Tick the channels to post on. <button class="btn btn-ghost btn-sm" id="bpReload" type="button">↻ Load channels again</button></p>
+</section>
+
+<section class="card">
+  <h2>📅 2 · When &amp; how</h2>
+  <label class="field"><span>Times of the day (Bangladesh time) — one video per time</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
+  <div class="bp-row">
+    <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
+  </div>
+  <label class="check"><input type="checkbox" id="bpFrames" <?= $cfg['frames'] ? 'checked' : '' ?>> <span>🧠 The AI looks at frames of the video for the title <small class="muted">(needs the AI key — YouTube Manager → AI Replies<?= ai_ready() ? ' ✓ saved' : ' ✗ not saved: titles come from the file name + the hook mix' ?>)</small></span></label>
+  <label class="check"><input type="checkbox" id="bpKids" <?= $cfg['kids'] ? 'checked' : '' ?>> <span>👶 YouTube “made for kids” <small class="muted">(leave off for normal videos)</small></span></label>
+  <p class="muted small">Title length, your own hashtags and auto hashtags come from <a href="titles.php">🏷 Title Generator</a>.</p>
+  <button class="btn btn-green" id="bpCfgSave" type="button">💾 Save</button> <span id="bpCfgMsg" class="bp-ok"></span>
+</section>
+</div>
+
+<section class="card">
+  <h2>📱 3 · From the phone folder, by itself (one-time setup)</h2>
+  <ol class="bp-steps">
+    <li><b>cPanel → FTP Accounts</b> → make a new account (for example <code>phone</code>), and as its <b>Directory</b> type exactly:<div class="bp-copy"><code id="cInbox"><?= e($inbox) ?></code><button type="button" data-cp="cInbox">📋</button></div></li>
+    <li><b>cPanel → Cron Jobs</b> → “Every 10 minutes” → in <b>Command</b> paste:<div class="bp-copy"><code id="cCron"><?= e($cron) ?></code><button type="button" data-cp="cCron">📋</button></div></li>
+    <li>On the phone install <b>FolderSync</b> → add an <b>FTP</b> account (server <code>ftp.<?= e(preg_replace('/^www\./', '', bp_host())) ?></code>, the FTP user + password from step 1) → a <b>folderpair</b>: left = this FTP folder, right = your Alight Motion export folder, sync type <b>“To remote folder”</b>, ✅ “Delete source files after sync” (optional), schedule every 15 minutes.</li>
+    <li>Name each video when you export it — for example <code>messi vs ronaldo cup kick.mp4</code>. The name tells the title what the video is about.</li>
+  </ol>
+</section>
+
+<section class="card">
+  <h2>⬆ Or upload here</h2>
+  <div class="bp-row"><input type="file" id="bpFile" accept="video/mp4,video/quicktime,video/webm,.m4v" multiple><button class="btn btn-blue" id="bpUp" type="button">⬆ Upload</button></div>
+  <div class="vl-bar" id="bpBar" hidden><i></i><span></span></div>
+</section>
+
+<section class="card">
+  <h2>📋 Videos <span class="muted small" id="bpCount"></span></h2>
+  <div id="bpList" class="bp-list"></div>
+</section>
+
+<style>
+.bp-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.bp-switch{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:17px}
+.bp-switch input{display:none}.bp-switch span{width:52px;height:28px;border-radius:20px;background:#33406a;position:relative;transition:.2s}
+.bp-switch span:after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s}
+.bp-switch input:checked+span{background:#22c55e}.bp-switch input:checked+span:after{left:27px}
+.bp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:860px){.bp-grid{grid-template-columns:1fr}}
+.bp-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.bp-row input[type=password],.bp-row input[type=file]{flex:1 1 220px}
+.bp-chans{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.bp-ch{display:flex;gap:8px;align-items:center;padding:7px 9px;border:1px solid #2a3a6a;border-radius:10px;cursor:pointer}.bp-ch img{width:26px;height:26px;border-radius:50%}
+.bp-ch.on{border-color:#22c55e;background:rgba(34,197,94,.08)}
+.bp-ok{font-weight:800;color:#22c55e}
+.bp-steps{padding-left:20px;display:flex;flex-direction:column;gap:10px;line-height:1.5}
+.bp-copy{display:flex;gap:6px;align-items:center;margin-top:4px}.bp-copy code{flex:1;word-break:break-all;background:rgba(0,0,0,.3);padding:6px 8px;border-radius:8px;font-size:12px}
+.bp-copy button,.bp-it button{padding:5px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:inherit;font-weight:700;cursor:pointer}
+.bp-list{display:flex;flex-direction:column;gap:10px}
+.bp-it{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:10px;border:1px solid #2a3a6a;border-radius:12px}
+.bp-it video{width:92px;height:150px;object-fit:cover;border-radius:8px;background:#000}
+.bp-it input,.bp-it textarea{width:100%;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:8px;padding:7px;font:inherit}
+.bp-it textarea{min-height:90px;font-size:13px}
+.bp-st{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:800;margin-right:6px}
+.st-new{background:#334155}.st-ready{background:#1d4ed8}.st-sent{background:#7c3aed}.st-posted{background:#15803d}.st-error{background:#b91c1c}
+.bp-it .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.bp-it .err{color:#f87171;font-weight:700;font-size:13px;margin-top:4px}
+.bp-plat{font-size:12px;opacity:.85;margin-top:4px}
+</style>
+<script>
+(() => {
+  const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id), PART = 4 * 1048576;
+  const AI = <?= json_encode(ai_ready()) ?>; let CFG = <?= json_encode($cfg) ?>, CH = <?= json_encode($chans) ?>;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const post = async (d, file) => { const f = new FormData(); f.append('csrf', csrf); Object.entries(d).forEach(([k, v]) => f.append(k, v)); if (file) f.append('blob', file, 'part');
+    const r = await fetch('bpost.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
+  const ICON = { youtube: '▶️ YouTube', facebook: '📘 Facebook', instagram: '📸 Instagram' };
+  const copyTxt = async (t, b) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } if (b) { const o = b.textContent; b.textContent = '✓'; setTimeout(() => { b.textContent = o; }, 1200); } };
+  document.querySelectorAll('[data-cp]').forEach((b) => b.addEventListener('click', () => copyTxt($(b.dataset.cp).textContent, b)));
+
+  // 🔑 channels
+  const drawCh = () => {
+    $('bpChans').innerHTML = CH.length ? CH.map((c) => `<label class="bp-ch ${CFG.channels.includes(c.id) ? 'on' : ''}"><input type="checkbox" value="${esc(c.id)}" ${CFG.channels.includes(c.id) ? 'checked' : ''}>${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ''}<b>${esc(c.name)}</b><span class="muted small">${ICON[c.service] || esc(c.service)}${c.paused ? ' · ⏸ queue paused in Buffer' : ''}</span></label>`).join('')
+      : '<p class="muted small">No channels yet — save your key.</p>';
+  };
+  drawCh();
+  $('bpChans').addEventListener('change', (e) => { e.target.closest('.bp-ch').classList.toggle('on', e.target.checked); saveCfg(); });
+  $('bpKeySave').addEventListener('click', async () => { const k = $('bpKey').value.trim(); if (!k) return alert('Paste the key first.');
+    $('bpKeySave').disabled = true; const j = await post({ do: 'key', key: k }); $('bpKeySave').disabled = false;
+    if (j.error) return alert(j.error); $('bpKey').value = ''; $('bpKey').placeholder = '•••••••• saved'; CH = j.channels || []; if (!CFG.channels.length) CFG.channels = CH.filter((c) => ['youtube', 'facebook', 'instagram'].includes(c.service)).map((c) => c.id); drawCh(); saveCfg(); });
+  $('bpReload').addEventListener('click', async () => { const j = await post({ do: 'chans' }); if (j.error) return alert(j.error); CH = j.channels || []; drawCh(); });
+
+  // 📅 settings
+  const saveCfg = async () => {
+    const chosen = [...document.querySelectorAll('#bpChans input:checked')].map((c) => c.value);
+    const j = await post({ do: 'cfg', on: $('bpOn').checked ? 1 : '', channels: JSON.stringify(chosen), times: $('bpTimes').value, frames: $('bpFrames').checked ? 1 : '', yt_type: $('bpYt').value, kids: $('bpKids').checked ? 1 : '' });
+    if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.join(', '); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
+  };
+  $('bpCfgSave').addEventListener('click', saveCfg);
+  ['bpYt', 'bpFrames', 'bpKids'].forEach((id) => $(id).addEventListener('change', saveCfg));
+  $('bpOn').addEventListener('change', async () => {
+    if ($('bpOn').checked && (!CH.length || !document.querySelector('#bpChans input:checked'))) { alert('First save your Buffer key and tick at least one channel.'); $('bpOn').checked = false; return; }
+    await saveCfg(); $('bpOnTxt').textContent = $('bpOn').checked ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF';
+  });
+
+  // ⬆ upload
+  $('bpUp').addEventListener('click', async () => {
+    const files = [...$('bpFile').files]; if (!files.length) return alert('Choose a video first.');
+    const bar = $('bpBar'), show = (p, t) => { bar.querySelector('i').style.width = p + '%'; bar.querySelector('span').textContent = t; };
+    $('bpUp').disabled = true; bar.hidden = false;
+    try {
+      for (const [n, file] of files.entries()) {
+        const b = await post({ do: 'up_begin', name: file.name, size: String(file.size) }); if (b.error) throw new Error(b.error);
+        let off = 0, tries = 0;
+        while (off < file.size) {
+          const r = await post({ do: 'up_part', id: b.id, off: String(off) }, file.slice(off, off + PART));
+          if (r.error) { if (r.have !== undefined) { off = r.have; continue; } if (++tries > 5) throw new Error(r.error); await new Promise((z) => setTimeout(z, 3000)); continue; }
+          tries = 0; off = r.have; const p = Math.round(off / file.size * 100); show(p, `⬆ ${n + 1}/${files.length} · ${p}% — keep this page open`);
+        }
+      }
+      show(100, '✅ Uploaded'); $('bpFile').value = ''; load();
+    } catch (e) { show(0, '⚠️ ' + e.message); }
+    $('bpUp').disabled = false;
+  });
+
+  // 🖼 frames from the browser (when the website cannot take them itself) → the AI writes the title
+  const busy = new Set();
+  const frames = async (v) => {
+    if (busy.has(v.id)) return; busy.add(v.id);
+    const vid = document.createElement('video'); vid.muted = true; vid.preload = 'auto'; vid.src = v.url; vid.crossOrigin = 'anonymous';
+    try {
+      await new Promise((ok, no) => { vid.onloadedmetadata = ok; vid.onerror = no; setTimeout(no, 30000); });
+      const out = [], cv = document.createElement('canvas');
+      for (const p of [0.15, 0.5, 0.85]) {
+        vid.currentTime = Math.max(0.3, vid.duration * p); await new Promise((ok) => { vid.onseeked = ok; setTimeout(ok, 8000); });
+        const s = 512 / Math.max(vid.videoWidth, vid.videoHeight); cv.width = Math.round(vid.videoWidth * s); cv.height = Math.round(vid.videoHeight * s);
+        cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height); out.push(cv.toDataURL('image/jpeg', 0.7));
+      }
+      const el = document.querySelector(`[data-id="${v.id}"] .stx`); if (el) el.textContent = '🧠 the AI is watching the video…';
+      await post({ do: 'frames', id: v.id, f: JSON.stringify(out) });
+    } catch (e) { /* the server falls back to the file name */ }
+    load();
+  };
+
+  // 📋 the list
+  const ST = { new: '⏳ Writing the title…', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
+  const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
+  const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
+  const render = (list) => {
+    list = list.slice().reverse(); $('bpCount').textContent = `(${list.length})`;
+    $('bpList').innerHTML = list.length ? list.map((v) => {
+      const lock = ['sent', 'posted'].includes(v.status);
+      return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
+        <div><div><span class="bp-st st-${v.status}">${ST[v.status] || v.status}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src] || v.src) : ''}</small></div>
+        <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}</div>
+        ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
+        <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>`}
+        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}: <b>${esc(p.st)}</b>`).join(' · ')}</div>` : ''}
+        ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
+        <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
+          <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
+          ${v.status === 'error' ? '<button data-a="retry" type="button">🔁 Try again</button>' : ''}<button data-a="del" type="button">🗑</button></div></div></div>`;
+    }).join('') : '<p class="muted">No videos yet — they appear here as soon as the phone sends them (or upload one above).</p>';
+    if (CFG.frames && AI) list.filter((v) => v.status === 'new' && !v.gone).forEach(frames);
+  };
+  let LIST = [];
+  const load = async () => { const j = await post({ do: 'tick' }); if (j.error) return; LIST = (j.list || []).map((v) => ({ ...v, url: v.url || '' })); render(LIST);
+    $('bpLast').textContent = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit' }) + ' (BD)'; };
+  $('bpTick').addEventListener('click', load);
+  $('bpList').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);
+    if (a === 'cpt') return copyTxt(v.title, b); if (a === 'cpd') return copyTxt(v.desc, b);
+    if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its posts in Buffer)' : '') + '?')) return;
+    b.disabled = true;
+    const d = { do: a === 'save' ? 'edit' : a, id };
+    if (a === 'save') { d.title = it.querySelector('.ti').value; d.desc = it.querySelector('.de').value; const at = it.querySelector('.at').value; if (at) d.at = at.replace('T', ' '); }
+    const j = await post(d); if (j.error) alert(j.error); load();
+  });
+  load(); setInterval(load, 120000);
+})();
+</script>
+<?php page_end();

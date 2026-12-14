@@ -53,13 +53,17 @@ function tg_desc(string $game, string $title, ?array $c = null): string
 /** short titles (1–3 words): word mixes, so there are hundreds per game (the AI makes them endless) */
 function tg_short(string $game, int $n, array $skip): array
 {
-    $W = ['cupkick' => ['Country', 'Flag'], 'herokick' => ['Hero', 'Flag'], 'numkick' => ['Number', 'Lucky Number'], 'actionkick' => ['Sign', 'Button'], 'playerkick' => ['Player', 'Legend']][$game] ?? ['Ball'];
+    $W = ['cupkick' => ['Country', 'Flag'], 'herokick' => ['Hero', 'Flag'], 'numkick' => ['Number', 'Lucky Number'], 'actionkick' => ['Sign', 'Button'], 'playerkick' => ['Player', 'Legend']][$game] ?? ['Shot', 'Move'];
     $fixed = ['99% Guess Wrong', 'Impossible To Guess', 'Don\'t Blink', 'Watch Closely', 'Nobody Saw This', 'Genius Test', 'Pick One Fast', 'Wait For It', 'Only 1% Know',
               'Eyes On Cup', 'Guess The Winner', 'No Way!', 'Trust Me', 'Last Second Twist', 'Can You Guess?', 'Choose Wisely', 'Too Close!', 'Lucky Or Smart?', 'You Lose',
               'Prove Me Wrong', 'Blink And Miss', 'Comment Your Pick', 'One Will Win', 'Who Wins?', 'Hardest Level', 'Brain Test', 'Final Kick'];
-    foreach ($W as $w) foreach (['Which %s Wins?', 'Pick Your %s', 'Your %s Wins?', '%s Vs Cup', 'Lucky %s?', 'Guess The %s'] as $f) $fixed[] = sprintf($f, $w);
+    $known = isset(tg_games()[$game]);
+    if (!$known) $fixed = array_values(array_filter($fixed, fn ($f) => stripos($f, 'cup') === false)) + [];
+    if (!$known) array_push($fixed, 'Watch Till The End', 'Did You See That?', 'Wait For The End', 'Unbelievable Ending', 'Rate This 1-10', 'Pure Skill', 'Too Satisfying', 'Insane Moment');
+    if ($known) foreach ($W as $w) foreach (['Which %s Wins?', 'Pick Your %s', 'Your %s Wins?', '%s Vs Cup', 'Lucky %s?', 'Guess The %s'] as $f) $fixed[] = sprintf($f, $w);
     $adj = ['Impossible', 'Crazy', 'Insane', 'Hardest', 'Secret', 'Lucky', 'Final', 'Golden', 'Epic', 'Tricky', 'Sneaky', 'Wild', 'Perfect', 'Unreal'];
     $noun = ['Guess', 'Test', 'Kick', 'Shot', 'Challenge', 'Pick', 'Finish', 'Ending', 'Puzzle', 'Cup', 'Trick', 'Race'];
+    if (!$known) $noun = ['Moment', 'Move', 'Shot', 'Challenge', 'Finish', 'Ending', 'Trick', 'Play', 'Skill', 'Save'];
     $E = ['🤯', '👀', '😱', '🏆', '🔥', '🧠', '🎯', '😳', '⚽', '👀🏆', '⏱️', '💯'];
     $out = [];
     for ($tries = 0; count($out) < $n && $tries < $n * 80; $tries++) {
