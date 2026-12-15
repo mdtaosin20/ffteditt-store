@@ -24,7 +24,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $out = isset($r['error']) ? ['error' => $r['error']] : ['ok' => true, 'msg' => '✓ ' . AG_PROVIDERS[$c['provider']]['label'] . ' answered — the key works.'];
         }
     } elseif ($do === 'run') { $r = ag_watch(true); $out['msg'] = implode(' ', $r) ?: 'done'; }
-    elseif ($do === 'chat') { $err = ag_chat((string) ($_POST['text'] ?? '')); if ($err) $out = ['error' => $err]; }
+    elseif ($do === 'chat') {
+        // answer at once, then think in the background (free models can be slow; the browser would give up)
+        $text = trim((string) ($_POST['text'] ?? ''));
+        if ($text === '') { echo json_encode(['error' => 'Write something first.']); exit; }
+        if ((int) (setting_get('ag_busy') ?? 0) > time() - 300) { echo json_encode(['error' => 'The agent is still answering the last message — wait a moment.']); exit; }
+        setting_set('ag_busy', (string) time()); setting_set('ag_chat_err', '');
+        $msgs = ag_load('chat'); $msgs[] = ['role' => 'user', 'content' => mb_substr($text, 0, 2000)]; ag_store('chat', $msgs);   // shows at once
+        ignore_user_abort(true);
+        $body = json_encode(['ok' => true, 'busy' => true]);
+        header('Content-Length: ' . strlen($body)); header('Connection: close');
+        echo $body;
+        while (ob_get_level()) ob_end_flush();
+        flush();
+        if (function_exists('litespeed_finish_request')) litespeed_finish_request(); elseif (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+        try { $err = ag_chat_continue(); } catch (Throwable $e) { $err = 'Error: ' . $e->getMessage(); }
+        setting_set('ag_chat_err', (string) $err); setting_set('ag_busy', '0');
+        exit;
+    }
+    elseif ($do === 'chatpoll') { $out = ['busy' => (int) (setting_get('ag_busy') ?? 0) > time() - 300, 'error' => (string) (setting_get('ag_chat_err') ?? '') ?: null]; if (!$out['error']) unset($out['error']); }
     elseif ($do === 'newchat') ag_store('chat', []);
     elseif ($do === 'card') { [$ok, $w] = ag_answer_card((string) ($_POST['id'] ?? ''), ($_POST['yes'] ?? '') === '1'); $out = $ok ? ['ok' => true, 'msg' => $w] : ['error' => $w]; }
     elseif ($do === 'forgetnotes') ag_store('notes', []);
@@ -147,9 +165,15 @@ page_start('My AI Agent', 'agent', $admin);
     if (j.error) return alert(j.error); if (j.msg) alert(j.msg); location.reload(); };
   $('sSave').addEventListener('click', () => save(false)); $('sTest').addEventListener('click', () => save(true));
   $('agRun').addEventListener('click', async () => { const b = $('agRun'); b.disabled = true; b.textContent = '⏳ checking… (up to 1 min)'; const j = await post({ do: 'run' }); if (j.error) alert(j.error); location.reload(); });
+  const wait = async () => {   // the agent thinks in the background — ask every 3 s if it is done
+    for (let i = 0; i < 100; i++) { await new Promise((z) => setTimeout(z, 3000)); const j = await post({ do: 'chatpoll' }); if (!j.busy) { if (j.error) alert(j.error); location.reload(); return; } }
+    location.reload(); };
   const send = async () => { const t = $('agText').value.trim(); if (!t) return; $('agSend').disabled = true; $('agSend').textContent = '⏳';
-    const ch = $('agChat'); ch.insertAdjacentHTML('beforeend', '<div class="me"></div><div class="look">⏳ thinking…</div>'); ch.querySelector('.me:last-of-type').textContent = t; ch.scrollTop = ch.scrollHeight;
-    const j = await post({ do: 'chat', text: t }); if (j.error) alert(j.error); location.reload(); };
+    const ch = $('agChat'), me = document.createElement('div'); me.className = 'me'; me.textContent = t; ch.appendChild(me);
+    const th = document.createElement('div'); th.className = 'look'; th.textContent = '⏳ thinking… (free models can take up to a minute)'; ch.appendChild(th); ch.scrollTop = ch.scrollHeight;
+    $('agText').value = '';
+    const j = await post({ do: 'chat', text: t }); if (j.error) { alert(j.error); location.reload(); return; } wait(); };
+  if (<?= json_encode((int) (setting_get('ag_busy') ?? 0) > time() - 300) ?>) { const ch = $('agChat'), th = document.createElement('div'); th.className = 'look'; th.textContent = '⏳ thinking…'; ch.appendChild(th); $('agSend').disabled = true; wait(); }
   $('agSend').addEventListener('click', send); $('agText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
   $('agNew').addEventListener('click', async () => { await post({ do: 'newchat' }); location.reload(); });
   document.querySelectorAll('[data-card]').forEach((b) => b.addEventListener('click', async () => { b.disabled = true; const j = await post({ do: 'card', id: b.dataset.card, yes: b.dataset.yes }); if (j.error) alert(j.error); location.reload(); }));

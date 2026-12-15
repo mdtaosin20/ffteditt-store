@@ -198,7 +198,7 @@ function ag_system(bool $watch): string
 function ag_call(array $c, string $system, array $msgs): array
 {
     $p = $c['provider']; $P = AG_PROVIDERS[$p]; $model = ag_model($c); $key = ag_key($p);
-    if (PHP_SAPI === 'cli' && getenv('AG_TEST_URL')) $P['url'] = getenv('AG_TEST_URL');   // local tests only
+    if (in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('AG_TEST_URL')) $P['url'] = getenv('AG_TEST_URL');   // local tests only
     if ($p === 'custom') {
         if ($c['custom_url'] === '') return ['error' => 'Write the API address (URL) of your LLM API in Settings.'];
         if ($c['custom_model'] === '') return ['error' => 'Write the model name of your LLM API in Settings.'];
@@ -227,7 +227,7 @@ function ag_call(array $c, string $system, array $msgs): array
     $tools = array_map(fn ($t) => ['type' => 'function', 'function' => ['name' => $t['name'], 'description' => $t['description'], 'parameters' => $t['input_schema']]], ag_tools());
     $body = ['model' => $model, 'messages' => $om, 'tools' => $tools];
     $body[$p === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = 1500;
-    [$code, $j, $raw] = yt_http('POST', $P['url'], ['Authorization: Bearer ' . $key, 'Content-Type: application/json'], json_encode($body, JSON_UNESCAPED_UNICODE), 90);
+    [$code, $j, $raw] = yt_http('POST', $P['url'], ['Authorization: Bearer ' . $key, 'Content-Type: application/json'], json_encode($body, JSON_UNESCAPED_UNICODE), 70);
     $msg = $j['choices'][0]['message'] ?? null;
     if ($code !== 200 || !is_array($msg)) return ['error' => ag_err($code, $j, $raw)];
     ag_cost($c, (int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0));
@@ -306,7 +306,17 @@ function ag_chat(string $text): ?string
 {
     $msgs = ag_load('chat');
     $msgs[] = ['role' => 'user', 'content' => mb_substr($text, 0, 2000)];
+    ag_store('chat', $msgs);
+    return ag_chat_continue();
+}
+
+/** answers the last message of the chat (already saved) */
+function ag_chat_continue(): ?string
+{
+    @set_time_limit(300);
+    $msgs = ag_load('chat');
     $err = ag_loop($msgs, false);
+    if ($err) $msgs[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => '⚠️ ' . $err]]];
     // keep the chat short (cut only before a plain user message so tool calls stay in pairs)
     while (count($msgs) > 40) { $cut = null; foreach ($msgs as $i => $m) if ($i > 0 && $m['role'] === 'user' && is_string($m['content'])) { $cut = $i; break; } if ($cut === null) break; $msgs = array_slice($msgs, $cut); }
     ag_store('chat', $msgs);
