@@ -13,10 +13,30 @@ const AG_PROVIDERS = [
     'custom'    => ['label' => 'Other LLM API (OpenAI-compatible)', 'url' => '', 'models' => ['(write the model name below)' => [1.0, 3.0]], 'key_hint' => 'the key from that LLM API service'],
 ];
 
+const AG_AUDIENCE = [
+    'world' => ['label' => '🌍 Worldwide', 'zones' => ['America/New_York' => 'New York', 'Europe/London' => 'London', 'Asia/Kolkata' => 'India'], 'say' => 'a worldwide English-speaking audience'],
+    'us'    => ['label' => '🇺🇸 USA', 'zones' => ['America/New_York' => 'New York (ET)', 'America/Chicago' => 'Chicago (CT)', 'America/Los_Angeles' => 'Los Angeles (PT)'], 'say' => 'viewers in the USA (American English, US culture, US school/work hours)'],
+    'uk'    => ['label' => '🇬🇧 UK / Europe', 'zones' => ['Europe/London' => 'London', 'Europe/Berlin' => 'Berlin'], 'say' => 'viewers in the UK and Europe'],
+    'in'    => ['label' => '🇮🇳 India / South Asia', 'zones' => ['Asia/Kolkata' => 'India', 'Asia/Dhaka' => 'Bangladesh'], 'say' => 'viewers in India and South Asia'],
+    'bd'    => ['label' => '🇧🇩 Bangladesh', 'zones' => ['Asia/Dhaka' => 'Bangladesh'], 'say' => 'viewers in Bangladesh'],
+];
+
+/** "now in New York: Mon 13:05 (BD is +11 h)…" — so the AI can think in the viewers' time */
+function ag_clock(string $aud): string
+{
+    $bd = new DateTime('now', new DateTimeZone('Asia/Dhaka')); $out = [];
+    foreach (AG_AUDIENCE[$aud]['zones'] as $tz => $name) {
+        $t = new DateTime('now', new DateTimeZone($tz));
+        $diff = ($bd->getOffset() - $t->getOffset()) / 3600;
+        $out[] = "{$name}: " . $t->format('D H:i') . ($diff ? ' (Bangladesh = ' . ($diff > 0 ? '+' : '') . $diff . ' h)' : '');
+    }
+    return implode(' · ', $out);
+}
+
 function ag_cfg(): array
 {
     $d = ['provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'custom_model' => '', 'mode' => 'off', 'every' => 3, 'until' => 0, 'daily' => 0.5,
-          'custom_url' => '', 'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
+          'custom_url' => '', 'audience' => 'world', 'full' => false, 'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
     $c = json_decode((string) (setting_get('ag_cfg') ?? ''), true);
     $c = array_merge($d, is_array($c) ? array_intersect_key($c, $d) : []);
     if (!isset(AG_PROVIDERS[$c['provider']])) $c['provider'] = 'anthropic';
@@ -35,6 +55,9 @@ function ag_save(array $in): void
     if (isset($in['until'])) $c['until'] = ($t = strtotime((string) $in['until'])) ? $t : 0;
     if (isset($in['daily'])) $c['daily'] = max(0.05, min(20.0, (float) $in['daily']));
     foreach (['p_edit', 'p_times', 'p_retry', 'p_skip', 'p_brain', 'p_reply'] as $k) if (array_key_exists($k, $in)) $c[$k] = !empty($in[$k]);
+    if (isset($in['audience']) && isset(AG_AUDIENCE[$in['audience']])) $c['audience'] = $in['audience'];
+    if (array_key_exists('full', $in)) $c['full'] = !empty($in['full']);
+    if ($c['full']) foreach (['p_edit', 'p_times', 'p_retry', 'p_skip', 'p_brain', 'p_reply'] as $k) $c[$k] = true;   // full freedom = everything allowed
     setting_set('ag_cfg', json_encode($c));
 }
 function ag_key(string $p): string
@@ -95,6 +118,12 @@ function ag_tools(): array
 }
 const AG_ACTIONS = ['edit_video' => 'p_edit', 'new_title' => 'p_edit', 'set_posting_times' => 'p_times', 'retry_video' => 'p_retry', 'skip_video' => 'p_skip', 'set_brain_mode' => 'p_brain', 'set_comment_replies' => 'p_reply'];
 
+function ag_viewer_time(int $ts): string
+{
+    $z = array_key_first(AG_AUDIENCE[ag_cfg()['audience']]['zones']);
+    return (new DateTime('@' . $ts))->setTimezone(new DateTimeZone($z))->format('D H:i') . ' ' . AG_AUDIENCE[ag_cfg()['audience']]['zones'][$z];
+}
+
 function ag_read(string $name, array $in): string
 {
     $j = fn ($x) => json_encode($x, JSON_UNESCAPED_UNICODE);
@@ -104,8 +133,8 @@ function ag_read(string $name, array $in): string
             $use = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $c['channels'], true)));
             $lim = bp_limits(array_column($use, 'id')) ?? [];
             $vids = array_map(fn ($v) => ['id' => $v['id'], 'file' => $v['name'], 'topic' => $v['about'], 'status' => $v['status'], 'title' => $v['title'], 'description' => mb_substr($v['desc'], 0, 400),
-                'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err']], array_slice(array_reverse(bp_list()), 0, 25));
-            return $j(['now' => date('Y-m-d H:i'), 'auto_upload_on' => $c['on'], 'posting_times' => $c['times'], 'youtube_as' => $c['yt_type'],
+                'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'time_for_viewers' => $v['at'] ? ag_viewer_time((int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err']], array_slice(array_reverse(bp_list()), 0, 25));
+            return $j(['now' => date('Y-m-d H:i') . ' Bangladesh', 'viewers_clock' => ag_clock(ag_cfg()['audience']), 'auto_upload_on' => $c['on'], 'posting_times' => $c['times'], 'posting_times_for_viewers' => array_map(fn ($t) => $t . ' BD = ' . ag_viewer_time(strtotime('tomorrow ' . $t)), $c['times']), 'youtube_as' => $c['yt_type'],
                 'channels' => array_map(fn ($ch) => ['name' => $ch['name'], 'service' => $ch['service'], 'today' => isset($lim[$ch['id']]) ? $lim[$ch['id']]['used'] . '/' . ($lim[$ch['id']]['limit'] ?? 'unlimited') : '?'], $use),
                 'videos' => $vids, 'title_settings' => tg_cfg(), 'ai_for_titles' => ai_ready()]);
         case 'growth_report':
@@ -180,6 +209,8 @@ function ag_system(bool $watch): string
     foreach (['p_edit' => 'edit titles/descriptions/times of waiting videos', 'p_times' => 'change posting times', 'p_retry' => 'retry failed videos', 'p_skip' => 'skip (delete) videos', 'p_brain' => 'change Growth Brain mode', 'p_reply' => 'change comment reply settings'] as $p => $txt) { if ($c[$p]) $may[] = $txt; else $ask[] = $txt; }
     return "You are the owner's personal AI agent inside the admin panel of ffteditt.store. The owner (Tasin, a beginner, Bangladesh) makes short gaming videos (flag races, cup kick, football-style browser games) for the channels FF T EDITT on YouTube Shorts, Facebook Reels and Instagram Reels.\n"
         . "The system: his phone sends each exported video to the website (Auto Upload). It gets a hook title + description + hashtags (AI or built-in), a posting time, and goes to Buffer, which posts it on all channels. Growth Brain pulls the numbers from Buffer, learns what works and makes a daily report + plan. YouTube comments get auto-replies.\n"
+        . 'MAIN AUDIENCE: ' . AG_AUDIENCE[$c['audience']]['say'] . '. Clocks now: ' . ag_clock($c['audience']) . ". Think about when THESE viewers scroll Shorts/Reels (their lunch break, after school/work, evening, weekend) and convert to Bangladesh time — all times in the panel are Bangladesh time. Titles and descriptions must fit this audience.\n"
+        . ($c['full'] ? "THE OWNER GAVE YOU FULL FREEDOM: you decide the posting times, how many posts a day (within Buffer's daily limits), the order and time of each waiting video, titles, descriptions and hashtags. Think first (look at the numbers, the audience's clock, what worked), make a plan, then act. Change things when the data says so — not randomly. Explain each decision in one Bangla line (the 'why').\n" : '')
         . "YOUR GOAL: more views and followers. Watch everything, find problems (failed posts, weak or repeated titles, bad times, a full Buffer daily limit, a video that will fail) and opportunities (what works → use it on the next waiting videos).\n"
         . "Rules:\n- Always look with the tools before deciding. Use real numbers. Never invent data.\n"
         . "- Titles: global English, 100% curiosity hook, family friendly, true to the video, short when the learned data says short works. Never misleading, never copy a title that was already used.\n"

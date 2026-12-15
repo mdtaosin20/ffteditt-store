@@ -256,6 +256,7 @@ function gb_report(): array
 function gb_apply_times(array $L): ?string
 {
     $c = gb_cfg(); if (!$c['times'] || ($L['n'] ?? 0) < 10) return null;
+    if (function_exists('ag_cfg') && ($a = ag_cfg())['full'] && ag_active($a)) return null;   // the agent has full freedom: it decides the times
     $hours = $L['hours'] ?? []; if (count($hours) < 2) return null;
     $bc = bp_cfg(); $times = $bc['times'];
     $score = fn ($t) => $hours[(int) substr($t, 0, 2)]['avg'] ?? null;

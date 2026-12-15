@@ -147,7 +147,8 @@ function bp_write(array &$v, array $jpgs = []): void
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
     if ($P) { $drop = array_flip($P['drop_tags']); $tags = array_values(array_unique(array_merge(array_filter($tags, fn ($h) => !isset($drop[mb_strtolower($h)])), $P['add_tags']))); }
     if (ai_ready()) {
-        $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for a WORLDWIDE English-speaking audience. '
+        $aud = function_exists('ag_cfg') ? (AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide English-speaking audience') : 'a worldwide English-speaking audience';
+        $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for ' . $aud . ' (English). '
             . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
             . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
             . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"]}.';

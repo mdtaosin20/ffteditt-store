@@ -119,7 +119,11 @@ page_start('My AI Agent', 'agent', $admin);
     <label><input type="radio" name="sMode" value="every" <?= $c['mode'] === 'every' ? 'checked' : '' ?>> ⏱ Every <select id="sEvery"><?php foreach ([1, 2, 3, 4, 6, 8, 12, 24] as $h): ?><option value="<?= $h ?>" <?= (int) $c['every'] === $h ? 'selected' : '' ?>><?= $h ?></option><?php endforeach; ?></select> hours</label>
     <label><input type="radio" name="sMode" value="until" <?= $c['mode'] === 'until' ? 'checked' : '' ?>> ⏳ On until <input type="datetime-local" id="sUntil" value="<?= $c['until'] ? date('Y-m-d\TH:i', $c['until']) : '' ?>"> <small class="muted">(checks every chosen hours, then stops)</small></label>
   </div>
+  <h3>Who watches your videos</h3>
+  <label class="field" style="max-width:320px"><span>Main audience (the agent plans times and titles for them)</span><select id="sAud"><?php foreach (AG_AUDIENCE as $k => $a): ?><option value="<?= $k ?>" <?= $c['audience'] === $k ? 'selected' : '' ?>><?= e($a['label']) ?></option><?php endforeach; ?></select></label>
+  <p class="muted small">Their clock now: <?= e(ag_clock($c['audience'])) ?></p>
   <h3>What it may do by itself <small class="muted">(the rest waits for your Yes)</small></h3>
+  <label class="check ag-full"><input type="checkbox" id="sFull" <?= $c['full'] ? 'checked' : '' ?>> <span><b>🔓 Full freedom</b> — the agent decides everything by itself: posting times, how many a day, each video's time, titles, descriptions, skipping bad videos. You only watch “What the agent did”.</span></label>
   <div class="ag-perm">
     <?php foreach (['p_edit' => 'Fix titles, descriptions and times of waiting videos', 'p_times' => 'Change the posting times', 'p_retry' => 'Try failed videos again', 'p_skip' => 'Skip / delete videos', 'p_brain' => 'Change Growth Brain mode', 'p_reply' => 'Change comment reply settings'] as $k => $lab): ?>
       <label class="check"><input type="checkbox" data-p="<?= $k ?>" <?= $c[$k] ? 'checked' : '' ?>> <span><?= e($lab) ?></span></label>
@@ -141,6 +145,7 @@ page_start('My AI Agent', 'agent', $admin);
 .ag-in{display:flex;gap:8px;margin:8px 0}.ag-in textarea{flex:1;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:8px;font:inherit}
 .ag-log{max-height:460px;overflow:auto}.ag-l{padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px;line-height:1.55}.ag-l.check{background:rgba(37,99,235,.06)}
 .ag-set{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.ag-set{grid-template-columns:1fr}}
+.ag-full{padding:10px;border:2px solid #f59e0b;border-radius:10px;margin-bottom:8px}
 .ag-modes,.ag-perm{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
 .ag-modes select,.ag-modes input{background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:8px;padding:4px}
 </style>
@@ -156,13 +161,15 @@ page_start('My AI Agent', 'agent', $admin);
     $('sKey').placeholder = SAVED[p] ? '•••••••• saved — paste a new one to change' : PROV[p].hint; $('sUrlBox').hidden = p !== 'custom'; };
   fillModels(); $('sProv').addEventListener('change', () => { MODEL = ''; fillModels(); });
   const cfg = () => { const d = { do: 'cfg', provider: $('sProv').value, model: $('sModel').value, custom_model: $('sCustom').value, custom_url: $('sUrl').value, key: $('sKey').value,
-    mode: document.querySelector('input[name=sMode]:checked').value, every: $('sEvery').value, until: $('sUntil').value.replace('T', ' '), daily: $('sDaily').value };
+    mode: document.querySelector('input[name=sMode]:checked').value, audience: $('sAud').value, full: $('sFull').checked ? 1 : '', every: $('sEvery').value, until: $('sUntil').value.replace('T', ' '), daily: $('sDaily').value };
     document.querySelectorAll('[data-p]').forEach((b) => { d[b.dataset.p] = b.checked ? 1 : ''; }); return d; };
   const save = async (test) => { const d = cfg(); if (test) d.test = 1;
     if (d.mode === 'until' && !d.until) return alert('Choose until when.');
     const b = test ? $('sTest') : $('sSave'), o = b.textContent; b.disabled = true; b.textContent = '⏳';
     const j = await post(d); b.disabled = false; b.textContent = o;
     if (j.error) return alert(j.error); if (j.msg) alert(j.msg); location.reload(); };
+  const syncFull = () => { document.querySelectorAll('[data-p]').forEach((b) => { if ($('sFull').checked) b.checked = true; b.disabled = $('sFull').checked; }); };
+  $('sFull').addEventListener('change', syncFull); syncFull();
   $('sSave').addEventListener('click', () => save(false)); $('sTest').addEventListener('click', () => save(true));
   $('agRun').addEventListener('click', async () => { const b = $('agRun'); b.disabled = true; b.textContent = '⏳ checking… (up to 1 min)'; const j = await post({ do: 'run' }); if (j.error) alert(j.error); location.reload(); });
   const wait = async () => {   // the agent thinks in the background — ask every 3 s if it is done
