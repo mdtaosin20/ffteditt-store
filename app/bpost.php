@@ -56,7 +56,9 @@ function bp_clean_name(string $n): string
 {
     $n = preg_replace('/\.[a-z0-9]{2,4}$/i', '', $n);
     $n = preg_replace('/\[[^\]]*\]|\bNew[ _]?Project\b|\bUntitled\b|\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
-    $n = trim(preg_replace('/[\s_\-.]+/', ' ', $n));
+    $n = preg_replace('/\s+[-–—]\s+|\s*\|\s*/u', ' — ', $n);          // "flag race - brazil vs argentina" keeps its " — " (game — what happens)
+    $n = preg_replace('/(?<! )[-–](?! )|_|\./u', ' ', $n);
+    $n = trim(preg_replace('/\s{2,}/', ' ', $n), " —");
     return preg_match('/\p{L}{3,}/u', $n) ? $n : '';   // only numbers ("30978") tells nothing about the video
 }
 
@@ -155,13 +157,15 @@ function bp_write(array &$v, array $jpgs = []): void
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\nDo not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
-        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs) : ai_call($sys, $user, 600, 30);
+        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs) : null;
+        $jpgsFailed = !$txt;
+        if (!$txt) $txt = ai_call($sys, $user, 600, 30);   // no pictures, or the model cannot see pictures → from the name
         if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
             $all = array_merge($tags, array_map(fn ($h) => '#' . ltrim(preg_replace('/[^\p{L}\p{N}_#]/u', '', (string) $h), '#'), (array) ($r['hashtags'] ?? [])));
             $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', array_slice($all, 0, 10));
-            $v['src'] = ($jpgs ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
+            $v['src'] = ($jpgs && !$jpgsFailed ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
             return;
         }
     }

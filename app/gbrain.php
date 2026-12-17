@@ -156,7 +156,7 @@ function gb_learn(): array
         $g['hours'][(int) date('G', $p['sent'])][] = $p['score'];
         foreach ($p['tags'] as $h) $g['tags'][$h][] = $p['score'];
         foreach (gb_words($t) as $w) $g['words'][$w][] = $p['score'];
-        if (trim($p['about']) !== '') $g['topics'][mb_strtolower(trim($p['about']))][] = $p['score'];
+        if (trim($p['about']) !== '') $g['topics'][mb_strtolower(trim(explode(' — ', $p['about'])[0]))][] = $p['score'];   // the game part of "game — what happens"
         $g['svc'][$p['svc']][] = (float) ($p['m']['views'] ?? 0);
     }
     $ratio = fn ($a, $b) => (count($a) >= 2 && count($b) >= 2 && gb_avg($b) > 0) ? round(gb_avg($a) / gb_avg($b), 2) : null;
