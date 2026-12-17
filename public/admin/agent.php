@@ -81,7 +81,7 @@ page_start('My AI Agent', 'agent', $admin);
 
 <div class="ag-grid">
 <section class="card">
-  <h2 class="ag-h">💬 Talk to your agent <label class="ag-read"><input type="checkbox" id="agRead"> 🔊 Read replies aloud</label></h2>
+  <h2 class="ag-h">💬 Talk to your agent <button class="btn btn-ghost btn-sm" id="agCopyAll" type="button">📋 Copy whole chat</button> <label class="ag-read"><input type="checkbox" id="agRead"> 🔊 Read replies aloud</label></h2>
   <p class="muted small" id="agVoiceNote" hidden></p>
   <div class="ag-chat" id="agChat">
     <?php if (!$chat): ?><p class="muted small">Ask anything, for example: “আজ কোন ভিডিও ভালো চলছে?”, “পরের ভিডিওর টাইটেল ঠিক করো”, “কাল কখন পোস্ট করা ভালো?”</p><?php endif;
@@ -193,10 +193,23 @@ page_start('My AI Agent', 'agent', $admin);
     parts.forEach((p) => { const u = new SpeechSynthesisUtterance(p); u.lang = bnVoice ? bnVoice.lang : 'bn-BD'; if (bnVoice) u.voice = bnVoice; u.rate = 1; TTS.speak(u); }); };
   try { $('agRead').checked = localStorage.getItem('ag_read') === '1'; } catch (e) {}
   $('agRead').addEventListener('change', () => { try { localStorage.setItem('ag_read', $('agRead').checked ? '1' : '0'); } catch (e) {} if (!$('agRead').checked && TTS) TTS.cancel(); });
-  const addSay = (bubble) => { if (!TTS || bubble.querySelector('.ag-say')) return; const d = document.createElement('div'); d.className = 'ag-say';
-    const pl = document.createElement('button'); pl.type = 'button'; pl.textContent = '▶ Listen'; pl.addEventListener('click', () => speak(bubble.dataset.t || bubble.innerText));
-    const st = document.createElement('button'); st.type = 'button'; st.textContent = '⏹ Stop'; st.addEventListener('click', () => TTS.cancel());
-    d.append(pl, st); bubble.appendChild(d); };
+  const copyText = async (t, btn) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
+    if (btn) { const o = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = o; }, 1500); } };
+  const addSay = (bubble) => { if (bubble.querySelector('.ag-say')) return; const d = document.createElement('div'); d.className = 'ag-say';
+    const cp = document.createElement('button'); cp.type = 'button'; cp.textContent = '📋 Copy'; cp.addEventListener('click', () => copyText(bubble.dataset.t || bubble.innerText, cp)); d.append(cp);
+    if (TTS) { const pl = document.createElement('button'); pl.type = 'button'; pl.textContent = '▶ Listen'; pl.addEventListener('click', () => speak(bubble.dataset.t || bubble.innerText));
+      const st = document.createElement('button'); st.type = 'button'; st.textContent = '⏹ Stop'; st.addEventListener('click', () => TTS.cancel()); d.append(pl, st); }
+    bubble.appendChild(d); };
+  $('agCopyAll').addEventListener('click', (e) => {   // the whole chat as plain text (to paste somewhere else)
+    const lines = [...$('agChat').children].map((el) => {
+      if (el.classList.contains('me')) return '🧑 আমি: ' + el.innerText.trim();
+      if (el.classList.contains('ai')) return '🤖 এজেন্ট: ' + (el.dataset.t || el.innerText).trim();
+      if (el.classList.contains('act')) return '   ' + el.innerText.trim();
+      if (el.classList.contains('look')) return '   ' + el.innerText.trim();
+      return '';
+    }).filter(Boolean);
+    copyText(lines.join('\n\n'), e.target);
+  });
   document.querySelectorAll('#agChat .ai').forEach((b) => { b.dataset.t = b.innerText; addSay(b); });
   // 🎤 speaking the question (Bangla)
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
