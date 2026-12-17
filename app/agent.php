@@ -96,6 +96,7 @@ function ag_titles_waiting(): array { return array_values(array_filter(bp_list()
 function ag_due(array $c): bool
 {
     if (!ag_active($c)) return false;
+    if ((int) (setting_get('ag_pause_until') ?? 0) > time()) return false;   // the free daily limit is used up — wait for the reset
     if (ag_writes_titles() && ag_titles_waiting() && time() - (int) (setting_get('ag_last_run') ?? 0) >= 3600) return true;   // a video waits for its title → check within the hour
     $gap = $c['mode'] === 'always' ? 1800 : max(1, (int) $c['every']) * 3600;
     return time() - (int) (setting_get('ag_last_run') ?? 0) >= $gap - 120;
@@ -284,7 +285,13 @@ function ag_err(int $code, $j, string $raw): string
 {
     $m = is_array($j) ? (string) ($j['error']['message'] ?? ($j[0]['error']['message'] ?? '')) : '';
     if ($code === 401 || $code === 403) return 'The API key is wrong or has no access (' . $code . ').';
-    if ($code === 429) return 'Too many requests or no credit left — ' . mb_substr($m, 0, 140);
+    if ($code === 429) {
+        if (stripos($m, 'per-day') !== false || stripos($m, 'per day') !== false) {   // daily limit: stop asking until it resets (00:00 UTC = 06:00 Bangladesh)
+            setting_set('ag_pause_until', (string) (strtotime('tomorrow 00:00 UTC') + 300));
+            return 'আজকের ফ্রি সীমা শেষ — এজেন্ট বাংলাদেশ সময় সকাল ৬টা পর্যন্ত বিশ্রাম নেবে (OpenRouter-এ একবার $10 credit কিনলে দিনে ১,০০০টা অনুরোধ পাবে)।';
+        }
+        return 'Too many requests or no credit left — ' . mb_substr($m, 0, 140);
+    }
     if (stripos($m, 'credit') !== false || stripos($m, 'balance') !== false || stripos($m, 'quota') !== false) return 'No credit left on the AI account: ' . mb_substr($m, 0, 140);
     return 'The AI did not answer (' . ($code ?: 'no connection') . ($m ? ': ' . mb_substr($m, 0, 160) : '') . ')';
 }

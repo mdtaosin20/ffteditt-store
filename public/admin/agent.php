@@ -63,7 +63,8 @@ page_start('My AI Agent', 'agent', $admin);
 </div></div>
 
 <section class="card ag-top">
-  <b><?= $active ? '🟢 Watching' : ($c['mode'] === 'off' ? '⚪ Off' : (ag_key($c['provider']) === '' ? '⚠️ No API key' : '⏹ Stopped (time is over)')) ?></b>
+  <?php $pause = (int) (setting_get('ag_pause_until') ?? 0); ?>
+  <b><?= $active && $pause > time() ? '😴 Resting until ' . date('H:i', $pause) . ' (free daily limit used up)' : '' ?><?= $active && $pause <= time() ? '🟢 Watching' : '' ?><?= !$active ? '' : '' ?><?= $active ? '' : ($c['mode'] === 'off' ? '⚪ Off' : (ag_key($c['provider']) === '' ? '⚠️ No API key' : '⏹ Stopped (time is over)')) ?></b>
   <span class="muted small"><?= $active ? 'next check ≈ ' . date('d M H:i', $next) . ' · ' : '' ?>last: <?= $last ? date('d M H:i', $last) : 'never' ?> · today $<?= number_format((float) $u['usd'], 3) ?> of $<?= number_format((float) $c['daily'], 2) ?> · <?= (int) $u['runs'] ?> checks</span>
   <button class="btn btn-blue btn-sm" id="agRun" type="button">▶ Check now</button>
 </section>
