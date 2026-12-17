@@ -92,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!empty($_POST['at']) && ($ts = strtotime((string) $_POST['at'] . ' Asia/Dhaka')) && $ts > time() + 600) $v['at'] = $ts;
             if ($v['status'] === 'new' && $v['title'] !== '') $v['status'] = 'ready';
         }
-        if ($do === 'regen') { @set_time_limit(90); bp_write($v, []); if ($v['status'] === 'new') $v['status'] = 'ready'; }
+        if ($do === 'regen') { @set_time_limit(90); $ff = bp_dir('frames') . '/' . $v['id'] . '.json'; bp_write($v, is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : []); if ($v['status'] === 'new') $v['status'] = 'ready'; }
         if ($do === 'retry' && ($d = bp_twin($l, $v))) $json(['error' => 'This is a copy of “' . ($d['title'] ?: $d['name']) . '” — not sent again.']);
         if ($do === 'retry') { $v['status'] = $v['title'] !== '' ? 'ready' : 'new'; $v['tries'] = 0; $v['err'] = ''; if ($v['at'] < time() + 600) $v['at'] = 0; }
         if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
@@ -169,7 +169,7 @@ page_start('Auto Upload', 'bpost', $admin);
   <div class="bp-row">
     <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
   </div>
-  <label class="check"><input type="checkbox" id="bpFrames" <?= $cfg['frames'] ? 'checked' : '' ?>> <span>🧠 The AI looks at frames of the video for the title <small class="muted">(needs the AI key — YouTube Manager → AI Replies<?= ai_ready() ? ' ✓ saved' : ' ✗ not saved: titles come from the file name + the hook mix' ?>)</small></span></label>
+  <label class="check"><input type="checkbox" id="bpFrames" <?= $cfg['frames'] ? 'checked' : '' ?>> <span>🧠 The AI looks at frames of the video for the title <small class="muted">(<?= bp_ai_ok() ? (ai_ready() ? 'AI Replies key ✓' : '🤖 your agent\'s AI key ✓') : '✗ no AI key — titles come from the file name + the hook mix' ?> · frames: <?= bp_server_frames_ok() ? 'the website takes them itself ✓' : 'taken when this page is open on your phone' ?>)</small></span></label>
   <label class="check"><input type="checkbox" id="bpKids" <?= $cfg['kids'] ? 'checked' : '' ?>> <span>👶 YouTube “made for kids” <small class="muted">(leave off for normal videos)</small></span></label>
   <p class="muted small">Title length, your own hashtags and auto hashtags come from <a href="titles.php">🏷 Title Generator</a>.</p>
   <button class="btn btn-green" id="bpCfgSave" type="button">💾 Save</button> <span id="bpCfgMsg" class="bp-ok"></span>
@@ -242,7 +242,7 @@ page_start('Auto Upload', 'bpost', $admin);
 <script>
 (() => {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id), PART = 4 * 1048576;
-  const AI = <?= json_encode(ai_ready()) ?>; let CFG = <?= json_encode($cfg) ?>, CH = <?= json_encode($chans) ?>;
+  const AI = <?= json_encode(bp_ai_ok()) ?>; let CFG = <?= json_encode($cfg) ?>, CH = <?= json_encode($chans) ?>;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const post = async (d, file) => { const f = new FormData(); f.append('csrf', csrf); Object.entries(d).forEach(([k, v]) => f.append(k, v)); if (file) f.append('blob', file, 'part');
     const r = await fetch('bpost.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
