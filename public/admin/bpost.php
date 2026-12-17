@@ -271,13 +271,18 @@ page_start('Auto Upload', 'bpost', $admin);
       <div class="tags">${side.map((c) => `<label><input type="checkbox" class="rb" value="${esc(c.id)}" ${r.buffer.includes(c.id) ? 'checked' : ''}> ${ICON[c.service] || esc(c.service)} ${esc(c.name)}</label>`).join('') || '<span class="muted">(no Facebook / Instagram in Buffer)</span>'}</div>
       <div class="bp-row"><label class="field" style="flex:2"><span>Times (BD) <small class="muted">empty = 🤖 free</small></span><input class="rt" value="${esc(r.times.map(to12).join(', '))}" placeholder="🤖 free — 45 min after the main times / your agent"></label><label class="field" style="flex:1"><span>Per day</span><input class="rp" type="number" min="1" max="50" value="${r.per_day}"></label></div></div>`).join('');
   };
-  const readRoutes = () => [...document.querySelectorAll('#bpRoutes .bp-route')].map((el) => ({ tag: el.querySelector('.rtag').value.replace('@', '').trim(), name: el.querySelector('.rname').value, zyt: el.querySelector('.rz').value,
-    buffer: [...el.querySelectorAll('.rb:checked')].map((x) => x.value), times: el.querySelector('.rt').value.split(','), per_day: el.querySelector('.rp').value }));
+  // the tag fills itself from the channel name ("Nova Reel" → nova) when it is left empty
+  const autoTag = (name) => (String(name).toLowerCase().match(/[a-z0-9]{2,}/) || [''])[0].slice(0, 15);
+  const readRoutes = () => [...document.querySelectorAll('#bpRoutes .bp-route')].map((el) => { let tag = el.querySelector('.rtag').value.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (tag.length < 2) { const z = ZCH.find((c) => c.id === el.querySelector('.rz').value); tag = autoTag(el.querySelector('.rname').value || (z ? z.name : '')); el.querySelector('.rtag').value = tag ? '@' + tag : '@'; }
+    return { tag, name: el.querySelector('.rname').value, zyt: el.querySelector('.rz').value,
+    buffer: [...el.querySelectorAll('.rb:checked')].map((x) => x.value), times: el.querySelector('.rt').value.split(','), per_day: el.querySelector('.rp').value }; });
   $('bpRouteAdd').addEventListener('click', () => { ROUTES = readRoutes(); ROUTES.push({ tag: '', name: '', zyt: '', buffer: CH.filter((c) => c.service !== 'youtube').map((c) => c.id), times: [], per_day: 2 }); drawZ(); });
   $('bpRoutes').addEventListener('click', (e) => { if (!e.target.closest('.rdel')) return; ROUTES = readRoutes(); ROUTES.splice(+e.target.closest('.bp-route').dataset.i, 1); drawZ(); });
-  $('bpRoutes').addEventListener('change', (e) => { if (!e.target.classList.contains('rz')) return; const n = e.target.closest('.bp-route').querySelector('.rname'); const z = ZCH.find((c) => c.id === e.target.value); if (z && !n.value) n.value = z.name; });
+  $('bpRoutes').addEventListener('change', (e) => { if (!e.target.classList.contains('rz')) return; const n = e.target.closest('.bp-route').querySelector('.rname'); const z = ZCH.find((c) => c.id === e.target.value); if (z && !n.value) n.value = z.name;
+    const t = e.target.closest('.bp-route').querySelector('.rtag'); if (z && t.value.replace(/[^a-z0-9]/gi, '').length < 2) t.value = '@' + autoTag(z.name); });
   $('bpRoutesSave').addEventListener('click', async () => {
-    const rs = readRoutes(); if (rs.some((r) => r.tag.length < 2)) return alert('Each tag needs at least 2 letters, for example @nova.');
+    const rs = readRoutes(); if (rs.some((r) => r.tag.length < 2)) return alert('Write the tag in the first small box, for example nova — or choose the YouTube channel and it fills itself.');
     if (rs.some((r) => !r.zyt)) return alert('Choose the Zernio YouTube channel for each tag.');
     const j = await post({ do: 'routes', routes: JSON.stringify(rs), zyt: $('znMain').value }); if (j.error) return alert(j.error);
     ROUTES = j.routes; CFG = j.cfg; drawZ(); $('bpRoutesMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpRoutesMsg').textContent = ''; }, 1500);
