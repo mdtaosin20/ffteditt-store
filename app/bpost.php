@@ -66,6 +66,7 @@ function bp_clean_name(string $n): string
 /** a new video into the list (file is already at bp_file) */
 function bp_add(string $id, string $ext, string $name, int $size): void
 {
+    if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
     $l = bp_list();
     $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(),
             'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
@@ -76,19 +77,36 @@ function bp_add(string $id, string $ext, string $name, int $size): void
 function bp_scan_inbox(): int
 {
     $n = 0;
+    $known = json_decode((string) @file_get_contents(bp_dir() . '/inbox_known.json'), true) ?: [];   // placeholders we left behind: name => size
+    $seen = json_decode((string) @file_get_contents(bp_dir() . '/inbox_seen.json'), true) ?: [];     // size at the last check (still uploading?)
+    $nextSeen = [];
     foreach (glob(bp_dir('inbox') . '/*') ?: [] as $f) {
         if (!is_file($f)) continue;
         $ext = strtolower(pathinfo($f, PATHINFO_EXTENSION));
         if (!in_array($ext, BP_EXT, true)) continue;
         clearstatcache(true, $f);
-        if (time() - filemtime($f) < 120 || filesize($f) < 50000) continue;
-        // the phone sends the same file again (FolderSync re-copies what we moved away): same name + size in the last 60 days → ignore it
-        $nm = basename($f); $sz = (int) filesize($f); $dup = false;
+        $nm = basename($f); $sz = (int) filesize($f);
+        if (isset($known[$nm]) && (int) $known[$nm] === $sz) continue;   // our placeholder of a video already taken
+        // still arriving? — wait until it is 5 minutes old AND has the same size as at the last check
+        $nextSeen[$nm] = $sz;
+        if (time() - filemtime($f) < 300 || $sz < 50000 || ($seen[$nm] ?? -1) !== $sz) continue;
+        // the phone sends the same file again: same name + size in the last 60 days → ignore it
+        $dup = false;
         foreach (bp_list() as $v) if ($v['name'] === mb_substr($nm, 0, 120) && (int) $v['size'] === $sz && $v['added'] > time() - 60 * 86400) { $dup = true; break; }
-        if ($dup) { @unlink($f); continue; }
-        $id = 'b' . bin2hex(random_bytes(5));
-        if (@rename($f, bp_dir('videos') . "/{$id}.{$ext}")) { bp_add($id, $ext, basename($f), (int) filesize(bp_dir('videos') . "/{$id}.{$ext}")); $n++; }
+        $mt = filemtime($f);
+        if (!$dup) {
+            $id = 'b' . bin2hex(random_bytes(5));
+            if (!@rename($f, bp_dir('videos') . "/{$id}.{$ext}")) continue;
+            bp_add($id, $ext, $nm, $sz); $n++;
+        } else @unlink($f);
+        // leave an empty "sparse" file with the same name, size and time — it takes no disk space, and FolderSync sees the file
+        // as already there, so it does not send the same 30–40 MB video again every 15 minutes
+        if ($fh = @fopen($f, 'w')) { ftruncate($fh, $sz); fclose($fh); @touch($f, $mt); $known[$nm] = $sz; }
+        unset($nextSeen[$nm]);
     }
+    if (count($known) > 2000) $known = array_slice($known, -2000, null, true);
+    file_put_contents(bp_dir() . '/inbox_known.json', json_encode($known, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    file_put_contents(bp_dir() . '/inbox_seen.json', json_encode($nextSeen, JSON_UNESCAPED_UNICODE), LOCK_EX);
     return $n;
 }
 

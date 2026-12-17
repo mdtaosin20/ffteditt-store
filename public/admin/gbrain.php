@@ -91,6 +91,10 @@ page_start('Growth Brain', 'gbrain', $admin);
 </div>
 
 <div class="gb-pane" id="t-learned" hidden>
+  <section class="card"><h2>📆 Learn from</h2>
+    <p class="muted small">Older posts on these channels may be a different kind of video (their hashtags would teach the wrong things). Learning starts from: <b><?= gb_since() ? date('d M Y', gb_since()) : 'all posts' ?></b></p>
+    <div class="bp-row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" id="gbSince" value="<?= gb_since() ? date('Y-m-d', gb_since()) : '' ?>"> <button class="btn btn-ghost btn-sm" id="gbSinceSave" type="button">💾 Save</button> <button class="btn btn-ghost btn-sm" id="gbSinceAll" type="button">Use all posts</button></div>
+  </section>
   <?php $bar = function (array $rows, callable $label) { if (!$rows) { echo '<p class="muted small">Not enough videos yet (needs at least 2 for each).</p>'; return; }
     $max = max(array_column($rows, 'avg')) ?: 1; echo '<div class="gb-bars">';
     foreach (array_slice($rows, 0, 10, true) as $k => $x) echo '<div><span>' . e($label($k)) . ' <small class="muted">×' . $x['n'] . '</small></span><i style="width:' . round($x['avg'] / $max * 100) . '%" class="' . ($x['avg'] >= 1 ? 'g' : 'r') . '"></i><b>' . $x['avg'] . '</b></div>';
@@ -174,6 +178,9 @@ page_start('Growth Brain', 'gbrain', $admin);
   }));
   const saveMode = async () => { const j = await post({ do: 'cfg', mode: document.querySelector('input[name=mode]:checked').value, times: $('gbTimes').checked ? 1 : '', explore: $('gbExplore').value }); if (j.error) alert(j.error); };
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', saveMode)); $('gbTimes').addEventListener('change', saveMode); $('gbExplore').addEventListener('change', saveMode);
+  const since = async (v) => { const j = await post({ do: 'cfg', since: v }); if (j.error) return alert(j.error); await post({ do: 'pull' }); location.reload(); };
+  $('gbSinceSave').addEventListener('click', () => { if (!$('gbSince').value) return alert('Choose a date.'); since($('gbSince').value); });
+  $('gbSinceAll').addEventListener('click', () => since('all'));
   $('rSave').addEventListener('click', async () => {
     if ($('rOn').checked && $('rStream').value === '0') return alert('Choose the YouTube channel first.');
     const j = await post({ do: 'cfg', rep_on: $('rOn').checked ? 1 : '', rep_stream: $('rStream').value, rep_min: $('rMin').value, rep_max: $('rMax').value, rep_day: $('rDay').value, rep_ai: $('rAi').checked ? 1 : '', rep_lines: $('rLines').value });

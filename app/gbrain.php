@@ -20,6 +20,7 @@ function gb_cfg_save(array $in): void
     foreach (['mode', 'rep_lines'] as $k) if (isset($in[$k])) $c[$k] = mb_substr((string) $in[$k], 0, 3000);
     $c['mode'] = $c['mode'] === 'suggest' ? 'suggest' : 'auto';
     foreach (['times', 'rep_on', 'rep_ai'] as $k) if (array_key_exists($k, $in)) $c[$k] = !empty($in[$k]);
+    if (isset($in['since'])) $c['since'] = ($in['since'] === 'all') ? -1 : (int) (strtotime((string) $in['since']) ?: 0);
     foreach (['explore' => [0, 50], 'rep_stream' => [0, 1000000], 'rep_min' => [5, 1440], 'rep_max' => [5, 2880], 'rep_day' => [1, 150]] as $k => [$lo, $hi]) if (isset($in[$k])) $c[$k] = max($lo, min($hi, (int) $in[$k]));
     if ($c['rep_max'] < $c['rep_min']) $c['rep_max'] = $c['rep_min'];
     setting_set('gb_cfg', json_encode($c, JSON_UNESCAPED_UNICODE));
@@ -115,9 +116,21 @@ function gb_words(string $t): array
 }
 
 /** numbers per post, made fair between platforms (1.0 = a normal video on that platform) */
+/** learn only from posts after this time (default: the day Auto Upload began — older posts were other kinds of videos) */
+function gb_since(): int
+{
+    $c = gb_cfg(); $s = (int) ($c['since'] ?? 0);
+    if ($s === -1) return 0;
+    if ($s > 0) return $s;
+    $b = (int) (setting_get('bp_started') ?? 0);
+    if ($b === 0) foreach (bp_list() as $v) $b = $b ? min($b, (int) $v['added']) : (int) $v['added'];
+    return $b ? strtotime(date('Y-m-d', $b)) : 0;
+}
+
 function gb_scored(): array
 {
-    $posts = array_values(array_filter(gb_load('posts'), fn ($p) => time() - $p['sent'] > 3 * 3600 && time() - $p['sent'] < 120 * 86400));   // at least 3 hours old
+    $since = gb_since();
+    $posts = array_values(array_filter(gb_load('posts'), fn ($p) => time() - $p['sent'] > 3 * 3600 && time() - $p['sent'] < 120 * 86400 && $p['sent'] >= $since));   // at least 3 hours old, from the chosen start
     $by = [];
     foreach ($posts as $p) $by[$p['svc']][] = (float) ($p['m']['views'] ?? 0);
     $med = [];
