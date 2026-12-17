@@ -33,52 +33,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json(['error' => 'unknown']);
 }
 
-$c = zc_cfg(); $l = array_reverse(zc_items()); $chans = zn_chans(); $ready = zn_key() !== '' && $chans;
+$c = zc_cfg(); $l = array_reverse(zc_items()); $chIdx = array_flip(array_column(zn_chans(), 'name')); $chans = zn_chans(); $ready = zn_key() !== '' && $chans;
 $err = (string) (setting_get('zc_err') ?? ''); $last = (int) (setting_get('zc_last') ?? 0);
-$tabs = ['wait' => ['✍️ To check', ['draft', 'new']], 'ask' => ['✋ For you', ['ask']], 'sent' => ['✅ Answered', ['sent']], 'skip' => ['🚫 Skipped', ['skip', 'done']]];
+$tabs = ['wait' => ['✍️ দেখার বাকি', ['draft', 'new']], 'ask' => ['✋ তোমার জন্য', ['ask']], 'sent' => ['✅ রিপ্লাই গেছে', ['sent']], 'skip' => ['🚫 বাদ', ['skip', 'done']]];
 $cnt = []; foreach ($tabs as $t => $d) $cnt[$t] = count(array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)));
 page_start('Comments', 'comments', $admin);
 ?>
+<link rel="stylesheet" href="/assets/digital.css?v=1">
 <div class="page-head"><div>
-  <h1>💬 Comments <span class="muted" style="font-size:15px">→ YouTube (through Zernio)</span></h1>
-  <p class="muted">Every 30 minutes the new comments of your channels come in, and your agent's AI writes a reply for each one. Spam and rude comments are never answered; personal or business questions are left for you.</p>
+  <h1>💬 কমেন্ট</h1>
+  <p class="muted">প্রতি ৩০ মিনিটে তোমার চ্যানেলগুলোর নতুন কমেন্ট আসে, আর এজেন্ট প্রতিটার রিপ্লাই লিখে রাখে। স্প্যাম বা গালিতে কখনো রিপ্লাই হয় না; ব্যবসা বা ব্যক্তিগত প্রশ্ন তোমার জন্য রাখা থাকে।</p>
 </div></div>
 
-<?php if (!$ready): ?><section class="card"><p>⚠️ First connect Zernio on <a href="bpost.php">📤 Auto Upload → 1b · Zernio</a> (key + YouTube channels).</p></section><?php endif; ?>
-
-<section class="card zc-top">
-  <label class="bp-switch"><input type="checkbox" id="zcOn" <?= $c['on'] ? 'checked' : '' ?>> <span></span> <b id="zcOnTxt"><?= $c['on'] ? '🟢 Comments ON' : '⚪ Comments OFF' ?></b></label>
-  <div class="zc-modes">
-    <label><input type="radio" name="zcMode" value="review" <?= $c['mode'] === 'review' ? 'checked' : '' ?>> 👀 I check each reply first</label>
-    <label><input type="radio" name="zcMode" value="auto" <?= $c['mode'] === 'auto' ? 'checked' : '' ?>> 🤖 Send by itself</label>
-  </div>
-  <label class="zc-pd">Max replies a day <input type="number" id="zcPd" min="1" max="300" value="<?= (int) $c['per_day'] ?>"></label>
-  <div class="muted small">Today: <b><?= zc_sent_today(zc_items()) ?></b> sent · last check: <b><?= $last ? date('d M g:i A', $last) : 'never' ?></b> · <button class="btn btn-ghost btn-sm" id="zcCheck" type="button">🔄 Check now</button></div>
-  <?php if ($chans): ?><div class="zc-chans"><?php foreach ($chans as $ch): ?><label><input type="checkbox" class="zcCh" value="<?= e($ch['id']) ?>" <?= in_array($ch['id'], $c['skip'], true) ? '' : 'checked' ?>> ▶️ <?= e($ch['name']) ?></label><?php endforeach; ?></div><?php endif; ?>
-  <?php if ($err): ?><div class="zc-err">⚠️ <?= e($err) ?></div><?php endif; ?>
-  <div class="muted small">The replies are written by the AI of <a href="agent.php">🤖 My AI Agent</a> (Claude → the cheap Haiku model) and count in its daily cost limit.</div>
+<?php if (!$ready): ?><section class="card"><p>⚠️ আগে <a href="bpost.php">📤 অটো আপলোড → সেটিং → 1b · Zernio</a>-তে key আর YouTube চ্যানেল কানেক্ট করো।</p></section><?php endif; ?>
+<?php $all = zc_items(); $today = date('Y-m-d'); $newToday = count(array_filter($all, fn ($x) => date('Y-m-d', $x['at']) === $today)); $sentT = zc_sent_today($all); $pctS = min(100, round($sentT / max(1, $c['per_day']) * 100)); ?>
+<section class="card dg-strip">
+  <div class="dg-st"><label class="bp-switch"><input type="checkbox" id="zcOn" <?= $c['on'] ? 'checked' : '' ?>> <span></span></label>
+    <div><b id="zcOnTxt"><?= $c['on'] ? 'চালু' : 'বন্ধ' ?></b> · <b><?= $c['mode'] === 'auto' ? '🤖 নিজে পাঠায়' : '👀 তুমি দেখে পাঠাবে' ?></b><div class="dg-muted">শেষ চেক: <?= $last ? date('g:i A', $last) : 'কখনো না' ?> · রিপ্লাই লেখে <a href="agent.php">🤖 এজেন্টের</a> AI (খরচ এজেন্টের দৈনিক সীমার ভেতরে)</div></div></div>
+  <button class="btn btn-ghost btn-sm" id="zcCheck" type="button">🔄 এখন চেক</button>
 </section>
+<?php if ($err): ?><div class="card" style="border-color:#f87171"><span class="zc-err">⚠️ <?= e($err) ?></span></div><?php endif; ?>
+<div class="dg-kpis">
+  <div class="dg-kpi"><small>🆕 আজ নতুন কমেন্ট</small><b><?= $newToday ?></b><span class="dg-muted">সব চ্যানেল মিলিয়ে</span></div>
+  <div class="dg-kpi"><small>↩️ আজ রিপ্লাই গেছে</small><b><?= $sentT ?> / <?= (int) $c['per_day'] ?></b><div class="dg-bar"><i class="<?= $pctS >= 100 ? 'warn' : '' ?>" style="width:<?= max(2, $pctS) ?>%"></i></div></div>
+  <div class="dg-kpi"><small>✍️ দেখার বাকি</small><b><?= $cnt['wait'] ?></b><span class="dg-muted">রিপ্লাই তৈরি, তোমার ✅ লাগবে</span></div>
+  <div class="dg-kpi"><small>✋ তোমার জন্য</small><b><?= $cnt['ask'] ?></b><span class="dg-muted">এগুলো তুমি নিজে উত্তর দিও</span></div>
+</div>
 
 <section class="card">
+  <?php if (count($chans) > 1): ?><div class="dg-pills" id="zcChF" style="margin-bottom:8px"><button type="button" class="on" data-ch="">সব চ্যানেল</button><?php foreach ($chans as $i => $ch): ?><button type="button" data-ch="<?= e($ch['name']) ?>">▶️ <?= e($ch['name']) ?></button><?php endforeach; ?></div><?php endif; ?>
   <div class="zc-tabs"><?php foreach ($tabs as $t => $d): ?><button type="button" data-tab="<?= $t ?>" class="<?= $t === 'wait' ? 'on' : '' ?>"><?= $d[0] ?> <b><?= $cnt[$t] ?></b></button><?php endforeach; ?></div>
   <?php foreach ($tabs as $t => $d): ?><div class="zc-list" data-list="<?= $t ?>" <?= $t === 'wait' ? '' : 'hidden' ?>>
-    <?php $rows = array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)); if (!$rows): ?><p class="muted small">Nothing here.</p><?php endif;
+    <?php $rows = array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)); if (!$rows): ?><p class="muted small">এখানে কিছু নেই।</p><?php endif;
     foreach (array_slice($rows, 0, 80) as $x): ?>
-    <div class="zc-it" data-id="<?= e($x['id']) ?>">
-      <div class="muted small">▶️ <b><?= e($x['chan']) ?></b> · <?= e(mb_substr(zc_plain($x['video']), 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
-      <div class="zc-c"><b><?= e($x['who']) ?>:</b> <?= nl2br(e(zc_plain($x['text']))) ?></div>
-      <?php if ($x['st'] === 'new'): ?><div class="muted small">✍️ the reply is being written…</div>
-      <?php elseif ($x['st'] === 'sent'): ?><div class="zc-r">↩️ <?= e($x['reply']) ?> <span class="muted small">· <?= date('d M g:i A', (int) ($x['sent_at'] ?? 0)) ?></span></div>
+    <div class="zc-it" data-id="<?= e($x['id']) ?>" data-chan="<?= e($x['chan']) ?>">
+      <div class="muted small"><span class="dg-chip <?= ($chIdx[$x['chan']] ?? 0) % 2 ? 'dg-c2' : 'dg-c1' ?>">▶️ <?= e($x['chan']) ?></span> <?= e(mb_substr(zc_plain($x['video']), 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
+      <div class="dg-bub"><b><?= e($x['who']) ?>:</b> <?= nl2br(e(zc_plain($x['text']))) ?></div>
+      <?php if ($x['st'] === 'new'): ?><div class="muted small">✍️ রিপ্লাই লেখা হচ্ছে…</div>
+      <?php elseif ($x['st'] === 'sent'): ?><div class="dg-bub rep">↩️ <?= e($x['reply']) ?> <span class="muted small">· <?= date('d M g:i A', (int) ($x['sent_at'] ?? 0)) ?></span></div>
       <?php elseif (in_array($x['st'], ['draft', 'ask'], true)): ?>
         <?php if ($x['st'] === 'ask'): ?><div class="muted small">✋ <?= e($x['why'] ?: 'better you answer this one') ?></div><?php endif; ?>
-        <textarea class="zc-tx" rows="2" placeholder="Write your reply…"><?= e($x['reply']) ?></textarea>
-        <div class="zc-acts"><button class="btn btn-green btn-sm" data-a="send" type="button">✅ Send</button><button class="btn btn-ghost btn-sm" data-a="redo" type="button">✨ New reply</button><button class="btn btn-ghost btn-sm" data-a="skip" type="button">❌ Skip</button></div>
+        <textarea class="zc-tx dg-bub rep" rows="2" placeholder="রিপ্লাই লেখো…"><?= e($x['reply']) ?></textarea>
+        <div class="zc-acts"><button class="btn btn-green btn-sm" data-a="send" type="button">✅ পাঠাও</button><button class="btn btn-ghost btn-sm" data-a="redo" type="button">✨ নতুন রিপ্লাই</button><button class="btn btn-ghost btn-sm" data-a="skip" type="button">❌ বাদ</button></div>
       <?php else: ?><div class="muted small">🚫 <?= e($x['why'] ?: 'skipped') ?></div><?php endif; ?>
       <?php if (!empty($x['err'])): ?><div class="zc-err">⚠️ <?= e($x['err']) ?></div><?php endif; ?>
     </div>
     <?php endforeach; ?>
   </div><?php endforeach; ?>
 </section>
+
+<details class="dg-fold"><summary>⚙️ সেটিং — মোড, দিনে কয়টা, চ্যানেল</summary><div class="dg-in"><section class="card zc-top">
+  <div class="zc-modes">
+    <label><input type="radio" name="zcMode" value="review" <?= $c['mode'] === 'review' ? 'checked' : '' ?>> 👀 আমি দেখে পাঠাব</label>
+    <label><input type="radio" name="zcMode" value="auto" <?= $c['mode'] === 'auto' ? 'checked' : '' ?>> 🤖 নিজে পাঠাবে</label>
+  </div>
+  <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই <input type="number" id="zcPd" min="1" max="300" value="<?= (int) $c['per_day'] ?>"></label>
+  <?php if ($chans): ?><div class="zc-chans"><?php foreach ($chans as $ch): ?><label><input type="checkbox" class="zcCh" value="<?= e($ch['id']) ?>" <?= in_array($ch['id'], $c['skip'], true) ? '' : 'checked' ?>> ▶️ <?= e($ch['name']) ?></label><?php endforeach; ?></div><?php endif; ?>
+  <div class="dg-muted">শুধু গত ৩ দিনের কমেন্টে রিপ্লাই হয়। একই কমেন্টে কখনো দুইবার না।</div>
+</section></div></details>
 
 <style>
 .zc-top{display:flex;flex-direction:column;gap:10px}
@@ -92,7 +104,7 @@ page_start('Comments', 'comments', $admin);
 .zc-list{display:flex;flex-direction:column;gap:10px}
 .zc-it{padding:10px;border:1px solid #2a3a6a;border-radius:12px;display:flex;flex-direction:column;gap:6px}
 .zc-c{font-size:15px}.zc-r{color:#86efac}
-.zc-tx{width:100%;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:8px;padding:7px;font:inherit}
+.zc-tx{width:100%;max-width:100%;color:#fff;font:inherit;resize:vertical}
 .zc-acts{display:flex;gap:6px;flex-wrap:wrap}.zc-err{color:#f87171;font-weight:700;font-size:13px}
 </style>
 <script>
@@ -103,13 +115,16 @@ page_start('Comments', 'comments', $admin);
   const save = async () => {
     const j = await post({ do: 'cfg', on: $('zcOn').checked ? 1 : '', mode: document.querySelector('[name=zcMode]:checked').value, per_day: $('zcPd').value,
       skip: JSON.stringify([...document.querySelectorAll('.zcCh')].filter((c) => !c.checked).map((c) => c.value)) });
-    if (j.error) return alert(j.error); $('zcOnTxt').textContent = $('zcOn').checked ? '🟢 Comments ON' : '⚪ Comments OFF';
+    if (j.error) return alert(j.error); $('zcOnTxt').textContent = $('zcOn').checked ? 'চালু' : 'বন্ধ';
   };
   document.querySelectorAll('#zcOn,[name=zcMode],#zcPd,.zcCh').forEach((el) => el.addEventListener('change', () => {
     if (el.value === 'auto' && el.checked && !confirm('The replies will go to YouTube without you checking them. OK?')) { document.querySelector('[name=zcMode][value=review]').checked = true; return; }
     save();
   }));
-  $('zcCheck').addEventListener('click', async () => { $('zcCheck').disabled = true; $('zcCheck').textContent = '⏳ Checking…'; const j = await post({ do: 'check' }); if (j.error) alert(j.error); location.reload(); });
+  if ($('zcChF')) $('zcChF').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return;
+    $('zcChF').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.zc-it').forEach((it) => { it.hidden = !!b.dataset.ch && it.dataset.chan !== b.dataset.ch; }); });
+  $('zcCheck').addEventListener('click', async () => { $('zcCheck').disabled = true; $('zcCheck').textContent = '⏳ চেক হচ্ছে…'; const j = await post({ do: 'check' }); if (j.error) alert(j.error); location.reload(); });
   document.querySelectorAll('.zc-tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.zc-tabs button').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('.zc-list').forEach((x) => { x.hidden = x.dataset.list !== b.dataset.tab; });

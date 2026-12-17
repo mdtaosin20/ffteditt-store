@@ -60,31 +60,41 @@ $next = $active ? max(time(), $last + $gap) : 0;
 $tools = ['uploads_overview' => 'Auto Upload', 'growth_report' => 'Growth Brain', 'post_numbers' => 'post numbers', 'youtube_comments' => 'YouTube comments', 'remember' => 'its notes'];
 page_start('My AI Agent', 'agent', $admin);
 ?>
+<link rel="stylesheet" href="/assets/digital.css?v=1">
 <div class="page-head"><div>
-  <h1>🤖 My AI Agent</h1>
-  <p class="muted">Your own AI that watches Auto Upload, Buffer, Growth Brain and comments — and acts. It can never see keys or passwords and cannot change code.</p>
+  <h1>🤖 আমার AI এজেন্ট</h1>
+  <p class="muted">অটো আপলোড, হিসাব আর কমেন্ট দেখে — নিজে কাজ করে, দরকার হলে তোমাকে জিজ্ঞেস করে। কোনো key বা পাসওয়ার্ড দেখতে পারে না, কোডও বদলাতে পারে না।</p>
 </div></div>
-
-<section class="card ag-top">
-  <?php $pause = (int) (setting_get('ag_pause_until') ?? 0); ?>
-  <b><?= $active && $pause > time() ? '😴 Resting until ' . date('H:i', $pause) . ' (free daily limit used up)' : '' ?><?= $active && $pause <= time() ? '🟢 Watching' : '' ?><?= !$active ? '' : '' ?><?= $active ? '' : ($c['mode'] === 'off' ? '⚪ Off' : (ag_key($c['provider']) === '' ? '⚠️ No API key' : '⏹ Stopped (time is over)')) ?></b>
-  <span class="muted small"><?= $active ? 'next check ≈ ' . date('d M g:i A', $next) . ' · ' : '' ?>last: <?= $last ? date('d M g:i A', $last) : 'never' ?> · today $<?= number_format((float) $u['usd'], 3) ?> of $<?= number_format((float) $c['daily'], 2) ?> · <?= (int) $u['runs'] ?> checks</span>
-  <button class="btn btn-blue btn-sm" id="agRun" type="button">▶ Check now</button>
+<?php $pause = (int) (setting_get('ag_pause_until') ?? 0); $resting = $active && $pause > time();
+$doneToday = array_filter($log, fn ($x) => $x['k'] === 'did' && date('Y-m-d', $x['ts']) === date('Y-m-d'));
+$costPct = $c['daily'] > 0 ? min(100, round($u['usd'] / $c['daily'] * 100)) : 0;
+$modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্তর দেয়', 'always' => '২৪ ঘণ্টা — প্রতি ৩০ মিনিটে', 'every' => 'প্রতি ' . (int) $c['every'] . ' ঘণ্টায়', 'until' => ($c['until'] ? date('d M g:i A', $c['until']) . ' পর্যন্ত' : 'নির্দিষ্ট সময় পর্যন্ত')][$c['mode']] ?? ''; ?>
+<section class="card dg-strip">
+  <div class="dg-st"><span class="dg-dot <?= $resting ? 'warn' : ($active ? '' : 'off') ?>"></span>
+    <div><b><?= $resting ? '😴 বিশ্রামে — ' . date('g:i A', $pause) . ' পর্যন্ত (ফ্রি সীমা শেষ)' : ($active ? 'নজর রাখছে' : ($c['mode'] === 'off' ? 'বন্ধ' : (ag_key($c['provider']) === '' ? '⚠️ AI key নেই' : '⏹ সময় শেষ — থেমে আছে'))) ?></b>
+    <div class="dg-muted"><?= e(AG_PROVIDERS[$c['provider']]['label']) ?> · <?= e($modeTxt) ?><?= $active ? ' · পরের চেক ' . date('g:i A', $next) : '' ?> · শেষ চেক <?= $last ? date('g:i A', $last) : 'কখনো না' ?></div></div></div>
+  <button class="btn btn-blue btn-sm" id="agRun" type="button">▶ এখন চেক</button>
 </section>
+<div class="dg-kpis">
+  <div class="dg-kpi"><small>💵 আজকের খরচ</small><b>$<?= number_format((float) $u['usd'], 3) ?></b><div class="dg-bar"><i class="<?= $costPct >= 100 ? 'full' : ($costPct >= 80 ? 'warn' : 'blue') ?>" style="width:<?= max(2, $costPct) ?>%"></i></div><span class="dg-muted">সীমা $<?= number_format((float) $c['daily'], 2) ?></span></div>
+  <div class="dg-kpi"><small>✅ আজ যা করেছে</small><b><?= count($doneToday) ?>টা কাজ</b><span class="dg-muted"><?= (int) $u['runs'] ?> বার চেক করেছে</span></div>
+  <div class="dg-kpi"><small>✋ তোমার উত্তরের অপেক্ষায়</small><b><?= count($cards) ?>টা</b><span class="dg-muted"><?= $cards ? 'নিচে হলুদ বাক্সে' : 'কিছু বাকি নেই' ?></span></div>
+  <div class="dg-kpi"><small>🧠 মনে রাখা কথা</small><b><?= count($notes) ?>টা</b><span class="dg-muted"><?= $c['full'] ? '🔓 পুরো স্বাধীনতা চালু' : 'কিছু কাজে অনুমতি লাগে' ?></span></div>
+</div>
 
 <?php if ($cards): ?>
-<section class="card ag-cards"><h2>✋ Waiting for your “Yes”</h2>
+<section class="card ag-cards"><h2>✋ তোমার “হ্যাঁ” লাগবে</h2>
   <?php foreach ($cards as $id => $k): ?><div class="ag-card"><div><b><?= e($k['t']) ?></b><?= $k['why'] ? '<div class="muted small">' . e($k['why']) . '</div>' : '' ?></div>
-    <span><button class="btn btn-green btn-sm" data-card="<?= e($id) ?>" data-yes="1" type="button">✓ Yes</button> <button class="btn btn-ghost btn-sm" data-card="<?= e($id) ?>" data-yes="0" type="button">✗ No</button></span></div><?php endforeach; ?>
+    <span><button class="btn btn-green btn-sm" data-card="<?= e($id) ?>" data-yes="1" type="button">✓ হ্যাঁ</button> <button class="btn btn-ghost btn-sm" data-card="<?= e($id) ?>" data-yes="0" type="button">✗ না</button></span></div><?php endforeach; ?>
 </section>
 <?php endif; ?>
 
 <div class="ag-grid">
 <section class="card">
-  <h2 class="ag-h">💬 Talk to your agent <button class="btn btn-ghost btn-sm" id="agCopyAll" type="button">📋 Copy whole chat</button> <label class="ag-read"><input type="checkbox" id="agRead"> 🔊 Read replies aloud</label></h2>
+  <h2 class="ag-h">💬 এজেন্টের সাথে কথা <button class="btn btn-ghost btn-sm" id="agCopyAll" type="button">📋 পুরো চ্যাট কপি</button> <label class="ag-read"><input type="checkbox" id="agRead"> 🔊 উত্তর পড়ে শোনাও</label></h2>
   <p class="muted small" id="agVoiceNote" hidden></p>
   <div class="ag-chat" id="agChat">
-    <?php if (!$chat): ?><p class="muted small">Ask anything, for example: “আজ কোন ভিডিও ভালো চলছে?”, “পরের ভিডিওর টাইটেল ঠিক করো”, “কাল কখন পোস্ট করা ভালো?”</p><?php endif;
+    <?php if (!$chat): ?><p class="muted small">যা খুশি জিজ্ঞেস করো, যেমন: “আজ কোন ভিডিও ভালো চলছে?”, “পরের ভিডিওর টাইটেল ঠিক করো”, “কাল কখন পোস্ট করা ভালো?”</p><?php endif;
     foreach ($chat as $m) {
         if ($m['role'] === 'user') { if (is_string($m['content'])) echo '<div class="me">' . nl2br(e($m['content'])) . '</div>'; continue; }
         foreach ($m['content'] as $b) {
@@ -93,21 +103,22 @@ page_start('My AI Agent', 'agent', $admin);
         }
     } ?>
   </div>
-  <div class="ag-in"><button class="ag-mic" id="agMic" type="button" title="Speak in Bangla" aria-label="Speak your question">🎤</button><textarea id="agText" rows="2" placeholder="🎤 চেপে বলো, বা লেখো…"></textarea><button class="btn btn-blue" id="agSend" type="button">Send</button></div>
-  <button class="btn btn-ghost btn-sm" id="agNew" type="button">＋ New chat</button>
+  <div class="ag-in"><button class="ag-mic" id="agMic" type="button" title="Speak in Bangla" aria-label="Speak your question">🎤</button><textarea id="agText" rows="2" placeholder="🎤 চেপে বলো, বা লেখো…"></textarea><button class="btn btn-blue" id="agSend" type="button">পাঠাও</button></div>
+  <button class="btn btn-ghost btn-sm" id="agNew" type="button">＋ নতুন চ্যাট</button>
 </section>
 
 <section class="card">
-  <h2>📜 What the agent did</h2>
-  <div class="ag-log">
+  <h2>📜 এজেন্ট যা করেছে</h2>
+  <div class="ag-log dg-tl">
     <?php $ic = ['check' => '🔎', 'did' => '✅', 'fail' => '⚠️', 'ask' => '✋', 'no' => '✗', 'error' => '❌'];
     foreach (array_slice($log, 0, 60) as $x): ?><div class="ag-l <?= e($x['k']) ?>"><span class="muted small"><?= date('d M g:i A', $x['ts']) ?></span> <?= $ic[$x['k']] ?? '•' ?> <?= nl2br(e($x['t'])) ?><?= !empty($x['why']) ? '<div class="muted small">' . e($x['why']) . '</div>' : '' ?></div><?php endforeach;
-    if (!$log): ?><p class="muted small">Nothing yet.</p><?php endif; ?>
+    if (!$log): ?><p class="muted small">এখনো কিছু না।</p><?php endif; ?>
   </div>
   <?php if ($notes): ?><details><summary class="muted small">🧠 Agent's notes (<?= count($notes) ?>)</summary><ul class="small"><?php foreach (array_reverse($notes) as $n) echo '<li>' . e($n) . '</li>'; ?></ul><button class="btn btn-ghost btn-sm" id="agForget" type="button">Forget notes</button></details><?php endif; ?>
 </section>
 </div>
 
+<details class="dg-fold"><summary>⚙️ সেটিং — AI, কখন চলবে, দর্শক, অনুমতি</summary><div class="dg-in">
 <section class="card">
   <h2>⚙️ Settings</h2>
   <div class="ag-set">
@@ -139,6 +150,7 @@ page_start('My AI Agent', 'agent', $admin);
   <button class="btn btn-green" id="sSave" type="button">💾 Save</button> <button class="btn btn-ghost btn-sm" id="sTest" type="button">🔌 Save &amp; test the key</button>
   <p class="muted small">Rough cost: Claude Sonnet ≈ $0.02–0.05 per check, Haiku / GPT-4.1 mini / Gemini Flash / DeepSeek ≈ $0.002–0.01. 24 hours on = 48 checks a day — the daily limit stops it when reached. Needs the cPanel Cron Job (Auto Upload page) to run by itself.</p>
 </section>
+</div></details>
 
 <style>
 .ag-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
@@ -153,7 +165,7 @@ page_start('My AI Agent', 'agent', $admin);
 @keyframes agp{50%{opacity:.6}}
 .ag-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ag-read{margin-left:auto;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;cursor:pointer}
 .ag-say{margin-top:6px;display:flex;gap:6px}.ag-say button{font-size:12px;padding:3px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;cursor:pointer}.ag-in textarea{flex:1;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:8px;font:inherit}
-.ag-log{max-height:460px;overflow:auto}.ag-l{padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px;line-height:1.55}.ag-l.check{background:rgba(37,99,235,.06)}
+.ag-log{max-height:460px;overflow:auto;margin-left:6px}.ag-l{padding:2px 0 4px;font-size:13px;line-height:1.55}.ag-l>.muted.small:first-child{display:block}.ag-l.check{background:rgba(37,99,235,.06)}
 .ag-set{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.ag-set{grid-template-columns:1fr}}
 .ag-full{padding:10px;border:2px solid #f59e0b;border-radius:10px;margin-bottom:8px}
 .ag-modes,.ag-perm{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}

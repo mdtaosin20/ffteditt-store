@@ -1,0 +1,29 @@
+/* 📱 one look for Auto Upload · My AI Agent · Comments · Growth Brain */
+.dg-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dg-strip .dg-st{display:flex;align-items:center;gap:10px}
+.dg-dot{width:11px;height:11px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 4px rgba(34,197,94,.18);flex:none}
+.dg-dot.off{background:#64748b;box-shadow:0 0 0 4px rgba(100,116,139,.18)}.dg-dot.warn{background:#eab308;box-shadow:0 0 0 4px rgba(234,179,8,.18)}
+.dg-muted{color:#94a3b8;font-size:12.5px}
+.dg-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
+@media(max-width:760px){.dg-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dg-kpi{background:rgba(255,255,255,.04);border:1px solid #23305a;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.dg-kpi small{color:#94a3b8;font-size:12.5px}.dg-kpi b{font-size:22px;font-weight:800;line-height:1.2;word-break:break-word}
+.dg-bar{height:7px;border-radius:7px;background:#1e293b;overflow:hidden;margin-top:4px}.dg-bar i{display:block;height:100%;border-radius:7px;background:#22c55e}
+.dg-bar i.warn{background:#eab308}.dg-bar i.full{background:#f87171}.dg-bar i.blue{background:#3b82f6}
+.dg-lim{display:flex;flex-direction:column;gap:10px}.dg-lim .r{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.dg-chip{display:inline-block;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:7px;margin:2px 4px 2px 0;white-space:nowrap}
+.dg-c1{background:rgba(59,130,246,.18);color:#93c5fd}.dg-c2{background:rgba(249,115,22,.18);color:#fdba74}.dg-c3{background:rgba(34,197,94,.16);color:#86efac}
+.dg-c4{background:#1e293b;color:#cbd5e1}.dg-c5{background:rgba(234,179,8,.16);color:#fde047}.dg-c6{background:rgba(248,113,113,.16);color:#fca5a5}
+details.dg-fold{background:var(--card,#111a36);border:1px solid #23305a;border-radius:14px;margin:12px 0}
+details.dg-fold>summary{cursor:pointer;list-style:none;padding:14px 16px;font-weight:800;display:flex;justify-content:space-between;align-items:center}
+details.dg-fold>summary::-webkit-details-marker{display:none}details.dg-fold>summary:after{content:'▾';opacity:.7;transition:.2s}
+details.dg-fold[open]>summary:after{transform:rotate(180deg)}details.dg-fold>.dg-in{padding:0 12px 12px}
+.dg-tl{border-left:2px solid #23305a;padding-left:12px;display:flex;flex-direction:column;gap:9px}
+.dg-tl>div{position:relative}.dg-tl>div:before{content:'';position:absolute;left:-17px;top:6px;width:8px;height:8px;border-radius:50%;background:#334155}
+.dg-tl>div.did:before{background:#22c55e}.dg-tl>div.fail:before,.dg-tl>div.error:before{background:#f87171}.dg-tl>div.ask:before{background:#eab308}
+.dg-bub{padding:9px 12px;border-radius:14px 14px 14px 3px;background:#1e293b;max-width:90%;line-height:1.55;word-break:break-word}
+.dg-bub.me{background:#2563eb;color:#fff;border-radius:14px 14px 3px 14px;margin-left:auto}
+.dg-bub.rep{background:rgba(37,99,235,.2);border:1px solid #2563eb;border-radius:14px 14px 3px 14px;margin-left:auto}
+.dg-pills{display:flex;gap:6px;flex-wrap:wrap}.dg-pills button,.dg-pills a{padding:7px 12px;border-radius:10px;border:1px solid #23305a;background:transparent;color:inherit;font-weight:800;font-size:13px;cursor:pointer;text-decoration:none}
+.dg-pills .on{background:#2563eb;border-color:#2563eb;color:#fff}
+.dg-h{font-size:16px;font-weight:800;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

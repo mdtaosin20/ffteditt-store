@@ -115,16 +115,40 @@ $inbox = bp_dir('inbox');
 $last = (int) (setting_get('bp_last_tick') ?? 0);
 page_start('Auto Upload', 'bpost', $admin);
 ?>
+<link rel="stylesheet" href="/assets/digital.css?v=1">
 <div class="page-head"><div>
-  <h1>📤 Auto Upload <span class="muted" style="font-size:15px">→ YouTube · Facebook · Instagram (through Buffer + Zernio)</span></h1>
-  <p class="muted">You only edit. Each video gets a new hook title, a description with keywords and hashtags, a time — and Buffer posts it everywhere at that time. After it is posted the video file is deleted from the website.</p>
+  <h1>📤 অটো আপলোড</h1>
+  <p class="muted">ভিডিও বানাও — বাকি সব নিজে থেকে: টাইটেল, সময়, আর YouTube · Facebook · Instagram-এ পোস্ট। পোস্ট হয়ে গেলে ফাইল নিজেই মুছে যায়।</p>
 </div></div>
 
-<section class="card bp-top">
-  <label class="bp-switch"><input type="checkbox" id="bpOn" <?= $cfg['on'] ? 'checked' : '' ?>> <span></span> <b id="bpOnTxt"><?= $cfg['on'] ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF' ?></b></label>
-  <div class="muted small">Last check: <b id="bpLast"><?= $last ? date('d M g:i A', $last + 6 * 3600) . ' (BD)' : 'never' ?></b> · <button class="btn btn-ghost btn-sm" id="bpTick" type="button">🔄 Check now</button></div>
+<section class="card dg-strip">
+  <div class="dg-st"><label class="bp-switch"><input type="checkbox" id="bpOn" <?= $cfg['on'] ? 'checked' : '' ?>> <span></span></label>
+    <div><b id="bpOnTxt"><?= $cfg['on'] ? 'চালু আছে' : 'বন্ধ আছে' ?></b><div class="dg-muted">শেষ চেক: <b id="bpLast"><?= $last ? date('g:i A', $last) : 'কখনো না' ?></b> · প্রতি ১০ মিনিটে নিজে চেক করে</div></div></div>
+  <button class="btn btn-ghost btn-sm" id="bpTick" type="button">🔄 এখন চেক</button>
 </section>
 
+<div class="dg-kpis" id="bpKpis"></div>
+
+<section class="card"><div class="dg-h">📊 আজকের লিমিট <span class="dg-muted">হলুদ = ভরে গেছে</span></div><div class="dg-lim" id="bpLims"><span class="dg-muted">লোড হচ্ছে…</span></div></section>
+
+<section class="card">
+  <div class="dg-h">🗓 ভিডিওর লাইন <span class="dg-muted" id="bpCount"></span></div>
+  <div id="bpList" class="bp-list"></div>
+</section>
+<section class="card">
+  <h2>⬆ এখান থেকে আপলোড</h2>
+  <div class="bp-row"><input type="file" id="bpFile" accept="video/mp4,video/quicktime,video/webm,.m4v" multiple><button class="btn btn-blue" id="bpUp" type="button">⬆ Upload</button></div>
+  <div class="vl-bar" id="bpBar" hidden><i></i><span></span></div>
+</section>
+
+<details class="dg-fold" id="bpDoneBox"><summary><span>📜 পোস্ট হয়ে গেছে (<span id="bpDoneN">0</span>)</span></summary><div class="dg-in"><div id="bpDone" class="bp-list"></div></div></details>
+<?php $dups = json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: []; if ($dups): ?>
+<details class="dg-fold"><summary>🛑 কপি আটকানো হয়েছে (<?= count($dups) ?>) — একই ভিডিও দুইবার যায়নি</summary><div class="dg-in">
+  <?php foreach (array_slice($dups, 0, 10) as $d): ?><div class="muted small" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)"><?= date('d M g:i A', $d['ts']) ?> · <b><?= e($d['name']) ?></b> = <?= e($d['of_title'] ?: $d['of']) ?> (<?= e($d['of_status']) ?>)</div><?php endforeach; ?>
+</div></details>
+<?php endif; ?>
+
+<details class="dg-fold"><summary>⚙️ সেটিং — Buffer, Zernio, সময়, ট্যাগ, ফোন</summary><div class="dg-in">
 <div class="bp-grid">
 <section class="card">
   <h2>🔑 1 · Buffer</h2>
@@ -183,22 +207,7 @@ page_start('Auto Upload', 'bpost', $admin);
   </ol>
 </section>
 
-<section class="card">
-  <h2>⬆ Or upload here</h2>
-  <div class="bp-row"><input type="file" id="bpFile" accept="video/mp4,video/quicktime,video/webm,.m4v" multiple><button class="btn btn-blue" id="bpUp" type="button">⬆ Upload</button></div>
-  <div class="vl-bar" id="bpBar" hidden><i></i><span></span></div>
-</section>
-
-<section class="card">
-  <h2>📋 Videos <span class="muted small" id="bpCount"></span></h2>
-  <div id="bpList" class="bp-list"></div>
-</section>
-
-<?php $dups = json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: []; if ($dups): ?>
-<section class="card"><h2>🛑 Copies stopped <span class="muted small">(the same video came again — it was not posted twice)</span></h2>
-  <?php foreach (array_slice($dups, 0, 10) as $d): ?><div class="muted small" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)"><?= date('d M g:i A', $d['ts']) ?> · <b><?= e($d['name']) ?></b> = <?= e($d['of_title'] ?: $d['of']) ?> (<?= e($d['of_status']) ?>)</div><?php endforeach; ?>
-</section>
-<?php endif; ?>
+</div></details>
 
 <style>
 .bp-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
@@ -252,7 +261,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
   let LIM = {};
   drawCh();
-  if (CH.length) post({ do: 'limits' }).then((j) => { if (j.limits) { LIM = j.limits; drawCh(); } });
+  if (CH.length) post({ do: 'limits' }).then((j) => { if (j.limits) { LIM = j.limits; drawCh(); dash(); } });
   $('bpChans').addEventListener('change', (e) => { e.target.closest('.bp-ch').classList.toggle('on', e.target.checked); saveCfg(); });
   $('bpKeySave').addEventListener('click', async () => { const k = $('bpKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('bpKeySave').disabled = true; const j = await post({ do: 'key', key: k }); $('bpKeySave').disabled = false;
@@ -317,7 +326,7 @@ page_start('Auto Upload', 'bpost', $admin);
   ['bpYt', 'bpFrames', 'bpKids', 'bpPerDay'].forEach((id) => $(id).addEventListener('change', saveCfg));
   $('bpOn').addEventListener('change', async () => {
     if ($('bpOn').checked && (!CH.length || !document.querySelector('#bpChans input:checked'))) { alert('First save your Buffer key and tick at least one channel.'); $('bpOn').checked = false; return; }
-    await saveCfg(); $('bpOnTxt').textContent = $('bpOn').checked ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF';
+    await saveCfg(); $('bpOnTxt').textContent = $('bpOn').checked ? 'চালু আছে' : 'বন্ধ আছে'; dash();
   });
 
   // ⬆ upload
@@ -360,16 +369,37 @@ page_start('Auto Upload', 'bpost', $admin);
   };
 
   // 📋 the list
-  const ST = { dup: '🛑 Copy — not posted again', new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 Scheduled (Buffer / Zernio)', posted: '✅ Posted', error: '⚠️ Problem' };
+  const ST = { dup: '🛑 কপি — আবার যাবে না', new: '💤 রাখা আছে — টাইটেল লেখা হবে ১ দিন আগে', ask: '✍️ এজেন্ট টাইটেল লিখবে', ready: '✍️ টাইটেল তৈরি — সময়ের অপেক্ষা', sent: '📤 শিডিউল হয়ে গেছে', posted: '✅ পোস্ট হয়েছে', error: '⚠️ সমস্যা' };
+  const STC = { dup: 'dg-c6', new: 'dg-c4', ready: 'dg-c3', sent: 'dg-c1', posted: 'dg-c3', error: 'dg-c6' };
+  const ny = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const bdDay = (ts) => new Date(ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  const chanOf = (v) => v.route ? ((ROUTES.find((r) => r.tag === v.route) || { name: '@' + v.route }).name) : (CH.find((c) => c.service === 'youtube' && (CFG.channels || []).includes(c.id)) || { name: 'Main' }).name;
+  // 📊 the numbers on top + the limits of today
+  const dash = () => {
+    const now = Date.now() / 1000, today = bdDay(now), act = LIST.filter((v) => v.status !== 'dup');
+    const wait = act.filter((v) => ['new', 'ready'].includes(v.status)).length;
+    const perDay = (CFG.per_day || 2) + ROUTES.reduce((a, r) => a + (+r.per_day || 0), 0);
+    const tdy = act.filter((v) => v.at && bdDay(v.at) === today), gone = tdy.filter((v) => v.at <= now && ['sent', 'posted'].includes(v.status)).length;
+    const next = act.filter((v) => v.at > now && v.status !== 'error').sort((a, b) => a.at - b.at)[0];
+    const bad = act.filter((v) => v.status === 'error').length;
+    $('bpKpis').innerHTML = `<div class="dg-kpi"><small>⏳ লাইনে অপেক্ষায়</small><b>${wait}টা</b><span class="dg-muted">প্রায় ${Math.max(0, Math.ceil(wait / perDay))} দিনের ভিডিও</span></div>
+      <div class="dg-kpi"><small>✅ আজ গেছে</small><b>${gone} / ${tdy.length || perDay}</b><div class="dg-bar"><i style="width:${Math.min(100, Math.round(gone / Math.max(1, tdy.length || perDay) * 100))}%"></i></div></div>
+      <div class="dg-kpi"><small>⏭ পরের পোস্ট</small><b>${next ? fmt(next.at).replace(' (BD)', '') : '—'}</b><span class="dg-muted">${next ? '🇺🇸 ' + ny(next.at) : 'লাইনে কিছু নেই'}</span></div>
+      <div class="dg-kpi"><small>${bad ? '⚠️ সমস্যা' : '▶️ চ্যানেল'}</small><b>${bad ? bad + 'টা' : (CH.filter((c) => (CFG.channels || []).includes(c.id)).length + ZCH.length)}</b><span class="dg-muted">${bad ? 'নিচে লাল লেখা দেখো' : 'Buffer + Zernio'}</span></div>`;
+    const rows = [];
+    CH.filter((c) => (CFG.channels || []).includes(c.id)).forEach((c) => { const l = LIM[c.id]; if (!l) return; const lim = l.limit || 0, pct = lim ? Math.round(l.used / lim * 100) : 5;
+      rows.push(`<div><div class="r"><span>${ICON[c.service] || ''} · ${esc(c.name)} <span class="dg-muted">Buffer</span></span><b>${l.used}/${lim || '∞'}</b></div><div class="dg-bar"><i class="${l.full ? 'warn' : ''}" style="width:${Math.max(3, Math.min(100, pct))}%"></i></div></div>`); });
+    ZCH.forEach((z) => { const n = act.filter((v) => v.at && bdDay(v.at) === today && v.posts && v.posts['zn:' + z.id]).length;
+      rows.push(`<div><div class="r"><span>▶️ YouTube · ${esc(z.name)} <span class="dg-muted">Zernio</span></span><b>${n} · সীমা নেই</b></div><div class="dg-bar"><i style="width:${Math.max(3, Math.min(100, n * 10))}%"></i></div></div>`); });
+    $('bpLims').innerHTML = rows.join('') || '<span class="dg-muted">Buffer বা Zernio কানেক্ট করলে এখানে দেখাবে।</span>';
+  };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase().replace(/(\d) ([A-Z]{3})/, (m, a, b) => a + ' ' + b[0] + b.slice(1).toLowerCase()) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
-  const render = (list) => {
-    list = list.slice().reverse(); $('bpCount').textContent = `(${list.length})`;
-    $('bpList').innerHTML = list.length ? list.map((v) => {
+  const card = (v) => {
       const lock = ['sent', 'posted'].includes(v.status);
       return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
-        <div><div>${v.route ? `<span class="bp-rt">▶️ ${esc((ROUTES.find((r) => r.tag === v.route) || { name: '@' + v.route }).name)}</span>` : ''}<span class="bp-st st-${v.status}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
-        <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}${v.phone_time ? ` · 📱 on phone ${fmt(v.phone_time)}` : ''} · 📥 received ${fmt(v.added)}</div>
+        <div><div><span class="dg-chip ${v.route ? 'dg-c2' : 'dg-c1'}">▶️ ${esc(chanOf(v))}</span><span class="dg-chip ${STC[v.status] || 'dg-c4'}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><br><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
+        <div class="stx muted small" style="margin:4px 0">🕒 <b>${fmt(v.at)}</b>${v.at ? ' · 🇺🇸 ' + ny(v.at) : ''}<br>${v.phone_time ? `📱 ফোনে ${fmt(v.phone_time)} · ` : ''}📥 এসেছে ${fmt(v.added)}</div>
         ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
         <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>
         <details class="bp-caps"><summary>📘 Facebook / 📸 Instagram captions</summary>
@@ -380,15 +410,22 @@ page_start('Auto Upload', 'bpost', $admin);
         <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
           <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
           ${v.status === 'error' ? '<button data-a="retry" type="button">🔁 Try again</button>' : ''}<button data-a="del" type="button">🗑</button></div></div></div>`;
-    }).join('') : '<p class="muted">No videos yet — they appear here as soon as the phone sends them (or upload one above).</p>';
+  };
+  const render = (list) => {
+    const up = list.filter((v) => !['posted', 'dup'].includes(v.status)).sort((a, b) => (a.status === 'error' ? -1 : 0) - (b.status === 'error' ? -1 : 0) || (a.at || 9e9) - (b.at || 9e9));
+    const done = list.filter((v) => ['posted', 'dup'].includes(v.status)).sort((a, b) => (b.at || 0) - (a.at || 0));
+    $('bpCount').textContent = `${up.length}টা ভিডিও`; $('bpDoneN').textContent = done.length;
+    $('bpList').innerHTML = up.length ? up.map(card).join('') : '<p class="muted">লাইনে কোনো ভিডিও নেই — ফোন থেকে পাঠালে বা নিচে আপলোড করলে এখানে আসবে।</p>';
+    $('bpDone').innerHTML = done.slice(0, 40).map(card).join('') || '<p class="muted small">এখনো কিছু না।</p>';
+    dash();
     if (CFG.frames && AI) list.filter((v) => v.status === 'new' && !v.gone && !v.hf).forEach(frames);
   };
   let LIST = [];
   const load = async () => { const j = await post({ do: 'tick' }); if (j.error) return; LIST = (j.list || []).map((v) => ({ ...v, url: v.url || '' })); render(LIST);
-    $('bpLast').textContent = new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit' }) + ' (BD)'; };
+    $('bpLast').textContent = new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit' }) ; };
   $('bpTick').addEventListener('click', load);
-  $('bpList').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('.bp-it button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);
     if (a === 'cpt') return copyTxt(v.title, b); if (a === 'cpd') return copyTxt(v.desc, b);
     if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its posts in Buffer)' : '') + '?')) return;
     b.disabled = true;
