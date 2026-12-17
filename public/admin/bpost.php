@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $json(['ok' => true, 'routes' => bp_routes(), 'cfg' => bp_cfg()]);
     }
     if ($do === 'cfg') {
-        bp_cfg_save(['zyt' => bp_cfg()['zyt'], 'on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
+        bp_cfg_save(['zyt' => bp_cfg()['zyt'], 'on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => explode(',', (string) ($_POST['times'] ?? '')),
                      'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids']), 'per_day' => (int) ($_POST['per_day'] ?? 2)]);
         $json(['ok' => true, 'cfg' => bp_cfg()]);
     }
@@ -120,7 +120,7 @@ page_start('Auto Upload', 'bpost', $admin);
 
 <section class="card bp-top">
   <label class="bp-switch"><input type="checkbox" id="bpOn" <?= $cfg['on'] ? 'checked' : '' ?>> <span></span> <b id="bpOnTxt"><?= $cfg['on'] ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF' ?></b></label>
-  <div class="muted small">Last check: <b id="bpLast"><?= $last ? date('d M H:i', $last + 6 * 3600) . ' (BD)' : 'never' ?></b> · <button class="btn btn-ghost btn-sm" id="bpTick" type="button">🔄 Check now</button></div>
+  <div class="muted small">Last check: <b id="bpLast"><?= $last ? date('d M g:i A', $last + 6 * 3600) . ' (BD)' : 'never' ?></b> · <button class="btn btn-ghost btn-sm" id="bpTick" type="button">🔄 Check now</button></div>
 </section>
 
 <div class="bp-grid">
@@ -137,7 +137,7 @@ page_start('Auto Upload', 'bpost', $admin);
   <?php $wait = count(array_filter(bp_list(), fn ($v) => in_array($v['status'], ['new', 'ready'], true))); ?>
   <label class="field"><span>📅 Videos per day <small class="muted">(the rest wait in the line for the next days)</small></span><input id="bpPerDay" type="number" min="1" max="50" value="<?= (int) $cfg['per_day'] ?>" style="max-width:110px"></label>
   <p class="muted small" style="margin-top:-4px">Waiting now: <b><?= $wait ?></b> video(s) → enough for about <b><?= $cfg['per_day'] ? (int) ceil($wait / $cfg['per_day']) : 0 ?></b> day(s). These are for the main channel (<?= e($main['name']) ?>, no tag). Buffer Free: YouTube 1 a day — a 2nd video that day goes through Zernio when it is set below (else Facebook + Instagram only).</p>
-  <label class="field"><span>Times of the day (Bangladesh time) — the videos of a day use the first free times</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
+  <label class="field"><span>Times of the day (Bangladesh time) — the videos of a day use the first free times</span><input id="bpTimes" value="<?= e(implode(', ', array_map('bp_12', $cfg['times']))) ?>" placeholder="1:00 AM, 6:30 AM, 8:30 AM"></label>
   <div id="bpWorld" class="muted small" style="margin:-4px 0 6px;line-height:1.6"></div>
   <p><button class="btn btn-ghost btn-sm" id="bpCpm" type="button">💰 Best times for high-CPM viewers (USA · UK)</button></p>
   <div class="bp-row">
@@ -194,7 +194,7 @@ page_start('Auto Upload', 'bpost', $admin);
 
 <?php $dups = json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: []; if ($dups): ?>
 <section class="card"><h2>🛑 Copies stopped <span class="muted small">(the same video came again — it was not posted twice)</span></h2>
-  <?php foreach (array_slice($dups, 0, 10) as $d): ?><div class="muted small" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)"><?= date('d M H:i', $d['ts']) ?> · <b><?= e($d['name']) ?></b> = <?= e($d['of_title'] ?: $d['of']) ?> (<?= e($d['of_status']) ?>)</div><?php endforeach; ?>
+  <?php foreach (array_slice($dups, 0, 10) as $d): ?><div class="muted small" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)"><?= date('d M g:i A', $d['ts']) ?> · <b><?= e($d['name']) ?></b> = <?= e($d['of_title'] ?: $d['of']) ?> (<?= e($d['of_status']) ?>)</div><?php endforeach; ?>
 </section>
 <?php endif; ?>
 
@@ -235,6 +235,10 @@ page_start('Auto Upload', 'bpost', $admin);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const post = async (d, file) => { const f = new FormData(); f.append('csrf', csrf); Object.entries(d).forEach(([k, v]) => f.append(k, v)); if (file) f.append('blob', file, 'part');
     const r = await fetch('bpost.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
+  // ⏰ 12-hour times: "17:00" ⇄ "5:00 PM"
+  const to12 = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const to24 = (s) => { const m = String(s).trim().match(/^(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m?\.?$/i) || String(s).trim().match(/^(\d{1,2})[:.](\d{2})()$/); if (!m) return '';
+    let h = +m[1]; const mi = +(m[2] || 0); if (m[3]) { if (h < 1 || h > 12) return ''; h = h % 12 + (m[3].toLowerCase() === 'p' ? 12 : 0); } return h > 23 || mi > 59 ? '' : `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`; };
   const ICON = { youtube: '▶️ YouTube', facebook: '📘 Facebook', instagram: '📸 Instagram' };
   const copyTxt = async (t, b) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); } if (b) { const o = b.textContent; b.textContent = '✓'; setTimeout(() => { b.textContent = o; }, 1200); } };
   document.querySelectorAll('[data-cp]').forEach((b) => b.addEventListener('click', () => copyTxt($(b.dataset.cp).textContent, b)));
@@ -265,10 +269,10 @@ page_start('Auto Upload', 'bpost', $admin);
       <div class="bp-row"><input class="rtag" value="@${esc(r.tag)}" placeholder="@nova" style="max-width:100px"><input class="rname" value="${esc(r.name)}" placeholder="Channel name"><button type="button" class="btn btn-ghost btn-sm rdel">🗑</button></div>
       <label class="field"><span>▶️ YouTube through Zernio</span><select class="rz">${opt(r.zyt)}</select></label>
       <div class="tags">${side.map((c) => `<label><input type="checkbox" class="rb" value="${esc(c.id)}" ${r.buffer.includes(c.id) ? 'checked' : ''}> ${ICON[c.service] || esc(c.service)} ${esc(c.name)}</label>`).join('') || '<span class="muted">(no Facebook / Instagram in Buffer)</span>'}</div>
-      <div class="bp-row"><label class="field" style="flex:2"><span>Times (BD) <small class="muted">empty = 🤖 free</small></span><input class="rt" value="${esc(r.times.join(', '))}" placeholder="🤖 free — 45 min after the main times / your agent"></label><label class="field" style="flex:1"><span>Per day</span><input class="rp" type="number" min="1" max="50" value="${r.per_day}"></label></div></div>`).join('');
+      <div class="bp-row"><label class="field" style="flex:2"><span>Times (BD) <small class="muted">empty = 🤖 free</small></span><input class="rt" value="${esc(r.times.map(to12).join(', '))}" placeholder="🤖 free — 45 min after the main times / your agent"></label><label class="field" style="flex:1"><span>Per day</span><input class="rp" type="number" min="1" max="50" value="${r.per_day}"></label></div></div>`).join('');
   };
   const readRoutes = () => [...document.querySelectorAll('#bpRoutes .bp-route')].map((el) => ({ tag: el.querySelector('.rtag').value.replace('@', '').trim(), name: el.querySelector('.rname').value, zyt: el.querySelector('.rz').value,
-    buffer: [...el.querySelectorAll('.rb:checked')].map((x) => x.value), times: el.querySelector('.rt').value.split(/[\s,]+/), per_day: el.querySelector('.rp').value }));
+    buffer: [...el.querySelectorAll('.rb:checked')].map((x) => x.value), times: el.querySelector('.rt').value.split(','), per_day: el.querySelector('.rp').value }));
   $('bpRouteAdd').addEventListener('click', () => { ROUTES = readRoutes(); ROUTES.push({ tag: '', name: '', zyt: '', buffer: CH.filter((c) => c.service !== 'youtube').map((c) => c.id), times: [], per_day: 2 }); drawZ(); });
   $('bpRoutes').addEventListener('click', (e) => { if (!e.target.closest('.rdel')) return; ROUTES = readRoutes(); ROUTES.splice(+e.target.closest('.bp-route').dataset.i, 1); drawZ(); });
   $('bpRoutes').addEventListener('change', (e) => { if (!e.target.classList.contains('rz')) return; const n = e.target.closest('.bp-route').querySelector('.rname'); const z = ZCH.find((c) => c.id === e.target.value); if (z && !n.value) n.value = z.name; });
@@ -289,20 +293,20 @@ page_start('Auto Upload', 'bpost', $admin);
   const saveCfg = async () => {
     const chosen = [...document.querySelectorAll('#bpChans input:checked')].map((c) => c.value);
     const j = await post({ do: 'cfg', on: $('bpOn').checked ? 1 : '', channels: JSON.stringify(chosen), times: $('bpTimes').value, per_day: $('bpPerDay').value, frames: $('bpFrames').checked ? 1 : '', yt_type: $('bpYt').value, kids: $('bpKids').checked ? 1 : '' });
-    if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.join(', '); world(); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
+    if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.map(to12).join(', '); world(); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
   };
   $('bpCfgSave').addEventListener('click', saveCfg);
   // 🌍 each Bangladesh time = what time it is for the viewers (USA · UK)
   const world = () => {
     const zones = [['America/New_York', '🇺🇸 New York'], ['America/Los_Angeles', '🇺🇸 LA'], ['Europe/London', '🇬🇧 London']];
     const day = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
-    $('bpWorld').innerHTML = $('bpTimes').value.split(/[\s,]+/).filter((t) => /^\d{1,2}:\d{2}$/.test(t)).map((t) => {
-      const d = new Date(`${day}T${t.padStart(5, '0')}:00+06:00`);
-      return `🇧🇩 <b>${esc(t)}</b> = ` + zones.map(([z, n]) => `${n} ${d.toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' })}`).join(' · ');
+    $('bpWorld').innerHTML = $('bpTimes').value.split(',').map(to24).filter(Boolean).map((t) => {
+      const d = new Date(`${day}T${t}:00+06:00`);
+      return `🇧🇩 <b>${to12(t)}</b> = ` + zones.map(([z, n]) => `${n} ${d.toLocaleTimeString('en-US', { timeZone: z, hour: 'numeric', minute: '2-digit' })}`).join(' · ');
     }).join('<br>');
   };
   $('bpTimes').addEventListener('input', world); world();
-  $('bpCpm').addEventListener('click', () => { $('bpTimes').value = '01:00, 06:30, 08:30'; world(); saveCfg(); });
+  $('bpCpm').addEventListener('click', () => { $('bpTimes').value = '1:00 AM, 6:30 AM, 8:30 AM'; world(); saveCfg(); });
   ['bpYt', 'bpFrames', 'bpKids', 'bpPerDay'].forEach((id) => $(id).addEventListener('change', saveCfg));
   $('bpOn').addEventListener('change', async () => {
     if ($('bpOn').checked && (!CH.length || !document.querySelector('#bpChans input:checked'))) { alert('First save your Buffer key and tick at least one channel.'); $('bpOn').checked = false; return; }
@@ -350,7 +354,7 @@ page_start('Auto Upload', 'bpost', $admin);
 
   // 📋 the list
   const ST = { dup: '🛑 Copy — not posted again', new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 Scheduled (Buffer / Zernio)', posted: '✅ Posted', error: '⚠️ Problem' };
-  const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
+  const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase().replace(/(\d) ([A-Z]{3})/, (m, a, b) => a + ' ' + b[0] + b.slice(1).toLowerCase()) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
   const render = (list) => {
     list = list.slice().reverse(); $('bpCount').textContent = `(${list.length})`;
@@ -374,7 +378,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
   let LIST = [];
   const load = async () => { const j = await post({ do: 'tick' }); if (j.error) return; LIST = (j.list || []).map((v) => ({ ...v, url: v.url || '' })); render(LIST);
-    $('bpLast').textContent = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit' }) + ' (BD)'; };
+    $('bpLast').textContent = new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit' }) + ' (BD)'; };
   $('bpTick').addEventListener('click', load);
   $('bpList').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);

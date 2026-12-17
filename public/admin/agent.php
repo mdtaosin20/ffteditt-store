@@ -68,7 +68,7 @@ page_start('My AI Agent', 'agent', $admin);
 <section class="card ag-top">
   <?php $pause = (int) (setting_get('ag_pause_until') ?? 0); ?>
   <b><?= $active && $pause > time() ? '😴 Resting until ' . date('H:i', $pause) . ' (free daily limit used up)' : '' ?><?= $active && $pause <= time() ? '🟢 Watching' : '' ?><?= !$active ? '' : '' ?><?= $active ? '' : ($c['mode'] === 'off' ? '⚪ Off' : (ag_key($c['provider']) === '' ? '⚠️ No API key' : '⏹ Stopped (time is over)')) ?></b>
-  <span class="muted small"><?= $active ? 'next check ≈ ' . date('d M H:i', $next) . ' · ' : '' ?>last: <?= $last ? date('d M H:i', $last) : 'never' ?> · today $<?= number_format((float) $u['usd'], 3) ?> of $<?= number_format((float) $c['daily'], 2) ?> · <?= (int) $u['runs'] ?> checks</span>
+  <span class="muted small"><?= $active ? 'next check ≈ ' . date('d M g:i A', $next) . ' · ' : '' ?>last: <?= $last ? date('d M g:i A', $last) : 'never' ?> · today $<?= number_format((float) $u['usd'], 3) ?> of $<?= number_format((float) $c['daily'], 2) ?> · <?= (int) $u['runs'] ?> checks</span>
   <button class="btn btn-blue btn-sm" id="agRun" type="button">▶ Check now</button>
 </section>
 
@@ -101,7 +101,7 @@ page_start('My AI Agent', 'agent', $admin);
   <h2>📜 What the agent did</h2>
   <div class="ag-log">
     <?php $ic = ['check' => '🔎', 'did' => '✅', 'fail' => '⚠️', 'ask' => '✋', 'no' => '✗', 'error' => '❌'];
-    foreach (array_slice($log, 0, 60) as $x): ?><div class="ag-l <?= e($x['k']) ?>"><span class="muted small"><?= date('d M H:i', $x['ts']) ?></span> <?= $ic[$x['k']] ?? '•' ?> <?= nl2br(e($x['t'])) ?><?= !empty($x['why']) ? '<div class="muted small">' . e($x['why']) . '</div>' : '' ?></div><?php endforeach;
+    foreach (array_slice($log, 0, 60) as $x): ?><div class="ag-l <?= e($x['k']) ?>"><span class="muted small"><?= date('d M g:i A', $x['ts']) ?></span> <?= $ic[$x['k']] ?? '•' ?> <?= nl2br(e($x['t'])) ?><?= !empty($x['why']) ? '<div class="muted small">' . e($x['why']) . '</div>' : '' ?></div><?php endforeach;
     if (!$log): ?><p class="muted small">Nothing yet.</p><?php endif; ?>
   </div>
   <?php if ($notes): ?><details><summary class="muted small">🧠 Agent's notes (<?= count($notes) ?>)</summary><ul class="small"><?php foreach (array_reverse($notes) as $n) echo '<li>' . e($n) . '</li>'; ?></ul><button class="btn btn-ghost btn-sm" id="agForget" type="button">Forget notes</button></details><?php endif; ?>

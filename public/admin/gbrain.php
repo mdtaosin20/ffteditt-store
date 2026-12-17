@@ -35,7 +35,7 @@ page_start('Growth Brain', 'gbrain', $admin);
 <?php if (bp_key() === ''): ?><div class="card" style="border-color:#f59e0b">⚠️ First save your Buffer key in <a href="bpost.php">📤 Auto Upload</a>.</div><?php endif; ?>
 
 <section class="card gb-bar">
-  <span class="muted small">Numbers updated: <b><?= $pulled ? date('d M H:i', $pulled) : 'never' ?></b> · <?= count($posts) ?> posts</span>
+  <span class="muted small">Numbers updated: <b><?= $pulled ? date('d M g:i A', $pulled) : 'never' ?></b> · <?= count($posts) ?> posts</span>
   <span><button class="btn btn-ghost btn-sm" data-do="pull" type="button">🔄 Update numbers</button> <button class="btn btn-blue btn-sm" data-do="report" type="button">📝 Make today's report</button></span>
 </section>
 
@@ -49,7 +49,7 @@ page_start('Growth Brain', 'gbrain', $admin);
     <div><small>Posts (last 24 h)</small><b><?= $T['now']['n'] ?></b></div>
   </div>
   <section class="card">
-    <h2>📝 Report <?= $R ? '<span class="muted small">' . e(date('d M H:i', $R['at'])) . ($R['ai'] ? ' · by AI' : '') . '</span>' : '' ?></h2>
+    <h2>📝 Report <?= $R ? '<span class="muted small">' . e(date('d M g:i A', $R['at'])) . ($R['ai'] ? ' · by AI' : '') . '</span>' : '' ?></h2>
     <?php if ($R): ?><div class="gb-report"><?= nl2br(e($R['text'])) ?></div>
     <?php else: ?><p class="muted">No report yet — it is made every night at 23:00 by itself, or press “📝 Make today's report”.</p><?php endif; ?>
   </section>
@@ -60,7 +60,7 @@ page_start('Growth Brain', 'gbrain', $admin);
       <ul>
         <li>✏️ <?= $P['style'] ? e(implode(' · ', array_map(fn ($k) => $st[$k] ?? $k, $P['style']))) : 'টাইটেলের ধরন: এখনো পরিষ্কার না — মিশিয়ে দেবে' ?></li>
         <li>#️⃣ <?= $P['add_tags'] ? 'বেশি দাও: ' . e(implode(' ', $P['add_tags'])) : 'হ্যাশট্যাগ: এখনো যথেষ্ট তথ্য নেই' ?><?= $P['drop_tags'] ? ' · বাদ: ' . e(implode(' ', $P['drop_tags'])) : '' ?></li>
-        <li>🕒 <?= $P['hours'] ? 'ভালো সময়: ' . e(implode(', ', array_map(fn ($h) => sprintf('%02d:00', $h), $P['hours']))) : 'সময়: এখনো যথেষ্ট তথ্য নেই' ?> <span class="muted small">(now: <?= e(implode(', ', bp_cfg()['times'])) ?>)</span></li>
+        <li>🕒 <?= $P['hours'] ? 'ভালো সময়: ' . e(implode(', ', array_map(fn ($h) => sprintf('%02d:00', $h), $P['hours']))) : 'সময়: এখনো যথেষ্ট তথ্য নেই' ?> <span class="muted small">(now: <?= e(implode(', ', array_map('bp_12', bp_cfg()['times']))) ?>)</span></li>
         <li>🎬 <?= $P['make'] ? 'পরের ভিডিও বানাও: ' . e(implode(', ', $P['make'])) : 'বিষয়: ভিডিওর নামে বিষয় লিখলে এখানে পরামর্শ আসবে' ?></li>
       </ul>
     <?php else: ?><p class="muted">The plan comes with the first report.</p><?php endif; ?>
@@ -82,7 +82,7 @@ page_start('Growth Brain', 'gbrain', $admin);
       <?php $ps = array_values($posts); usort($ps, fn ($a, $b) => $b['sent'] <=> $a['sent']);
       foreach (array_slice($ps, 0, 150) as $p): ?>
       <tr><td><?= $p['link'] ? '<a href="' . e($p['link']) . '" target="_blank" rel="noopener">' . e($p['title'] ?: '(no title)') . '</a>' : e($p['title'] ?: '(no title)') ?></td>
-        <td><?= $SV[$p['svc']] ?? e($p['svc']) ?></td><td><b><?= $nb($p['m']['views'] ?? 0) ?></b></td><td><?= $nb($p['m']['likes'] ?? 0) ?></td><td><?= $nb($p['m']['comments'] ?? 0) ?></td><td class="muted"><?= date('d M H:i', $p['sent']) ?></td></tr>
+        <td><?= $SV[$p['svc']] ?? e($p['svc']) ?></td><td><b><?= $nb($p['m']['views'] ?? 0) ?></b></td><td><?= $nb($p['m']['likes'] ?? 0) ?></td><td><?= $nb($p['m']['comments'] ?? 0) ?></td><td class="muted"><?= date('d M g:i A', $p['sent']) ?></td></tr>
       <?php endforeach; if (!$ps): ?><tr><td colspan="6" class="muted">No sent posts yet — press “🔄 Update numbers”.</td></tr><?php endif; ?>
     </table></div>
     <p class="muted small">Numbers Buffer gives: <?= e((string) (setting_get('gb_metric_names') ?? '—')) ?></p>
@@ -140,7 +140,7 @@ page_start('Growth Brain', 'gbrain', $admin);
   <section class="card"><h2>📜 Replies</h2>
     <?php $n = 0; foreach ($Q as $q): if (++$n > 60) break; ?>
       <div class="gb-c"><div><b><?= e($q['author']) ?>:</b> <?= e(mb_substr($q['text'], 0, 160)) ?></div>
-        <div class="gb-r <?= $q['st'] ?>"><?= $q['st'] === 'done' ? '↳ ' . e($q['reply']) . ' <small class="muted">' . date('d M H:i', $q['done']) . '</small>'
+        <div class="gb-r <?= $q['st'] ?>"><?= $q['st'] === 'done' ? '↳ ' . e($q['reply']) . ' <small class="muted">' . date('d M g:i A', $q['done']) . '</small>'
           : ($q['st'] === 'wait' ? '⏳ replies at ' . date('H:i', $q['due']) : ($q['st'] === 'skip' ? '⏭ skipped (' . e($q['why'] ?? '') . ')' : '⚠️ ' . e($q['why'] ?? 'failed'))) ?></div></div>
     <?php endforeach; if (!$Q): ?><p class="muted">No replies yet.</p><?php endif; ?>
   </section>

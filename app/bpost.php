@@ -22,9 +22,7 @@ function bp_cfg(): array
 }
 function bp_cfg_save(array $c): void
 {
-    $times = [];
-    foreach ((array) ($c['times'] ?? []) as $t) if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim((string) $t), $m)) $times[] = sprintf('%02d:%02d', $m[1], $m[2]);
-    $times = array_values(array_unique($times)); sort($times);
+    $times = bp_times((array) ($c['times'] ?? []));
     setting_set('bp_cfg', json_encode([
         'on' => !empty($c['on']), 'channels' => array_values(array_filter(array_map('strval', (array) ($c['channels'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
         'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
@@ -34,6 +32,9 @@ function bp_cfg_save(array $c): void
 }
 
 // ---------- 🏷 which video goes where (a @tag in the file name) ----------
+/** "17:00" → "5:00 PM" (how the owner reads times) */
+function bp_12(string $t): string { return date('g:i A', strtotime('2000-01-01 ' . $t)); }
+
 /** the extra channels: [[tag, name, zyt (Zernio YouTube channel), buffer (Buffer channel ids, e.g. Facebook + Instagram), times, per_day], …] */
 function bp_routes(): array
 {
@@ -43,7 +44,13 @@ function bp_routes(): array
 function bp_times(array $in): array
 {
     $times = [];
-    foreach ($in as $t) if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim((string) $t), $m)) $times[] = sprintf('%02d:%02d', $m[1], $m[2]);
+    foreach ($in as $t) {   // "17:00", "5:00 PM", "5 pm", "5.30pm" → "17:00"
+        if (!preg_match('/^(\d{1,2})(?:[:.](\d{2}))?\s*([ap]\.?m\.?)?$/i', trim((string) $t), $m)) continue;
+        $h = (int) $m[1]; $mi = (int) ($m[2] ?? 0); $ap = strtolower(str_replace('.', '', $m[3] ?? ''));
+        if ($ap !== '') { if ($h < 1 || $h > 12) continue; $h = $h % 12 + ($ap === 'pm' ? 12 : 0); }
+        if ($h > 23 || $mi > 59) continue;
+        $times[] = sprintf('%02d:%02d', $h, $mi);
+    }
     $times = array_values(array_unique($times)); sort($times);
     return $times;
 }
