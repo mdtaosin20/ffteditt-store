@@ -14,6 +14,7 @@ const AG_PROVIDERS = [
 ];
 
 const AG_AUDIENCE = [
+    'cpm'   => ['label' => '💰 High-CPM (USA · UK · Canada · Australia)', 'zones' => ['America/New_York' => 'New York (ET)', 'America/Los_Angeles' => 'Los Angeles (PT)', 'Europe/London' => 'London'], 'say' => 'viewers in the high-CPM English-speaking countries — USA first, then UK, Canada and Australia (they watch the most Shorts and pay the most); post when they are free: US lunch 12-14 ET, US evening 18-22 ET, UK evening 18-21'],
     'world' => ['label' => '🌍 Worldwide', 'zones' => ['America/New_York' => 'New York', 'Europe/London' => 'London', 'Asia/Kolkata' => 'India'], 'say' => 'a worldwide English-speaking audience'],
     'us'    => ['label' => '🇺🇸 USA', 'zones' => ['America/New_York' => 'New York (ET)', 'America/Chicago' => 'Chicago (CT)', 'America/Los_Angeles' => 'Los Angeles (PT)'], 'say' => 'viewers in the USA (American English, US culture, US school/work hours)'],
     'uk'    => ['label' => '🇬🇧 UK / Europe', 'zones' => ['Europe/London' => 'London', 'Europe/Berlin' => 'Berlin'], 'say' => 'viewers in the UK and Europe'],

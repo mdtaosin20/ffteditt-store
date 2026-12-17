@@ -138,6 +138,8 @@ page_start('Auto Upload', 'bpost', $admin);
   <label class="field"><span>📅 Videos per day <small class="muted">(the rest wait in the line for the next days)</small></span><input id="bpPerDay" type="number" min="1" max="50" value="<?= (int) $cfg['per_day'] ?>" style="max-width:110px"></label>
   <p class="muted small" style="margin-top:-4px">Waiting now: <b><?= $wait ?></b> video(s) → enough for about <b><?= $cfg['per_day'] ? (int) ceil($wait / $cfg['per_day']) : 0 ?></b> day(s). These are for the main channel (<?= e($main['name']) ?>, no tag). Buffer Free: YouTube 1 a day — a 2nd video that day goes through Zernio when it is set below (else Facebook + Instagram only).</p>
   <label class="field"><span>Times of the day (Bangladesh time) — the videos of a day use the first free times</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
+  <div id="bpWorld" class="muted small" style="margin:-4px 0 6px;line-height:1.6"></div>
+  <p><button class="btn btn-ghost btn-sm" id="bpCpm" type="button">💰 Best times for high-CPM viewers (USA · UK)</button></p>
   <div class="bp-row">
     <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
   </div>
@@ -287,9 +289,20 @@ page_start('Auto Upload', 'bpost', $admin);
   const saveCfg = async () => {
     const chosen = [...document.querySelectorAll('#bpChans input:checked')].map((c) => c.value);
     const j = await post({ do: 'cfg', on: $('bpOn').checked ? 1 : '', channels: JSON.stringify(chosen), times: $('bpTimes').value, per_day: $('bpPerDay').value, frames: $('bpFrames').checked ? 1 : '', yt_type: $('bpYt').value, kids: $('bpKids').checked ? 1 : '' });
-    if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.join(', '); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
+    if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.join(', '); world(); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
   };
   $('bpCfgSave').addEventListener('click', saveCfg);
+  // 🌍 each Bangladesh time = what time it is for the viewers (USA · UK)
+  const world = () => {
+    const zones = [['America/New_York', '🇺🇸 New York'], ['America/Los_Angeles', '🇺🇸 LA'], ['Europe/London', '🇬🇧 London']];
+    const day = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    $('bpWorld').innerHTML = $('bpTimes').value.split(/[\s,]+/).filter((t) => /^\d{1,2}:\d{2}$/.test(t)).map((t) => {
+      const d = new Date(`${day}T${t.padStart(5, '0')}:00+06:00`);
+      return `🇧🇩 <b>${esc(t)}</b> = ` + zones.map(([z, n]) => `${n} ${d.toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' })}`).join(' · ');
+    }).join('<br>');
+  };
+  $('bpTimes').addEventListener('input', world); world();
+  $('bpCpm').addEventListener('click', () => { $('bpTimes').value = '01:00, 06:30, 08:30'; world(); saveCfg(); });
   ['bpYt', 'bpFrames', 'bpKids', 'bpPerDay'].forEach((id) => $(id).addEventListener('change', saveCfg));
   $('bpOn').addEventListener('change', async () => {
     if ($('bpOn').checked && (!CH.length || !document.querySelector('#bpChans input:checked'))) { alert('First save your Buffer key and tick at least one channel.'); $('bpOn').checked = false; return; }
