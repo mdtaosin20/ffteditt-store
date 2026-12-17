@@ -62,7 +62,9 @@ function zs_view(int $days = 7, string $only = 'all'): array
         $v = []; foreach ($labels as $day) $v[] = isset($d['days'][$day]['views']) ? (int) $d['days'][$day]['views'] : null;   // null = YouTube has not sent that day yet (1-2 days late)
         while ($v && end($v) === 0 && count($v) > 1 && $labels[count($v) - 1] >= date('Y-m-d', time() - 2 * 86400)) { array_pop($v); }   // the newest days come in late as 0 → not real
         $v = array_pad($v, count($labels), null);
-        $series[] = ['name' => $d['name'] . ' (YouTube)', 'key' => $id, 'values' => $v, 'err' => $d['err'], 'reauth' => $d['reauth']];
+        $pick = function (callable $f) use ($d, $labels, $v) { $o = []; foreach ($labels as $i => $day) $o[] = $v[$i] === null ? null : round($f($d['days'][$day] ?? []), 1); return $o; };
+        $series[] = ['name' => $d['name'] . ' (YouTube)', 'key' => $id, 'values' => $v, 'err' => $d['err'], 'reauth' => $d['reauth'],
+                     'm' => ['views' => $v, 'min' => $pick(fn ($x) => ($x['min'] ?? 0) / 60), 'sub' => $pick(fn ($x) => ($x['sub_in'] ?? 0) - ($x['sub_out'] ?? 0)), 'eng' => $pick(fn ($x) => ($x['likes'] ?? 0) + ($x['comments'] ?? 0))]];
         foreach ([[$labels, ''], [$prev, '_prev']] as [$set, $sfx]) foreach ($set as $day) {
             $x = $d['days'][$day] ?? [];
             $tot['views' . $sfx] += (int) ($x['views'] ?? 0); $tot['min' . $sfx] += (int) ($x['min'] ?? 0);
@@ -74,13 +76,15 @@ function zs_view(int $days = 7, string $only = 'all'): array
         $svcs = $ytZernio ? ['facebook', 'instagram'] : ['youtube', 'facebook', 'instagram'];
         $name = ['youtube' => 'YouTube (Buffer)', 'facebook' => 'Facebook', 'instagram' => 'Instagram'];
         foreach ($svcs as $sv) {
-            $by = []; $byPrev = [];
+            $by = []; $byE = [];
             foreach ($bposts as $p) if ($p['svc'] === $sv) {
                 $day = date('Y-m-d', (int) $p['sent']); $vw = (int) ($p['m']['views'] ?? 0); $en = (int) ($p['m']['likes'] ?? 0) + (int) ($p['m']['comments'] ?? 0);
-                if (in_array($day, $labels, true)) { $by[$day] = ($by[$day] ?? 0) + $vw; $tot['views'] += $vw; $tot['eng'] += $en; }
+                if (in_array($day, $labels, true)) { $by[$day] = ($by[$day] ?? 0) + $vw; $byE[$day] = ($byE[$day] ?? 0) + $en; $tot['views'] += $vw; $tot['eng'] += $en; }
                 if (in_array($day, $prev, true)) { $tot['views_prev'] += $vw; $tot['eng_prev'] += $en; }
             }
-            if ($by || $only === 'social') $series[] = ['name' => $name[$sv], 'key' => $sv, 'values' => array_map(fn ($d) => (int) ($by[$d] ?? 0), $labels), 'err' => '', 'reauth' => ''];
+            $vv = array_map(fn ($d) => (int) ($by[$d] ?? 0), $labels);
+            if ($by || $only === 'social') $series[] = ['name' => $name[$sv], 'key' => $sv, 'values' => $vv, 'err' => '', 'reauth' => '',
+                'm' => ['views' => $vv, 'min' => null, 'sub' => null, 'eng' => array_map(fn ($d) => (int) ($byE[$d] ?? 0), $labels)]];
         }
     }
     // 🏆 best videos of the period + 🕒 best hours (90 days)
