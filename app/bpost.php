@@ -47,6 +47,7 @@ function bp_times(array $in): array
     $times = array_values(array_unique($times)); sort($times);
     return $times;
 }
+/** times empty = 🤖 free: that channel follows the main times 45 min later (or your agent sets them) */
 function bp_routes_save(array $in): void
 {
     $out = []; $seen = [];
@@ -57,7 +58,7 @@ function bp_routes_save(array $in): void
         $out[] = ['tag' => mb_substr($tag, 0, 15), 'name' => mb_substr(trim((string) ($r['name'] ?? '')) ?: ucfirst($tag), 0, 40),
                   'zyt' => preg_match('/^[A-Za-z0-9_-]{4,64}$/', (string) ($r['zyt'] ?? '')) ? (string) $r['zyt'] : '',
                   'buffer' => array_values(array_filter(array_map('strval', (array) ($r['buffer'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
-                  'times' => bp_times((array) ($r['times'] ?? [])) ?: ['12:00', '19:00'], 'per_day' => max(1, min(50, (int) ($r['per_day'] ?? 2)))];
+                  'times' => bp_times((array) ($r['times'] ?? [])), 'per_day' => max(1, min(50, (int) ($r['per_day'] ?? 2)))];
     }
     setting_set('bp_routes', json_encode($out, JSON_UNESCAPED_UNICODE));
 }
@@ -72,7 +73,11 @@ function bp_route_tag(string $name): string
 /** one route with everything Auto Upload needs (the main one comes from the settings above) */
 function bp_route(string $tag): array
 {
-    if ($tag !== '') foreach (bp_routes() as $r) if ($r['tag'] === $tag) return $r + ['fallback' => false];
+    if ($tag !== '') foreach (bp_routes() as $r) if ($r['tag'] === $tag) {
+        $r['auto_times'] = !$r['times'];
+        if (!$r['times']) $r['times'] = array_map(fn ($t) => date('H:i', strtotime("2000-01-01 {$t}") + 45 * 60), bp_cfg()['times']);   // never at the same time as the main channel
+        return $r + ['fallback' => false];
+    }
     $c = bp_cfg();
     $nm = 'Main channel';
     foreach (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [] as $ch) if ($ch['service'] === 'youtube' && in_array($ch['id'], $c['channels'], true)) { $nm = $ch['name']; break; }
