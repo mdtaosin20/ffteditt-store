@@ -132,6 +132,14 @@ function tg_offline(string $game, int $n, array $skip, array $styles): array
     return $out;
 }
 
+/** the AI for titles: the AI Replies key, or else your 🤖 agent's AI */
+function tg_ai_ready(): bool { return ai_key() !== '' || (function_exists('ag_key') && ag_key(ag_cfg()['provider']) !== ''); }
+function tg_ai(string $system, string $user, int $max, int $timeout): ?string
+{
+    if (ai_key() !== '') return ai_call($system, $user, $max, $timeout);
+    $r = ag_text($system, $user, $max); return $r['text'] ?? null;
+}
+
 /** n titles for a game: ✨ AI first (when there is a key), filled up by the built-in mix */
 function tg_generate(string $game, int $n, array $already, array $styles, bool $useAi, ?array $cfg = null): array
 {
@@ -142,9 +150,9 @@ function tg_generate(string $game, int $n, array $already, array $styles, bool $
     foreach ((array) (tg_mine()[$game] ?? []) as $t) $skip[tg_key($t)] = 1;
     $g = tg_games()[$game] ?? tg_games()['cupkick'];
     $out = []; $src = 'built-in';
-    if ($useAi && ai_key() !== '') {
+    if ($useAi && tg_ai_ready()) {
         $styleTxt = $styles ? implode(', ', $styles) : 'a mix of all hook styles';
-        $txt = ai_call(
+        $txt = tg_ai(
             'You write viral YouTube Shorts titles for a WORLDWIDE English-speaking audience (USA, UK, India, Europe, Africa, Asia). The video: ' . $g[1]
             . ' kick balls at a golden trophy and only ONE touches it — viewers guess which before the end. Every title must be a 100% curiosity hook that makes people stop scrolling and comment: '
             . 'simple English anyone understands, ' . ($short ? 'ONLY 1 TO 3 WORDS (plus 1 emoji) — short, punchy, like "Impossible To Guess 🤯" or "Which Number Wins? 🔢",' : 'max 70 characters, 1-2 emojis,') . ' family-friendly, no clickbait lies, NEVER reveal the answer, every title different in words and structure. '
