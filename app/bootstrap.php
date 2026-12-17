@@ -39,6 +39,7 @@ require APP_DIR . '/titlegen.php';
 require APP_DIR . '/bpost.php';
 require APP_DIR . '/gbrain.php';
 require APP_DIR . '/agent.php';
+require APP_DIR . '/chars.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';
 require APP_DIR . '/voice.php';

@@ -99,6 +99,7 @@ function nav_items(): array
         'autoshorts' => ['Auto Shorts',        'autoshorts.php', 'live'],
         'videolive' => ['Video Live',          'videolive.php', 'live'],
         'finder'    => ['Video Finder',        'finder.php',    'live'],
+        'chars'     => ['Characters',          'characters.php', 'grid'],
         'shots'     => ['Screenshots',         'shots.php',     'grid'],
         'servers'   => ['VPS Monitor',         'servers.php',   'server'],
         'games'     => ['Game Manager',        'games.php',     'gamepad'],
