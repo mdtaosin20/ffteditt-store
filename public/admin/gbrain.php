@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     @set_time_limit(120);
     $out = ['ok' => true];
     if ($do === 'cfg') gb_cfg_save($_POST);
-    elseif ($do === 'pull') { $r = gb_pull(); if (isset($r['error'])) $out = ['error' => $r['error']]; else { gb_learn(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' posts · ' . (string) (setting_get('gb_debug') ?? ''); } }
+    elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
     elseif ($do === 'report') { if (time() - (int) (setting_get('gb_pulled') ?? 0) > 600) gb_pull(); gb_report(); }
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
     elseif ($do === 'replies') { $out['msg'] = implode(' · ', gb_comments_tick(60)) ?: '✓ checked'; }
@@ -29,19 +29,73 @@ page_start('Growth Brain', 'gbrain', $admin);
 ?>
 <div class="page-head"><div>
   <h1>🧠 Growth Brain</h1>
-  <p class="muted">Learns from your own numbers (Buffer: YouTube, Facebook, Instagram) — new numbers every 3 hours, every night a report and a plan for tomorrow. The plan is used by <a href="bpost.php">📤 Auto Upload</a>.</p>
+  <p class="muted">তোমার সব চ্যানেলের হিসাব এক জায়গায় — YouTube (Zernio থেকে আসল হিসাব) + Facebook ও Instagram (Buffer থেকে)। প্রতি ৩ ঘণ্টায় নতুন সংখ্যা আসে, প্রতি রাতে রিপোর্ট আর কালকের প্ল্যান — যা <a href="bpost.php">📤 Auto Upload</a> মেনে চলে।</p>
 </div></div>
 
-<?php if (bp_key() === ''): ?><div class="card" style="border-color:#f59e0b">⚠️ First save your Buffer key in <a href="bpost.php">📤 Auto Upload</a>.</div><?php endif; ?>
+<?php if (bp_key() === '' && zn_key() === ''): ?><div class="card" style="border-color:#f59e0b">⚠️ First save your Buffer key in <a href="bpost.php">📤 Auto Upload</a>.</div><?php endif; ?>
 
 <section class="card gb-bar">
   <span class="muted small">Numbers updated: <b><?= $pulled ? date('d M g:i A', $pulled) : 'never' ?></b> · <?= count($posts) ?> posts</span>
   <span><button class="btn btn-ghost btn-sm" data-do="pull" type="button">🔄 Update numbers</button> <button class="btn btn-blue btn-sm" data-do="report" type="button">📝 Make today's report</button></span>
 </section>
 
-<div class="gb-tabs"><button class="on" data-t="today" type="button">Today</button><button data-t="videos" type="button">Videos</button><button data-t="learned" type="button">Learned</button><button data-t="comments" type="button">Comments</button></div>
+<div class="gb-tabs"><button class="on" data-t="over" type="button">📈 সব হিসাব</button><button data-t="today" type="button">📝 রিপোর্ট ও প্ল্যান</button><button data-t="videos" type="button">🎬 ভিডিও</button><button data-t="learned" type="button">🧠 যা শিখেছে</button><button data-t="comments" type="button">💬 কমেন্ট</button></div>
 
-<div class="gb-pane" id="t-today">
+<?php
+$pd = (int) ($_GET['p'] ?? 7); $only = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($_GET['ch'] ?? 'all')) ?: 'all';
+$V = zs_view($pd, $only); $pd = $V['days'];
+$bn = fn ($s) => strtr((string) $s, ['0' => '০', '1' => '১', '2' => '২', '3' => '৩', '4' => '৪', '5' => '৫', '6' => '৬', '7' => '৭', '8' => '৮', '9' => '৯']);
+$chip = function ($c) { if ($c === null) return '<span class="gb-ch0">— আগের হিসাব নেই</span>'; return $c > 0 ? '<span class="gb-up">↑ ' . $c . '%</span>' : ($c < 0 ? '<span class="gb-dn">↓ ' . abs($c) . '%</span>' : '<span class="gb-ch0">→ একই</span>'); };
+$hr = fn ($h) => date('g:i A', mktime((int) $h, 0, 0));
+$verdict = $V['chg']['views'];
+$fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['values']); $sum = array_sum(array_filter($s['values'])); if ($t > 0 && $sum > $fv) { $fv = $sum; $fastest = $s['name']; } }
+?>
+<div class="gb-pane" id="t-over">
+  <div class="gb-filter">
+    <?php foreach ([7 => '৭ দিন', 28 => '২৮ দিন', 90 => '৯০ দিন'] as $d => $t): ?><a class="<?= $pd === $d ? 'on' : '' ?>" href="?p=<?= $d ?>&ch=<?= e($only) ?>"><?= $t ?></a><?php endforeach; ?>
+    <select onchange="location.href='?p=<?= $pd ?>&ch='+this.value"><option value="all">সব চ্যানেল</option><?php foreach ($V['channels'] as $ch): ?><option value="<?= e($ch['id']) ?>" <?= $only === $ch['id'] ? 'selected' : '' ?>>▶️ <?= e($ch['name']) ?></option><?php endforeach; ?><option value="social" <?= $only === 'social' ? 'selected' : '' ?>>📘📸 Facebook + Instagram</option></select>
+  </div>
+  <?php foreach ($V['series'] as $s) if ($s['err'] !== ''): ?><div class="card gb-warn">⚠️ <b><?= e($s['name']) ?>:</b> <?= e($s['err']) ?><?= $s['reauth'] ? ' — <a href="' . e($s['reauth']) . '" target="_blank" rel="noopener">এখানে চেপে Allow দাও ↗</a>' : '' ?></div><?php endif; ?>
+  <?php if (!$V['channels'] && !gb_load('posts')): ?><div class="card">📭 এখনো কোনো হিসাব নেই — উপরে <b>🔄 Update numbers</b> চাপো।</div><?php endif; ?>
+
+  <section class="card gb-news">
+    <h2>📰 সারকথা <span class="muted small">(<?= $bn($pd) ?> দিন, আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></h2>
+    <p>মোট <b><?= number_format($V['tot']['views']) ?> ভিউ</b> <?= $chip($verdict) ?>। <?= $V['best'] ? 'সবচেয়ে ভালো চলেছে “' . e($V['best'][0]['title']) . '” (' . number_format($V['best'][0]['views']) . ' ভিউ)।' : '' ?><?= $fastest ? ' সবচেয়ে দ্রুত বাড়ছে <b>' . e($fastest) . '</b>।' : '' ?></p>
+    <div class="gb-verdict <?= $verdict === null ? 'flat' : ($verdict > 5 ? 'up' : ($verdict < -5 ? 'dn' : 'flat')) ?>"><?= $verdict === null ? '⏳ তুলনা করার মতো আগের হিসাব এখনো নেই — কয়েক দিন পর দিক বোঝা যাবে।' : ($verdict > 5 ? '📈 বাজার উপরের দিকে যাচ্ছে।' : ($verdict < -5 ? '📉 বাজার একটু নিচের দিকে — টাইটেল, সময় বা বিষয় বদলে দেখো।' : '➡️ বাজার একই জায়গায় আছে।')) ?></div>
+  </section>
+
+  <div class="gb-kpi">
+    <div><small>👁 মোট ভিউ</small><b><?= number_format($V['tot']['views']) ?></b><?= $chip($V['chg']['views']) ?></div>
+    <div><small>👥 নতুন সাবস্ক্রাইবার</small><b><?= ($V['tot']['sub'] >= 0 ? '+' : '') . number_format($V['tot']['sub']) ?></b><?= $V['yt_zernio'] ? $chip($V['chg']['sub']) : '<span class="gb-ch0">Zernio লাগবে</span>' ?></div>
+    <div><small>⏱ ওয়াচ টাইম</small><b><?= number_format($V['tot']['min'] / 60, 1) ?> ঘণ্টা</b><?= $V['yt_zernio'] ? $chip($V['chg']['min']) : '<span class="gb-ch0">Zernio লাগবে</span>' ?></div>
+    <div><small>❤️ লাইক + কমেন্ট</small><b><?= number_format($V['tot']['eng']) ?></b><?= $chip($V['chg']['eng']) ?></div>
+  </div>
+
+  <section class="card">
+    <h2>📈 প্রতিদিনের ভিউ — কোন দিকে যাচ্ছে</h2>
+    <div class="gb-legend"><?php foreach ($V['series'] as $i => $s): $t = zs_trend($s['values']); ?><span><i style="border-top:3px <?= ['solid', 'dotted', 'dashed', 'solid'][$i % 4] ?> var(--c<?= $i % 6 ?>)"></i><?= e($s['name']) ?> <?= $t > 0 ? '<b class="gb-up">↗ উপরে</b>' : ($t < 0 ? '<b class="gb-dn">↘ নিচে</b>' : '<b class="gb-ch0">→ একই</b>') ?></span><?php endforeach; ?></div>
+    <div class="gb-chart"><canvas id="gbLine" role="img" aria-label="Daily views of each channel">Daily views.</canvas></div>
+    <p class="muted small">YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ১–২ দিনের হিসাব একটু দেরিতে দেয়, তাই লাইন সেখানে থেমে থাকে। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
+  </section>
+
+  <section class="card">
+    <h2>📊 কোথা থেকে কত ভিউ</h2>
+    <div class="gb-chart sm"><canvas id="gbBar" role="img" aria-label="Views by channel and platform">Views by channel.</canvas></div>
+  </section>
+
+  <div class="gb-two">
+    <section class="card"><h2>🏆 সেরা ভিডিও</h2>
+      <?php if (!$V['best']): ?><p class="muted small">এই সময়ে এখনো ভিডিওর হিসাব নেই।</p><?php endif; ?>
+      <ol class="gb-best"><?php foreach ($V['best'] as $p): ?><li><span><?= $p['url'] ? '<a href="' . e($p['url']) . '" target="_blank" rel="noopener">' . e($p['title']) . '</a>' : e($p['title']) ?> <small class="muted"><?= e($p['chan']) ?></small></span><b><?= number_format($p['views']) ?></b></li><?php endforeach; ?></ol>
+    </section>
+    <section class="card"><h2>🕒 সেরা সময় (বাংলাদেশ)</h2>
+      <?php if (!$V['hours']): ?><p class="muted small">আরও কয়েকটা ভিডিও আলাদা আলাদা সময়ে গেলে এখানে দেখাবে।</p><?php endif; ?>
+      <ol class="gb-best"><?php foreach ($V['hours'] as $h => $avg): ?><li><span><?= $hr($h) ?></span><b>গড় <?= number_format($avg) ?> ভিউ</b></li><?php endforeach; ?></ol>
+    </section>
+  </div>
+</div>
+
+<div class="gb-pane" id="t-today" hidden>
   <div class="gb-stats">
     <div><small>Views (last 24 h)</small><b><?= $nb($T['now']['views']) ?> <i class="<?= $T['now']['views'] >= $T['before']['views'] ? 'up' : 'dn' ?>"><?= ($T["now"]["n"] ? $pct($T["now"]["views"], $T["before"]["views"]) : "") ?></i></b></div>
     <div><small>Likes · comments</small><b><?= $nb($T['now']['likes']) ?> · <?= $nb($T['now']['comments']) ?></b></div>
@@ -161,8 +215,38 @@ page_start('Growth Brain', 'gbrain', $admin);
 .gb-bars i{height:10px;border-radius:6px;display:block}.gb-bars i.g{background:#22c55e}.gb-bars i.r{background:#f87171}
 .gb-row{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)}
 .gb-row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(max-width:600px){.gb-row2{grid-template-columns:1fr 1fr}}
+.gb-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.gb-filter a{padding:6px 12px;border-radius:10px;border:1px solid #2a3a6a;color:inherit;text-decoration:none;font-weight:700;font-size:13px}
+.gb-filter a.on{background:#2563eb;border-color:#2563eb}.gb-filter select{background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:6px 8px}
+.gb-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}@media(max-width:700px){.gb-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gb-kpi div{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px}.gb-kpi small{opacity:.75}.gb-kpi b{font-size:22px}
+.gb-up{color:#22c55e;font-weight:800;font-size:13px}.gb-dn{color:#f87171;font-weight:800;font-size:13px}.gb-ch0{opacity:.7;font-size:13px}
+.gb-news p{font-size:15px;line-height:1.8;margin:4px 0 8px}.gb-verdict{padding:9px 12px;border-radius:10px;font-weight:700}.gb-verdict.up{background:rgba(34,197,94,.14);color:#86efac}.gb-verdict.dn{background:rgba(248,113,113,.14);color:#fca5a5}.gb-verdict.flat{background:rgba(148,163,184,.12)}
+.gb-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin-bottom:6px}.gb-legend span{display:flex;align-items:center;gap:6px}.gb-legend i{width:18px;display:inline-block}
+.gb-chart{position:relative;height:260px}.gb-chart.sm{height:200px}
+.gb-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.gb-two{grid-template-columns:1fr}}
+.gb-best{padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px}.gb-best li span{display:inline}.gb-best li{font-size:14px}.gb-best li b{float:right}
+.gb-warn{border-color:#f59e0b}
+#t-over{--c0:#3b82f6;--c1:#f97316;--c2:#10b981;--c3:#eab308;--c4:#ec4899;--c5:#8b5cf6}
 .gb-c{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px}.gb-r{padding-left:14px;margin-top:3px}.gb-r.done{color:#60a5fa}.gb-r.fail{color:#f87171}.gb-r.skip,.gb-r.wait{opacity:.7}
 </style>
+<script src="/game/vendor/chart.umd.js"></script>
+<script>
+(() => {   // 📈 the charts of the overview
+  if (!window.Chart || !document.getElementById('gbLine')) return;
+  const V = <?= json_encode(['labels' => $V['labels'], 'series' => array_map(fn ($x) => ['name' => $x['name'], 'values' => $x['values']], $V['series'])], JSON_UNESCAPED_UNICODE) ?>;
+  const col = ['#3b82f6', '#f97316', '#10b981', '#eab308', '#ec4899', '#8b5cf6'], dash = [[], [2, 4], [10, 4], []];
+  const ink = '#94a3b8', grid = 'rgba(148,163,184,.15)';
+  const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const k = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1000 ? (v / 1000).toFixed(v >= 1e4 ? 0 : 1) + 'K' : Math.round(v);
+  new Chart(document.getElementById('gbLine'), { type: 'line', data: { labels: V.labels.map(day), datasets: V.series.map((s, i) => ({ label: s.name, data: s.values, borderColor: col[i % 6], backgroundColor: col[i % 6], borderWidth: 2, borderDash: dash[i % 4], pointRadius: V.labels.length > 30 ? 0 : 2, tension: .3 })) },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + Math.round(c.parsed.y).toLocaleString() } } },
+      scales: { x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: ink, callback: k } } } } });
+  const tot = V.series.map((s) => s.values.reduce((a, b) => a + (b || 0), 0));
+  new Chart(document.getElementById('gbBar'), { type: 'bar', data: { labels: V.series.map((s) => s.name), datasets: [{ data: tot, backgroundColor: V.series.map((s, i) => col[i % 6]), borderRadius: 4, maxBarThickness: 24 }] },
+    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => Math.round(c.parsed.x).toLocaleString() + ' views' } } },
+      scales: { x: { beginAtZero: true, grid: { color: grid }, ticks: { color: ink, callback: k } }, y: { grid: { display: false }, ticks: { color: ink } } } } });
+})();
+</script>
 <script>
 (() => {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
@@ -170,7 +254,7 @@ page_start('Growth Brain', 'gbrain', $admin);
     const r = await fetch('gbrain.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
   const tab = (t) => { document.querySelectorAll('.gb-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); document.querySelectorAll('.gb-pane').forEach((p) => { p.hidden = p.id !== 't-' + t; }); try { localStorage.setItem('gb_tab', t); } catch (e) {} };
   document.querySelectorAll('.gb-tabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.t)));
-  try { const t = localStorage.getItem('gb_tab'); if (t && $('t-' + t)) tab(t); } catch (e) {}
+  try { const t = /[?&](p|ch)=/.test(location.search) ? 'over' : localStorage.getItem('gb_tab'); if (t && $('t-' + t)) tab(t); } catch (e) {}
   document.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('click', async () => {
     const o = b.textContent; b.disabled = true; b.textContent = '⏳ …';
     const j = await post({ do: b.dataset.do }); b.disabled = false; b.textContent = o;
