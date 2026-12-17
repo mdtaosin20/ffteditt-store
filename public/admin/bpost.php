@@ -34,7 +34,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($do === 'zchans') { $r = zn_accounts(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('zn_chans', json_encode($r['channels'], JSON_UNESCAPED_UNICODE)); $json(['ok' => true, 'channels' => $r['channels']]); }
     if ($do === 'routes') {   // 🏷 which video goes where
-        bp_routes_save((array) json_decode((string) ($_POST['routes'] ?? '[]'), true));
+        $in = (array) json_decode((string) ($_POST['routes'] ?? '[]'), true); $zm = (string) ($_POST['zyt'] ?? '');
+        foreach ($in as $r) if ($zm !== '' && (string) ($r['zyt'] ?? '') === $zm) $json(['error' => 'The main channel (no tag) and @' . preg_replace('/[^a-z0-9]/i', '', (string) ($r['tag'] ?? '')) . ' cannot use the same YouTube channel — for “When Buffer\'s YouTube limit is full” choose your main channel (FF T EDITT).']);
+        bp_routes_save($in);
         $c = bp_cfg(); $c['zyt'] = (string) ($_POST['zyt'] ?? ''); bp_cfg_save($c);
         $json(['ok' => true, 'routes' => bp_routes(), 'cfg' => bp_cfg()]);
     }
