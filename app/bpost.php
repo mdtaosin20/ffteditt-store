@@ -223,28 +223,78 @@ function bp_bin(string $name): string
 }
 function bp_server_frames_ok(): bool { return bp_bin('ffmpeg') !== ''; }
 
-/** 📥 puts a free static ffmpeg build into ffteditt_data/bin (about 80 MB) → frames without opening the page */
+/** downloads one URL into a file (follows GitHub's redirect) */
+function bp_dl(string $url, string $to): string
+{
+    $fh = @fopen($to, 'w'); if (!$fh) return 'could not write ' . basename($to);
+    $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 240, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_FAILONERROR => true]);
+    $ok = curl_exec($ch); $err = curl_error($ch); curl_close($ch); fclose($fh);
+    if (!$ok || filesize($to) < 1000) { @unlink($to); return $err ?: 'empty file'; }
+    return '';
+}
+
+/** unpacks a .gz with PHP itself (no tar / xz needed on the hosting) */
+function bp_gunzip(string $gz, string $to): bool
+{
+    $in = @gzopen($gz, 'rb'); if (!$in) return false;
+    $out = @fopen($to . '.part', 'wb'); if (!$out) { gzclose($in); return false; }
+    while (!gzeof($in)) { $b = gzread($in, 1048576); if ($b === false) break; fwrite($out, $b); }
+    gzclose($in); fclose($out);
+    if (filesize($to . '.part') < 100000) { @unlink($to . '.part'); return false; }
+    @rename($to . '.part', $to); @chmod($to, 0755);
+    return true;
+}
+
+function bp_ff_runs(string $bin): string
+{
+    $ver = trim((string) @shell_exec(escapeshellarg($bin . '/ffmpeg') . ' -version 2>&1 | head -1'));
+    return stripos($ver, 'ffmpeg version') !== false ? $ver : '';
+}
+
+/** 📥 puts a free static ffmpeg into ffteditt_data/bin → frames without opening the page.
+ *  1st: the .gz build from GitHub (eugeneware/ffmpeg-static) — PHP unpacks it itself.
+ *  2nd: the .tar.xz build (needs tar + xz on the hosting). */
 function bp_ffmpeg_install(): array
 {
     if (!bp_can_shell()) return ['error' => 'This hosting does not let the website run programs (shell_exec is off) — frames keep coming from your phone when the Auto Upload page is open.'];
     $arch = trim((string) @shell_exec('uname -m 2>/dev/null'));
+    $gzArch = ['x86_64' => 'x64', 'aarch64' => 'arm64', 'arm64' => 'arm64'][$arch] ?? '';
     $pkg = ['x86_64' => 'amd64', 'aarch64' => 'arm64', 'arm64' => 'arm64'][$arch] ?? '';
     if ($pkg === '') return ['error' => 'Unknown server type (' . ($arch ?: '?') . ') — no ready ffmpeg for it.'];
     $bin = dirname(bp_dir()) . '/bin'; if (!is_dir($bin)) @mkdir($bin, 0755, true);
     $free = @disk_free_space($bin); if ($free !== false && $free < 300 * 1048576) return ['error' => 'Not enough free space on the hosting (needs about 300 MB while installing).'];
+    $why = [];
+
+    // 1) GitHub .gz (no tar / xz needed)
+    if (function_exists('gzopen')) {
+        $base = getenv('FF_TEST_GZ') ?: 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0';
+        $okAll = true;
+        foreach (['ffmpeg', 'ffprobe'] as $n) {
+            $gz = "{$bin}/{$n}.gz";
+            $e = bp_dl("{$base}/{$n}-linux-{$gzArch}.gz", $gz);
+            if ($e !== '') { $why[] = "GitHub {$n}: download failed ({$e})"; $okAll = false; break; }
+            $u = bp_gunzip($gz, "{$bin}/{$n}"); @unlink($gz);
+            if (!$u) { $why[] = "GitHub {$n}: could not unpack"; $okAll = false; break; }
+        }
+        if ($okAll) {
+            if (($ver = bp_ff_runs($bin)) !== '') return ['ok' => true, 'version' => $ver];
+            $why[] = 'GitHub ffmpeg was put in place but does not run here';
+        }
+        @unlink("{$bin}/ffmpeg"); @unlink("{$bin}/ffprobe");
+    } else $why[] = 'PHP zlib is off';
+
+    // 2) .tar.xz (only if the hosting has tar + xz)
     $url = getenv('FF_TEST_URL') ?: "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-{$pkg}-static.tar.xz";
-    $tar = $bin . '/ffmpeg.tar.xz'; $fh = @fopen($tar, 'w'); if (!$fh) return ['error' => 'Could not write in ' . $bin];
-    $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 240, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_FAILONERROR => true]);
-    $ok = curl_exec($ch); $err = curl_error($ch); curl_close($ch); fclose($fh);
-    if (!$ok || filesize($tar) < 1000) { @unlink($tar); return ['error' => 'Download failed: ' . ($err ?: 'empty file')]; }
+    $tar = $bin . '/ffmpeg.tar.xz';
+    $e = bp_dl($url, $tar);
+    if ($e !== '') return ['error' => implode(' · ', array_merge($why, ["tar.xz: download failed ({$e})"]))];
     $tmp = $bin . '/x'; @shell_exec('rm -rf ' . escapeshellarg($tmp)); @mkdir($tmp, 0755, true);
     @shell_exec('tar -xJf ' . escapeshellarg($tar) . ' -C ' . escapeshellarg($tmp) . ' 2>&1');
     $found = trim((string) @shell_exec('find ' . escapeshellarg($tmp) . ' -type f \( -name ffmpeg -o -name ffprobe \) 2>/dev/null'));
     foreach (array_filter(explode("\n", $found)) as $f) { @rename($f, $bin . '/' . basename($f)); @chmod($bin . '/' . basename($f), 0755); }
     @shell_exec('rm -rf ' . escapeshellarg($tmp)); @unlink($tar);
-    if (!is_file($bin . '/ffmpeg')) return ['error' => 'The download could not be unpacked here (tar / xz missing).'];
-    $ver = trim((string) @shell_exec(escapeshellarg($bin . '/ffmpeg') . ' -version 2>&1 | head -1'));
-    if (stripos($ver, 'ffmpeg version') === false) { @unlink($bin . '/ffmpeg'); @unlink($bin . '/ffprobe'); return ['error' => 'ffmpeg was put in place but this hosting does not let it run: ' . mb_substr($ver, 0, 120)]; }
+    if (!is_file($bin . '/ffmpeg')) return ['error' => implode(' · ', array_merge($why, ['tar.xz: could not unpack (tar / xz missing)']))];
+    if (($ver = bp_ff_runs($bin)) === '') { @unlink($bin . '/ffmpeg'); @unlink($bin . '/ffprobe'); return ['error' => implode(' · ', array_merge($why, ['ffmpeg was put in place but this hosting does not let it run']))]; }
     return ['ok' => true, 'version' => $ver];
 }
 
