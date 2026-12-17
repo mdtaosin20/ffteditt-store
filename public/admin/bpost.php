@@ -76,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($v['status'] === 'new' && $v['title'] !== '') $v['status'] = 'ready';
         }
         if ($do === 'regen') { @set_time_limit(90); bp_write($v, []); if ($v['status'] === 'new') $v['status'] = 'ready'; }
+        if ($do === 'retry' && ($d = bp_twin($l, $v))) $json(['error' => 'This is a copy of “' . ($d['title'] ?: $d['name']) . '” — not sent again.']);
         if ($do === 'retry') { $v['status'] = $v['title'] !== '' ? 'ready' : 'new'; $v['tries'] = 0; $v['err'] = ''; if ($v['at'] < time() + 600) $v['at'] = 0; }
         if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
         if ($do === 'del') {

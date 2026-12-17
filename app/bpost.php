@@ -82,6 +82,16 @@ function bp_dup_of(array $l, string $fp, string $name, int $size, string $except
     return null;
 }
 
+/** a failed video that is really a copy of a good one (same bytes, or the same file name — a half-sent copy has a smaller size) */
+function bp_twin(array $l, array $v): ?array
+{
+    foreach ($l as $o) {
+        if ($o['id'] === $v['id'] || in_array($o['status'], ['error', 'dup'], true)) continue;
+        if ((($v['fp'] ?? '') !== '' && ($o['fp'] ?? '') === $v['fp']) || $o['name'] === $v['name']) return $o;
+    }
+    return null;
+}
+
 function bp_add(string $id, string $ext, string $name, int $size, int $phoneTime = 0): void
 {
     if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
@@ -355,6 +365,11 @@ function bp_tick(int $budget = 40): array
                 $v['status'] = 'dup'; $v['err'] = 'Same video as “' . ($d['title'] ?: $d['name']) . '” (' . $d['id'] . ') — not posted again.'; $v['at'] = 0;
                 @unlink(bp_file($v)); $v['gone'] = true; bp_log_dup($v['name'], $d); $log[] = "🛑 copy stopped: {$v['name']}"; continue;
             }
+        }
+        // 🛑 a failed copy of a video that is already going out: stop it for good (never retried, never re-sent)
+        if ($v['status'] === 'error' && ($d = bp_twin($l, $v))) {
+            $v['status'] = 'dup'; $v['err'] = 'Same video as “' . ($d['title'] ?: $d['name']) . '” (' . $d['id'] . ') — not posted again.'; $v['at'] = 0;
+            @unlink(bp_file($v)); $v['gone'] = true; bp_log_dup($v['name'], $d); $log[] = "🛑 failed copy stopped: {$v['name']}"; continue;
         }
         // 1) a time slot (videos wait in the line — the per-day limit decides the day)
         if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
