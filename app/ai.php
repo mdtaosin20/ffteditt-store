@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 const AI_PROVIDERS = [
     'openai'    => ['label' => 'ChatGPT (OpenAI)', 'model' => 'gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60],
-    'anthropic' => ['label' => 'Claude (Anthropic)', 'model' => 'claude-haiku-5-5', 'in' => 1.00, 'out' => 5.00],
+    'anthropic' => ['label' => 'Claude (Anthropic)', 'model' => 'claude-haiku-5-5', 'in' => 0.10, 'out' => 0.50],
     'openrouter' => ['label' => 'OpenRouter (one key, many models — free ones too)', 'model' => 'openai/gpt-4.1-mini', 'in' => 0.40, 'out' => 1.60, 'url' => 'https://openrouter.ai/api/v1/chat/completions'],
     'custom'    => ['label' => 'Other LLM API (address + key from My AI Agent)', 'model' => '', 'in' => 1.0, 'out' => 3.0],
 ];
