@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         file_put_contents($part, file_get_contents($f['tmp_name']), FILE_APPEND | LOCK_EX);
         clearstatcache(); $have = filesize($part);
         if ($have >= (int) $m['size']) {
+            if ($d = bp_dup_of(bp_list(), bp_fp($part), $m['name'], $have)) { @unlink($part); @unlink($meta); $json(['error' => 'This video is already here: “' . ($d['title'] ?: $d['name']) . '” (' . $d['status'] . ') — not added again.', 'have' => $have, 'done' => true], 400); }
             $vid = 'b' . bin2hex(random_bytes(5));
             rename($part, bp_dir('videos') . "/{$vid}.{$m['ext']}"); @unlink($meta);
             bp_add($vid, $m['ext'], $m['name'], $have);
@@ -69,6 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($do === 'edit') {
             $v['title'] = mb_substr(trim((string) ($_POST['title'] ?? $v['title'])), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($_POST['desc'] ?? $v['desc'])), 0, 4500);
+            if (isset($_POST['fb'])) $v['fb'] = mb_substr(trim((string) $_POST['fb']), 0, 2000);
+            if (isset($_POST['ig'])) $v['ig'] = mb_substr(trim((string) $_POST['ig']), 0, 2100);
             if (!empty($_POST['at']) && ($ts = strtotime((string) $_POST['at'] . ' Asia/Dhaka')) && $ts > time() + 600) $v['at'] = $ts;
             if ($v['status'] === 'new' && $v['title'] !== '') $v['status'] = 'ready';
         }
@@ -148,6 +151,12 @@ page_start('Auto Upload', 'bpost', $admin);
   <div id="bpList" class="bp-list"></div>
 </section>
 
+<?php $dups = json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: []; if ($dups): ?>
+<section class="card"><h2>🛑 Copies stopped <span class="muted small">(the same video came again — it was not posted twice)</span></h2>
+  <?php foreach (array_slice($dups, 0, 10) as $d): ?><div class="muted small" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.06)"><?= date('d M H:i', $d['ts']) ?> · <b><?= e($d['name']) ?></b> = <?= e($d['of_title'] ?: $d['of']) ?> (<?= e($d['of_status']) ?>)</div><?php endforeach; ?>
+</section>
+<?php endif; ?>
+
 <style>
 .bp-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .bp-switch{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:17px}
@@ -169,7 +178,8 @@ page_start('Auto Upload', 'bpost', $admin);
 .bp-it input,.bp-it textarea{width:100%;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:8px;padding:7px;font:inherit}
 .bp-it textarea{min-height:90px;font-size:13px}
 .bp-st{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:800;margin-right:6px}
-.st-new{background:#334155}.st-ready{background:#1d4ed8}.st-sent{background:#7c3aed}.st-posted{background:#15803d}.st-error{background:#b91c1c}
+.st-new{background:#334155}.st-dup{background:#78350f}
+.bp-caps{margin-top:6px;font-size:13px}.bp-caps label{display:block;margin-top:6px}.bp-caps textarea{min-height:70px}.st-ready{background:#1d4ed8}.st-sent{background:#7c3aed}.st-posted{background:#15803d}.st-error{background:#b91c1c}
 .bp-it .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .bp-it .err{color:#f87171;font-weight:700;font-size:13px;margin-top:4px}
 .bp-plat{font-size:12px;opacity:.85;margin-top:4px}
@@ -252,7 +262,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
 
   // 📋 the list
-  const ST = { new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
+  const ST = { dup: '🛑 Copy — not posted again', new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
   const render = (list) => {
@@ -261,9 +271,12 @@ page_start('Auto Upload', 'bpost', $admin);
       const lock = ['sent', 'posted'].includes(v.status);
       return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
         <div><div><span class="bp-st st-${v.status}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
-        <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}</div>
+        <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}${v.phone_time ? ` · 📱 on phone ${fmt(v.phone_time)}` : ''} · 📥 received ${fmt(v.added)}</div>
         ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
-        <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>`}
+        <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>
+        <details class="bp-caps"><summary>📘 Facebook / 📸 Instagram captions</summary>
+          <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
+          <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
         ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : esc(p.st)}</b>`).join(' · ')}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
         <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
@@ -282,7 +295,7 @@ page_start('Auto Upload', 'bpost', $admin);
     if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its posts in Buffer)' : '') + '?')) return;
     b.disabled = true;
     const d = { do: a === 'save' ? 'edit' : a, id };
-    if (a === 'save') { d.title = it.querySelector('.ti').value; d.desc = it.querySelector('.de').value; const at = it.querySelector('.at').value; if (at) d.at = at.replace('T', ' '); }
+    if (a === 'save') { d.title = it.querySelector('.ti').value; d.desc = it.querySelector('.de').value; d.fb = it.querySelector('.fbt').value; d.ig = it.querySelector('.igt').value; const at = it.querySelector('.at').value; if (at) d.at = at.replace('T', ' '); }
     const j = await post(d); if (j.error) alert(j.error); load();
   });
   load(); setInterval(load, 120000);

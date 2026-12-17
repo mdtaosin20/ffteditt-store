@@ -64,11 +64,30 @@ function bp_clean_name(string $n): string
 }
 
 /** a new video into the list (file is already at bp_file) */
-function bp_add(string $id, string $ext, string $name, int $size): void
+/** a fingerprint of the video's bytes (size + start + end) — the same video gets the same print, whatever its name */
+function bp_fp(string $path): string
+{
+    $sz = (int) @filesize($path); $fh = @fopen($path, 'rb'); if (!$fh) return '';
+    $a = (string) fread($fh, 262144); if ($sz > 524288) { fseek($fh, -262144, SEEK_END); $a .= (string) fread($fh, 262144); } fclose($fh);
+    return substr(md5($sz . ':' . $a), 0, 20);
+}
+
+/** the earlier video this one is a copy of (same bytes, or same name + size), in the last 60 days */
+function bp_dup_of(array $l, string $fp, string $name, int $size, string $except = ''): ?array
+{
+    foreach ($l as $v) {
+        if ($v['id'] === $except || ($v['added'] ?? 0) < time() - 60 * 86400) continue;
+        if (($fp !== '' && ($v['fp'] ?? '') === $fp) || ($v['name'] === mb_substr($name, 0, 120) && (int) $v['size'] === $size)) return $v;
+    }
+    return null;
+}
+
+function bp_add(string $id, string $ext, string $name, int $size, int $phoneTime = 0): void
 {
     if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
     $l = bp_list();
     $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(),
+            'fp' => bp_fp(bp_dir('videos') . "/{$id}.{$ext}"), 'phone_time' => $phoneTime,
             'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
     bp_save($l);
 }
@@ -91,14 +110,13 @@ function bp_scan_inbox(): int
         $nextSeen[$nm] = $sz;
         if (time() - filemtime($f) < 300 || $sz < 50000 || ($seen[$nm] ?? -1) !== $sz) continue;
         // the phone sends the same file again: same name + size in the last 60 days → ignore it
-        $dup = false;
-        foreach (bp_list() as $v) if ($v['name'] === mb_substr($nm, 0, 120) && (int) $v['size'] === $sz && $v['added'] > time() - 60 * 86400) { $dup = true; break; }
         $mt = filemtime($f);
+        $dup = bp_dup_of(bp_list(), bp_fp($f), $nm, $sz);
         if (!$dup) {
             $id = 'b' . bin2hex(random_bytes(5));
             if (!@rename($f, bp_dir('videos') . "/{$id}.{$ext}")) continue;
-            bp_add($id, $ext, $nm, $sz); $n++;
-        } else @unlink($f);
+            bp_add($id, $ext, $nm, $sz, $mt); $n++;
+        } else { @unlink($f); bp_log_dup($nm, $dup); }
         // leave an empty "sparse" file with the same name, size and time — it takes no disk space, and FolderSync sees the file
         // as already there, so it does not send the same 30–40 MB video again every 15 minutes
         if ($fh = @fopen($f, 'w')) { ftruncate($fh, $sz); fclose($fh); @touch($f, $mt); $known[$nm] = $sz; }
@@ -108,6 +126,14 @@ function bp_scan_inbox(): int
     file_put_contents(bp_dir() . '/inbox_known.json', json_encode($known, JSON_UNESCAPED_UNICODE), LOCK_EX);
     file_put_contents(bp_dir() . '/inbox_seen.json', json_encode($nextSeen, JSON_UNESCAPED_UNICODE), LOCK_EX);
     return $n;
+}
+
+/** 📋 the copies that were stopped (shown on the page and to the agent) */
+function bp_log_dup(string $name, array $of): void
+{
+    $l = json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: [];
+    array_unshift($l, ['ts' => time(), 'name' => $name, 'of' => $of['id'], 'of_title' => $of['title'], 'of_status' => $of['status']]);
+    file_put_contents(bp_dir() . '/dups.json', json_encode(array_slice($l, 0, 50), JSON_UNESCAPED_UNICODE), LOCK_EX);
 }
 
 // ---------- 🧠 title + description ----------
@@ -172,7 +198,12 @@ function bp_write(array &$v, array $jpgs = []): void
         $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for ' . $aud . ' (English). '
             . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
             . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
-            . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"]}.';
+            . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). '
+            . 'ALSO write one caption for each other platform, in the style that works THERE: '
+            . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
+            . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge, then 6-10 hashtags at the end. '
+            . 'Never use real people\'s names (players, celebrities) in titles or hashtags unless they are really in the video. '
+            . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…"}.';
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\nDo not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
@@ -184,6 +215,8 @@ function bp_write(array &$v, array $jpgs = []): void
             $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', array_slice($all, 0, 10));
+            $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
+            $v['ig'] = mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2100);
             $v['src'] = ($jpgs && !$jpgsFailed ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
             return;
         }
@@ -198,6 +231,8 @@ function bp_write(array &$v, array $jpgs = []): void
     $v['title'] = mb_substr($t, 0, 95);
     $kw = $words !== '' ? "{$words} 🎬\n" : '';
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
+    $v['fb'] = $t . "\n" . ($words !== '' ? $words . ' — ' : '') . "who do you think wins? 👇\n" . implode(' ', array_slice($tags, 0, 3));
+    $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', array_slice(array_unique(array_merge($tags, ['#reels', '#gaming', '#challenge', '#viral'])), 0, 10));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
 }
 
@@ -283,7 +318,8 @@ function bp_create(array $v, array $ch): array
     if ($svc === 'youtube') $meta['youtube'] = ['title' => mb_substr($v['title'], 0, 100), 'type' => $c['yt_type'], 'categoryId' => '20', 'madeForKids' => (bool) $c['kids'], 'privacy' => 'public', 'notifySubscribers' => true];
     if ($svc === 'instagram') $meta['instagram'] = ['type' => 'reel', 'shouldShareToFeed' => true];
     if ($svc === 'facebook') $meta['facebook'] = ['type' => 'reel'];
-    $text = $svc === 'youtube' ? $v['desc'] : $v['title'] . "\n\n" . $v['desc'];
+    // each platform its own words: YouTube title + description; Facebook / Instagram their own caption when written
+    $text = $svc === 'youtube' ? $v['desc'] : (trim((string) ($v[$svc === 'facebook' ? 'fb' : 'ig'] ?? '')) ?: $v['title'] . "\n\n" . $v['desc']);
     $input = ['channelId' => $ch['id'], 'text' => mb_substr($text, 0, $svc === 'instagram' ? 2200 : 4900), 'schedulingType' => 'automatic', 'mode' => 'customScheduled',
               'dueAt' => gmdate('Y-m-d\TH:i:s\Z', (int) $v['at']), 'assets' => [['video' => ['url' => bp_url($v), 'metadata' => ['title' => mb_substr($v['title'], 0, 100)]]]]];
     if ($meta) $input['metadata'] = $meta;
@@ -312,6 +348,14 @@ function bp_tick(int $budget = 40): array
     $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1;
     foreach ($l as &$v) {
         if (time() - $t0 > $budget) break;
+        // 🛑 never the same video twice: an older copy (same bytes / same name + size) that is not a failed one wins
+        if (in_array($v['status'], ['new', 'ready'], true)) {
+            $older = array_values(array_filter($l, fn ($o) => $o['id'] !== $v['id'] && $o['added'] <= $v['added'] && !in_array($o['status'], ['error', 'dup'], true)));
+            if ($d = bp_dup_of($older, (string) ($v['fp'] ?? ''), $v['name'], (int) $v['size'], $v['id'])) {
+                $v['status'] = 'dup'; $v['err'] = 'Same video as “' . ($d['title'] ?: $d['name']) . '” (' . $d['id'] . ') — not posted again.'; $v['at'] = 0;
+                @unlink(bp_file($v)); $v['gone'] = true; bp_log_dup($v['name'], $d); $log[] = "🛑 copy stopped: {$v['name']}"; continue;
+            }
+        }
         // 1) a time slot (videos wait in the line — the per-day limit decides the day)
         if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
         // 2) title + description — written only about a day before its time, so it uses the newest learning (what is going viral now)

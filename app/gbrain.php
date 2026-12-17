@@ -180,6 +180,14 @@ function gb_learn(): array
     $L['topics'] = gb_rank($g['topics']);
     $L['svc'] = array_map(fn ($xs) => ['views' => (int) array_sum($xs), 'n' => count($xs)], $g['svc']);
     usort($ps, fn ($a, $b) => $b['score'] <=> $a['score']);
+    // 📱 each platform on its own: its best titles and hashtags
+    $L['by_platform'] = [];
+    foreach (array_unique(array_column($ps, 'svc')) as $sv) {
+        $mine = array_values(array_filter($ps, fn ($p) => $p['svc'] === $sv)); $tg = [];
+        foreach ($mine as $p) foreach ($p['tags'] as $h) $tg[$h][] = $p['score'];
+        $L['by_platform'][$sv] = ['posts' => count($mine), 'best_titles' => array_map(fn ($p) => ['t' => $p['title'], 'v' => (int) ($p['m']['views'] ?? 0)], array_slice($mine, 0, 5)),
+            'best_hashtags' => array_slice(gb_rank($tg), 0, 8, true)];
+    }
     $L['top'] = array_map(fn ($p) => ['t' => $p['title'], 's' => round($p['score'], 2), 'v' => (int) ($p['m']['views'] ?? 0), 'svc' => $p['svc']], array_slice($ps, 0, 8));
     $L['low'] = array_map(fn ($p) => ['t' => $p['title'], 's' => round($p['score'], 2), 'v' => (int) ($p['m']['views'] ?? 0), 'svc' => $p['svc']], array_slice(array_reverse($ps), 0, 5));
     gb_store('learn', $L);
@@ -308,7 +316,9 @@ function gb_hint_text(array $P): string
         . ($s ? '- ' . implode('; ', $s) . "\n" : '')
         . ($P['top'] ? '- best titles so far: ' . implode(' | ', array_slice($P['top'], 0, 5)) . "\n" : '')
         . ($P['add_tags'] ? '- hashtags that work: ' . implode(' ', $P['add_tags']) . "\n" : '')
-        . ($P['drop_tags'] ? '- avoid these hashtags: ' . implode(' ', $P['drop_tags']) . "\n" : '');
+        . ($P['drop_tags'] ? '- avoid these hashtags: ' . implode(' ', $P['drop_tags']) . "\n" : '')
+        . implode('', array_map(fn ($sv, $x) => "- on {$sv}: best titles " . implode(' | ', array_slice(array_column($x['best_titles'], 't'), 0, 3)) . ($x['best_hashtags'] ? '; hashtags ' . implode(' ', array_keys($x['best_hashtags'])) : '') . "\n",
+            array_keys(gb_load('learn')['by_platform'] ?? []), gb_load('learn')['by_platform'] ?? []));
 }
 
 /** without AI: picks the hook that best fits what works */
