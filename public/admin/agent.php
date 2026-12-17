@@ -123,6 +123,7 @@ page_start('My AI Agent', 'agent', $admin);
   <label class="field" style="max-width:320px"><span>Main audience (the agent plans times and titles for them)</span><select id="sAud"><?php foreach (AG_AUDIENCE as $k => $a): ?><option value="<?= $k ?>" <?= $c['audience'] === $k ? 'selected' : '' ?>><?= e($a['label']) ?></option><?php endforeach; ?></select></label>
   <p class="muted small">Their clock now: <?= e(ag_clock($c['audience'])) ?></p>
   <h3>What it may do by itself <small class="muted">(the rest waits for your Yes)</small></h3>
+  <label class="check ag-full" style="border-color:#22c55e"><input type="checkbox" id="sWriter" <?= $c['writer'] ? 'checked' : '' ?>> <span><b>✍️ The agent writes every title itself</b> — word by word, after studying which of your titles went viral. No generator. About 2 days before a video's time it writes its title, description and hashtags (if it has not done it 25 hours before, Auto Upload writes one so nothing is late).</span></label>
   <label class="check ag-full"><input type="checkbox" id="sFull" <?= $c['full'] ? 'checked' : '' ?>> <span><b>🔓 Full freedom</b> — the agent decides everything by itself: posting times, how many a day, each video's time, titles, descriptions, skipping bad videos. You only watch “What the agent did”.</span></label>
   <div class="ag-perm">
     <?php foreach (['p_edit' => 'Fix titles, descriptions and times of waiting videos', 'p_times' => 'Change the posting times', 'p_retry' => 'Try failed videos again', 'p_skip' => 'Skip / delete videos', 'p_brain' => 'Change Growth Brain mode', 'p_reply' => 'Change comment reply settings'] as $k => $lab): ?>
@@ -161,7 +162,7 @@ page_start('My AI Agent', 'agent', $admin);
     $('sKey').placeholder = SAVED[p] ? '•••••••• saved — paste a new one to change' : PROV[p].hint; $('sUrlBox').hidden = p !== 'custom'; };
   fillModels(); $('sProv').addEventListener('change', () => { MODEL = ''; fillModels(); });
   const cfg = () => { const d = { do: 'cfg', provider: $('sProv').value, model: $('sModel').value, custom_model: $('sCustom').value, custom_url: $('sUrl').value, key: $('sKey').value,
-    mode: document.querySelector('input[name=sMode]:checked').value, audience: $('sAud').value, full: $('sFull').checked ? 1 : '', every: $('sEvery').value, until: $('sUntil').value.replace('T', ' '), daily: $('sDaily').value };
+    mode: document.querySelector('input[name=sMode]:checked').value, audience: $('sAud').value, full: $('sFull').checked ? 1 : '', writer: $('sWriter').checked ? 1 : '', every: $('sEvery').value, until: $('sUntil').value.replace('T', ' '), daily: $('sDaily').value };
     document.querySelectorAll('[data-p]').forEach((b) => { d[b.dataset.p] = b.checked ? 1 : ''; }); return d; };
   const save = async (test) => { const d = cfg(); if (test) d.test = 1;
     if (d.mode === 'until' && !d.until) return alert('Choose until when.');

@@ -252,7 +252,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
 
   // 📋 the list
-  const ST = { new: '💤 Stored — title is written about 1 day before its time', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
+  const ST = { new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
   const render = (list) => {
@@ -260,7 +260,7 @@ page_start('Auto Upload', 'bpost', $admin);
     $('bpList').innerHTML = list.length ? list.map((v) => {
       const lock = ['sent', 'posted'].includes(v.status);
       return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
-        <div><div><span class="bp-st st-${v.status}">${ST[v.status] || v.status}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src] || v.src) : ''}</small></div>
+        <div><div><span class="bp-st st-${v.status}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
         <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}</div>
         ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
         <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>`}

@@ -36,7 +36,7 @@ function ag_clock(string $aud): string
 function ag_cfg(): array
 {
     $d = ['provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'custom_model' => '', 'mode' => 'off', 'every' => 3, 'until' => 0, 'daily' => 0.5,
-          'custom_url' => '', 'audience' => 'world', 'full' => false, 'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
+          'custom_url' => '', 'audience' => 'world', 'full' => false, 'writer' => false, 'p_edit' => true, 'p_times' => true, 'p_retry' => true, 'p_skip' => false, 'p_brain' => false, 'p_reply' => false];
     $c = json_decode((string) (setting_get('ag_cfg') ?? ''), true);
     $c = array_merge($d, is_array($c) ? array_intersect_key($c, $d) : []);
     if (!isset(AG_PROVIDERS[$c['provider']])) $c['provider'] = 'anthropic';
@@ -57,6 +57,7 @@ function ag_save(array $in): void
     foreach (['p_edit', 'p_times', 'p_retry', 'p_skip', 'p_brain', 'p_reply'] as $k) if (array_key_exists($k, $in)) $c[$k] = !empty($in[$k]);
     if (isset($in['audience']) && isset(AG_AUDIENCE[$in['audience']])) $c['audience'] = $in['audience'];
     if (array_key_exists('full', $in)) $c['full'] = !empty($in['full']);
+    if (array_key_exists('writer', $in)) $c['writer'] = !empty($in['writer']);
     if ($c['full']) foreach (['p_edit', 'p_times', 'p_retry', 'p_skip', 'p_brain', 'p_reply'] as $k) $c[$k] = true;   // full freedom = everything allowed
     setting_set('ag_cfg', json_encode($c));
 }
@@ -88,9 +89,14 @@ function ag_active(array $c): bool
     if ($c['mode'] === 'until' && $c['until'] > 0 && time() > $c['until']) return false;
     return ag_key($c['provider']) !== '';
 }
+/** ✍️ the agent writes every title itself (switched on, may edit videos) */
+function ag_writes_titles(): bool { $c = ag_cfg(); return $c['writer'] && ($c['p_edit'] || $c['full']) && ag_active($c); }
+function ag_titles_waiting(): array { return array_values(array_filter(bp_list(), fn ($v) => $v['status'] === 'new' && !empty($v['ask_agent']))); }
+
 function ag_due(array $c): bool
 {
     if (!ag_active($c)) return false;
+    if (ag_writes_titles() && ag_titles_waiting() && time() - (int) (setting_get('ag_last_run') ?? 0) >= 3600) return true;   // a video waits for its title → check within the hour
     $gap = $c['mode'] === 'always' ? 1800 : max(1, (int) $c['every']) * 3600;
     return time() - (int) (setting_get('ag_last_run') ?? 0) >= $gap - 120;
 }
@@ -132,7 +138,7 @@ function ag_read(string $name, array $in): string
             $c = bp_cfg(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
             $use = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $c['channels'], true)));
             $lim = bp_limits(array_column($use, 'id')) ?? [];
-            $vids = array_map(fn ($v) => ['id' => $v['id'], 'file' => $v['name'], 'topic' => $v['about'], 'status' => $v['status'], 'title' => $v['title'], 'description' => mb_substr($v['desc'], 0, 400),
+            $vids = array_map(fn ($v) => ['id' => $v['id'], 'file' => $v['name'], 'topic' => $v['about'], 'status' => $v['status'], 'WRITE_ITS_TITLE_NOW' => $v['status'] === 'new' && !empty($v['ask_agent']), 'title' => $v['title'], 'description' => mb_substr($v['desc'], 0, 400),
                 'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'time_for_viewers' => $v['at'] ? ag_viewer_time((int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err']], array_slice(array_reverse(bp_list()), 0, 25));
             return $j(['now' => date('Y-m-d H:i') . ' Bangladesh', 'viewers_clock' => ag_clock(ag_cfg()['audience']), 'auto_upload_on' => $c['on'], 'videos_per_day_max' => $c['per_day'], 'posting_times' => $c['times'], 'posting_times_for_viewers' => array_map(fn ($t) => $t . ' BD = ' . ag_viewer_time(strtotime('tomorrow ' . $t)), $c['times']), 'youtube_as' => $c['yt_type'],
                 'channels' => array_map(fn ($ch) => ['name' => $ch['name'], 'service' => $ch['service'], 'today' => isset($lim[$ch['id']]) ? $lim[$ch['id']]['used'] . '/' . ($lim[$ch['id']]['limit'] ?? 'unlimited') : '?'], $use),
@@ -188,7 +194,7 @@ function ag_do(string $name, array $in): array
                 $l[$k]['at'] = $ts;
             }
             if ($l[$k]['status'] === 'new' && $l[$k]['title'] !== '') $l[$k]['status'] = 'ready';
-            $l[$k]['src'] .= '+agent'; bp_save($l); return [true, 'Saved.'];
+            $l[$k]['src'] = $l[$k]['src'] === '' ? 'agent' : $l[$k]['src'] . '+agent'; unset($l[$k]['ask_agent']); bp_save($l); return [true, 'Saved.'];
         case 'new_title':
             bp_write($l[$k], []); if ($l[$k]['status'] === 'new') $l[$k]['status'] = 'ready'; bp_save($l); return [true, 'New title: ' . $l[$k]['title']];
         case 'set_posting_times':
@@ -218,6 +224,7 @@ function ag_system(bool $watch): string
         . ($c['full'] ? "THE OWNER GAVE YOU FULL FREEDOM: you decide the posting times, how many posts a day (within Buffer's daily limits), the order and time of each waiting video, titles, descriptions and hashtags. Think first (look at the numbers, the audience's clock, what worked), make a plan, then act. Change things when the data says so — not randomly. Explain each decision in one Bangla line (the 'why').\n" : '')
         . "YOUR GOAL: more views and followers. Watch everything, find problems (failed posts, weak or repeated titles, bad times, a full Buffer daily limit, a video that will fail) and opportunities (what works → use it on the next waiting videos).\n"
         . "Rules:\n- Always look with the tools before deciding. Use real numbers. Never invent data.\n"
+        . ($c['writer'] ? "- YOU WRITE EVERY TITLE YOURSELF (the owner switched off the generator for you). Videos marked WRITE_ITS_TITLE_NOW need, with edit_video: a title, and a description that ends with 5-8 hashtags. Before writing, study growth_report and post_numbers: which titles, words, lengths, emojis and hashtags got the most views on THIS channel — then write a NEW title in that winning style (never copy one). Use the topic from the file name (game — what happens). Description: 2-3 short lines with search words + a question for the comments + hashtags (always #shorts, the game type, and the best hashtags from the data).\n" : '')
         . "- Titles: global English, 100% curiosity hook, family friendly, true to the video, short when the learned data says short works. Never misleading, never copy a title that was already used.\n"
         . "- You MAY do by yourself: " . ($may ? implode('; ', $may) : 'nothing') . ". These need the owner's Yes (they become a card): " . ($ask ? implode('; ', $ask) : 'nothing') . ".\n"
         . "- The owner decides how many videos go out a day (videos_per_day_max). Never go over it; extra videos wait for the next days. Buffer Free allows 1 YouTube post a day.\n"
@@ -328,7 +335,8 @@ function ag_watch(bool $force = false): array
     if (!$force && !ag_due($c)) return [];
     if (!ag_active($c) && !$force) return [];
     setting_set('ag_last_run', (string) time());
-    $msgs = [['role' => 'user', 'content' => 'Scheduled check now. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.']];
+    $need = ag_writes_titles() ? count(ag_titles_waiting()) : 0;
+    $msgs = [['role' => 'user', 'content' => 'Scheduled check now. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for YOUR title + description + hashtags (WRITE_ITS_TITLE_NOW)." : '')]];
     $err = ag_loop($msgs, true);
     $u = ag_use(); $u['runs']++; setting_set('ag_use', json_encode($u));
     if ($err) { ag_log('error', $err); return ['🤖 ' . $err]; }

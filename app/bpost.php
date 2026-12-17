@@ -297,7 +297,10 @@ function bp_tick(int $budget = 40): array
         // 1) a time slot (videos wait in the line — the per-day limit decides the day)
         if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
         // 2) title + description — written only about a day before its time, so it uses the newest learning (what is going viral now)
-        if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < BP_WRITE_BEFORE) {
+        //    ✍️ when the agent writes the titles: it gets 2 days before the time; if it has not written one 25 h before, Auto Upload writes it
+        $byAgent = function_exists('ag_writes_titles') && ag_writes_titles();
+        if ($byAgent && $v['status'] === 'new' && $v['at'] && $v['at'] - time() < 2 * 86400 && empty($v['ask_agent'])) { $v['ask_agent'] = time(); $log[] = "✍️ waiting for the agent's title: {$v['about']}"; }
+        if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < ($byAgent ? 25 * 3600 : BP_WRITE_BEFORE)) {
             $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
             $jpgs = $v['frames'] ?: (is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && ai_ready() ? bp_server_frames($v) : []));
             @unlink($ff);
