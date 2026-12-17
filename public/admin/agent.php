@@ -42,7 +42,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setting_set('ag_chat_err', (string) $err); setting_set('ag_busy', '0');
         exit;
     }
-    elseif ($do === 'chatpoll') { $out = ['busy' => (int) (setting_get('ag_busy') ?? 0) > time() - 300, 'error' => (string) (setting_get('ag_chat_err') ?? '') ?: null]; if (!$out['error']) unset($out['error']); }
+    elseif ($do === 'chatpoll') {
+        $out = ['busy' => (int) (setting_get('ag_busy') ?? 0) > time() - 300, 'error' => (string) (setting_get('ag_chat_err') ?? '') ?: null]; if (!$out['error']) unset($out['error']);
+        if (!$out['busy']) { $m = ag_load('chat'); $last = end($m); $t = ''; if ($last && $last['role'] === 'assistant') foreach ((array) $last['content'] as $b) if (($b['type'] ?? '') === 'text') $t .= $b['text']; $out['last'] = trim($t); }
+    }
     elseif ($do === 'newchat') ag_store('chat', []);
     elseif ($do === 'card') { [$ok, $w] = ag_answer_card((string) ($_POST['id'] ?? ''), ($_POST['yes'] ?? '') === '1'); $out = $ok ? ['ok' => true, 'msg' => $w] : ['error' => $w]; }
     elseif ($do === 'forgetnotes') ag_store('notes', []);
@@ -78,7 +81,8 @@ page_start('My AI Agent', 'agent', $admin);
 
 <div class="ag-grid">
 <section class="card">
-  <h2>💬 Talk to your agent</h2>
+  <h2 class="ag-h">💬 Talk to your agent <label class="ag-read"><input type="checkbox" id="agRead"> 🔊 Read replies aloud</label></h2>
+  <p class="muted small" id="agVoiceNote" hidden></p>
   <div class="ag-chat" id="agChat">
     <?php if (!$chat): ?><p class="muted small">Ask anything, for example: “আজ কোন ভিডিও ভালো চলছে?”, “পরের ভিডিওর টাইটেল ঠিক করো”, “কাল কখন পোস্ট করা ভালো?”</p><?php endif;
     foreach ($chat as $m) {
@@ -89,7 +93,7 @@ page_start('My AI Agent', 'agent', $admin);
         }
     } ?>
   </div>
-  <div class="ag-in"><textarea id="agText" rows="2" placeholder="এজেন্টকে লেখো…"></textarea><button class="btn btn-blue" id="agSend" type="button">Send</button></div>
+  <div class="ag-in"><button class="ag-mic" id="agMic" type="button" title="Speak in Bangla" aria-label="Speak your question">🎤</button><textarea id="agText" rows="2" placeholder="🎤 চেপে বলো, বা লেখো…"></textarea><button class="btn btn-blue" id="agSend" type="button">Send</button></div>
   <button class="btn btn-ghost btn-sm" id="agNew" type="button">＋ New chat</button>
 </section>
 
@@ -144,7 +148,11 @@ page_start('My AI Agent', 'agent', $admin);
 .ag-chat .me{align-self:flex-end;background:#2563eb;padding:8px 12px;border-radius:12px 12px 2px 12px;max-width:85%}
 .ag-chat .ai{background:rgba(255,255,255,.06);padding:8px 12px;border-radius:12px 12px 12px 2px;max-width:92%;line-height:1.6}
 .ag-chat .look,.ag-chat .act{font-size:12px;opacity:.7}.ag-chat .act{color:#fbbf24;opacity:1}
-.ag-in{display:flex;gap:8px;margin:8px 0}.ag-in textarea{flex:1;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:8px;font:inherit}
+.ag-in{display:flex;gap:8px;margin:8px 0;align-items:stretch}
+.ag-mic{width:48px;border-radius:12px;border:1px solid #33406a;background:#0f1530;font-size:22px;cursor:pointer}.ag-mic.rec{background:#dc2626;border-color:#dc2626;animation:agp 1s infinite}
+@keyframes agp{50%{opacity:.6}}
+.ag-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ag-read{margin-left:auto;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;cursor:pointer}
+.ag-say{margin-top:6px;display:flex;gap:6px}.ag-say button{font-size:12px;padding:3px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;cursor:pointer}.ag-in textarea{flex:1;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:8px;font:inherit}
 .ag-log{max-height:460px;overflow:auto}.ag-l{padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px;line-height:1.55}.ag-l.check{background:rgba(37,99,235,.06)}
 .ag-set{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.ag-set{grid-template-columns:1fr}}
 .ag-full{padding:10px;border:2px solid #f59e0b;border-radius:10px;margin-bottom:8px}
@@ -174,8 +182,45 @@ page_start('My AI Agent', 'agent', $admin);
   $('sFull').addEventListener('change', syncFull); syncFull();
   $('sSave').addEventListener('click', () => save(false)); $('sTest').addEventListener('click', () => save(true));
   $('agRun').addEventListener('click', async () => { const b = $('agRun'); b.disabled = true; b.textContent = '⏳ checking… (up to 1 min)'; const j = await post({ do: 'run' }); if (j.error) alert(j.error); location.reload(); });
+  // 🔊 reading replies aloud (the phone's / browser's own voice — free)
+  const TTS = window.speechSynthesis; let bnVoice = null;
+  const pickVoice = () => { if (!TTS) return; const vs = TTS.getVoices(); bnVoice = vs.find((v) => /^bn(-|_|$)/i.test(v.lang)) || null;
+    const note = $('agVoiceNote'); if (vs.length && !bnVoice) { note.hidden = false; note.textContent = 'ℹ️ This device has no Bangla voice, so replies are read with another voice. On Android: Settings → Text-to-speech → Google → install Bengali.'; } };
+  if (TTS) { pickVoice(); TTS.onvoiceschanged = pickVoice; } else { $('agRead').closest('label').hidden = true; }
+  const clean = (t) => t.replace(/[*_`#>|]/g, ' ').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/https?:\S+/g, '').replace(/-{3,}/g, ' ').replace(/[ \t]+/g, ' ').trim();
+  const speak = (text) => { if (!TTS) return; TTS.cancel();
+    const parts = clean(text).split(/(?<=[।.!?\n])\s+/).map((x) => x.trim()).filter(Boolean);
+    parts.forEach((p) => { const u = new SpeechSynthesisUtterance(p); u.lang = bnVoice ? bnVoice.lang : 'bn-BD'; if (bnVoice) u.voice = bnVoice; u.rate = 1; TTS.speak(u); }); };
+  try { $('agRead').checked = localStorage.getItem('ag_read') === '1'; } catch (e) {}
+  $('agRead').addEventListener('change', () => { try { localStorage.setItem('ag_read', $('agRead').checked ? '1' : '0'); } catch (e) {} if (!$('agRead').checked && TTS) TTS.cancel(); });
+  const addSay = (bubble) => { if (!TTS || bubble.querySelector('.ag-say')) return; const d = document.createElement('div'); d.className = 'ag-say';
+    const pl = document.createElement('button'); pl.type = 'button'; pl.textContent = '▶ Listen'; pl.addEventListener('click', () => speak(bubble.dataset.t || bubble.innerText));
+    const st = document.createElement('button'); st.type = 'button'; st.textContent = '⏹ Stop'; st.addEventListener('click', () => TTS.cancel());
+    d.append(pl, st); bubble.appendChild(d); };
+  document.querySelectorAll('#agChat .ai').forEach((b) => { b.dataset.t = b.innerText; addSay(b); });
+  // 🎤 speaking the question (Bangla)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
+  if (!SR) { $('agMic').title = 'Your browser cannot listen — use Chrome'; $('agMic').addEventListener('click', () => alert('This browser cannot turn speech into text. Use Google Chrome (phone or computer).')); }
+  else $('agMic').addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    if (TTS) TTS.cancel();
+    rec = new SR(); rec.lang = 'bn-BD'; rec.interimResults = true; rec.continuous = false;
+    const before = $('agText').value.trim(); let said = '';
+    rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(' '); $('agText').value = (before ? before + ' ' : '') + said; };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') alert('Allow the microphone for this site (the 🔒 next to the address → Microphone → Allow).'); };
+    rec.onend = () => { $('agMic').classList.remove('rec'); rec = null; if (said.trim()) send(); };
+    $('agMic').classList.add('rec'); rec.start();
+  });
   const wait = async () => {   // the agent thinks in the background — ask every 3 s if it is done
-    for (let i = 0; i < 100; i++) { await new Promise((z) => setTimeout(z, 3000)); const j = await post({ do: 'chatpoll' }); if (!j.busy) { if (j.error) alert(j.error); location.reload(); return; } }
+    for (let i = 0; i < 100; i++) {
+      await new Promise((z) => setTimeout(z, 3000)); const j = await post({ do: 'chatpoll' });
+      if (!j.busy) {
+        if (j.error) alert(j.error);
+        const ch = $('agChat'); ch.querySelectorAll('.look').forEach((x) => { if (x.textContent.startsWith('⏳')) x.remove(); });
+        if (j.last) { const b = document.createElement('div'); b.className = 'ai'; b.textContent = j.last; b.dataset.t = j.last; ch.appendChild(b); addSay(b); ch.scrollTop = ch.scrollHeight; if ($('agRead').checked) speak(j.last); }
+        $('agSend').disabled = false; $('agSend').textContent = 'Send'; return;
+      }
+    }
     location.reload(); };
   const send = async () => { const t = $('agText').value.trim(); if (!t) return; $('agSend').disabled = true; $('agSend').textContent = '⏳';
     const ch = $('agChat'), me = document.createElement('div'); me.className = 'me'; me.textContent = t; ch.appendChild(me);
