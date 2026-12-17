@@ -55,14 +55,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $json(['have' => $have]);
     }
-    if ($do === 'frames') {   // 🖼 frames taken in the browser → the AI writes the title + description now
+    if ($do === 'frames') {   // 🖼 frames taken in the browser → kept with the video; the AI looks at them when it writes the title (about a day before its time)
         $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
         $jpgs = [];
         foreach ((array) json_decode((string) ($_POST['f'] ?? '[]'), true) as $d) if (is_string($d) && preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $d, $mm) && strlen($mm[1]) < 400000) $jpgs[] = $mm[1];
-        @set_time_limit(90);
-        bp_write($l[$k], array_slice($jpgs, 0, 4)); $l[$k]['status'] = 'ready'; $l[$k]['frames'] = [];
-        if (!$l[$k]['at']) { $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1; $l[$k]['at'] = bp_next_slot($taken); }
-        bp_save($l); $json(['ok' => true, 'v' => $l[$k]]);
+        if ($l[$k]['status'] === 'new' && $jpgs) file_put_contents(bp_dir('frames') . '/' . $l[$k]['id'] . '.json', json_encode(array_slice($jpgs, 0, 3)));
+        $json(['ok' => true]);
     }
     if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now'], true)) {
         $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
@@ -79,12 +77,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
         if ($do === 'del') {
             foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
-            @unlink(bp_file($v)); unset($l[$k]);
+            @unlink(bp_file($v)); @unlink(bp_dir('frames') . '/' . $v['id'] . '.json'); unset($l[$k]);
         }
         unset($v); bp_save($l);
         $json(['ok' => true]);
     }
-    if ($do === 'tick') { @set_time_limit(90); $log = bp_tick(35); $json(['log' => $log, 'list' => array_map(fn ($v) => $v + ['url' => '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']], array_map(fn ($v) => array_diff_key($v, ['frames' => 1]), bp_list()))]); }
+    if ($do === 'tick') { @set_time_limit(90); $log = bp_tick(35); $json(['log' => $log, 'list' => array_map(fn ($v) => $v + ['url' => '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']], array_map(fn ($v) => array_diff_key($v, ['frames' => 1]) + ['hf' => is_file(bp_dir('frames') . '/' . $v['id'] . '.json')], bp_list()))]); }
     $json(['error' => 'unknown'], 400);
 }
 
@@ -247,14 +245,14 @@ page_start('Auto Upload', 'bpost', $admin);
         const s = 512 / Math.max(vid.videoWidth, vid.videoHeight); cv.width = Math.round(vid.videoWidth * s); cv.height = Math.round(vid.videoHeight * s);
         cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height); out.push(cv.toDataURL('image/jpeg', 0.7));
       }
-      const el = document.querySelector(`[data-id="${v.id}"] .stx`); if (el) el.textContent = '🧠 the AI is watching the video…';
+      const el = document.querySelector(`[data-id="${v.id}"] .stx`); if (el) el.textContent = '🖼 saving pictures of the video for the AI…';
       await post({ do: 'frames', id: v.id, f: JSON.stringify(out) });
     } catch (e) { /* the server falls back to the file name */ }
     load();
   };
 
   // 📋 the list
-  const ST = { new: '⏳ Writing the title…', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
+  const ST = { new: '💤 Stored — title is written about 1 day before its time', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
   const render = (list) => {
@@ -272,7 +270,7 @@ page_start('Auto Upload', 'bpost', $admin);
           <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
           ${v.status === 'error' ? '<button data-a="retry" type="button">🔁 Try again</button>' : ''}<button data-a="del" type="button">🗑</button></div></div></div>`;
     }).join('') : '<p class="muted">No videos yet — they appear here as soon as the phone sends them (or upload one above).</p>';
-    if (CFG.frames && AI) list.filter((v) => v.status === 'new' && !v.gone).forEach(frames);
+    if (CFG.frames && AI) list.filter((v) => v.status === 'new' && !v.gone && !v.hf).forEach(frames);
   };
   let LIST = [];
   const load = async () => { const j = await post({ do: 'tick' }); if (j.error) return; LIST = (j.list || []).map((v) => ({ ...v, url: v.url || '' })); render(LIST);

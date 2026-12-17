@@ -12,6 +12,7 @@ function bp_dir(string $sub = ''): string
 }
 
 const BP_EXT = ['mp4', 'mov', 'm4v', 'webm'];
+const BP_WRITE_BEFORE = 26 * 3600;   // the title is written this long before the video's time
 
 // ---------- settings ----------
 function bp_cfg(): array
@@ -293,15 +294,16 @@ function bp_tick(int $budget = 40): array
     $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1;
     foreach ($l as &$v) {
         if (time() - $t0 > $budget) break;
-        // 1) title + description (frames from this server when it has ffmpeg; the page sends browser frames otherwise — wait up to 2 h for them)
-        if ($v['status'] === 'new') {
-            $jpgs = $v['frames'] ?: ($c['frames'] && ai_ready() ? bp_server_frames($v) : []);
-            if ($jpgs || !$c['frames'] || !ai_ready() || time() - $v['added'] > 7200) {
-                bp_write($v, $jpgs); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}";
-            }
+        // 1) a time slot (videos wait in the line — the per-day limit decides the day)
+        if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
+        // 2) title + description — written only about a day before its time, so it uses the newest learning (what is going viral now)
+        if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < BP_WRITE_BEFORE) {
+            $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
+            $jpgs = $v['frames'] ?: (is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && ai_ready() ? bp_server_frames($v) : []));
+            @unlink($ff);
+            if (function_exists('gb_pull') && time() - (int) (setting_get('gb_pulled') ?? 0) > 3 * 3600) { gb_pull(); gb_learn(); }   // fresh numbers first
+            bp_write($v, $jpgs); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}";
         }
-        // 2) a time slot
-        if ($v['status'] === 'ready' && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
         // 3) to Buffer, when it is within the next 24 h (keeps the Buffer queue short) and the switch is on
         if ($v['status'] === 'ready' && $c['on'] && $useCh && $v['at'] - time() < 86400) {
             if ($v['at'] < time() + 5 * 60) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; continue; }   // missed its time → the next free slot
