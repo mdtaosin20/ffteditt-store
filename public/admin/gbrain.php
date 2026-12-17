@@ -74,7 +74,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
     <h2 id="gbChartTitle">📈 প্রতিদিনের ভিউ — কোন দিকে যাচ্ছে</h2>
     <div class="gb-legend"><span><i style="border-top:3px solid #e5e7eb"></i><b>সব মিলিয়ে</b></span><?php foreach ($V['series'] as $i => $s): $t = zs_trend($s['values']); ?><span><i style="border-top:3px <?= ['solid', 'dotted', 'dashed', 'solid'][$i % 4] ?> var(--c<?= $i % 6 ?>)"></i><?= e($s['name']) ?> <?= $t > 0 ? '<b class="gb-up">↗ উপরে</b>' : ($t < 0 ? '<b class="gb-dn">↘ নিচে</b>' : '<b class="gb-ch0">→ একই</b>') ?></span><?php endforeach; ?></div>
     <div class="gb-chart"><canvas id="gbLine" role="img" aria-label="Daily views of each channel">Daily views.</canvas></div>
-    <p class="muted small">YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ১–২ দিনের হিসাব একটু দেরিতে দেয়, তাই লাইন সেখানে থেমে থাকে। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
+    <p class="muted small">↑↓ তুলনা: <?= $V['yt_daily'] ? 'YouTube-এর আসল দিনের হিসাব দিয়ে, দুই পাশে সমান সংখ্যক পুরো দিন।' : 'Buffer-এর পোস্টের হিসাব দিয়ে — নতুন পোস্টের ভিউ এখনো জমছে, তাই একটু কম দেখাতে পারে।' ?><br>YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ১–২ দিনের হিসাব একটু দেরিতে দেয়, তাই লাইন সেখানে থেমে থাকে। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
   </section>
 
   <section class="card">
