@@ -282,7 +282,7 @@ page_start('Auto Upload', 'bpost', $admin);
     const j = await post({ do: 'routes', routes: JSON.stringify(rs), zyt: $('znMain').value }); if (j.error) return alert(j.error);
     ROUTES = j.routes; CFG = j.cfg; drawZ(); $('bpRoutesMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpRoutesMsg').textContent = ''; }, 1500);
   });
-  $('znMain').addEventListener('change', () => $('bpRoutesSave').click());
+  $('znMain').addEventListener('change', () => { if (readRoutes().every((r) => r.tag.length >= 2 && r.zyt)) $('bpRoutesSave').click(); });   // a half-filled new tag waits for 💾 Save
   $('znKeySave').addEventListener('click', async () => { const k = $('znKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('znKeySave').disabled = true; const j = await post({ do: 'zkey', key: k }); $('znKeySave').disabled = false;
     if (j.error) return alert(j.error); $('znKey').value = ''; $('znKey').placeholder = '•••••••• saved'; ZCH = j.channels || []; drawZ(); });
