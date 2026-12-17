@@ -23,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($do === 'limits') { $ids = array_column(json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [], 'id'); $l = bp_limits($ids); $json($l === null ? ['error' => 'Buffer did not answer'] : ['limits' => $l]); }
     if ($do === 'chans') { $r = bp_channels(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('bp_chans', json_encode($r['channels'])); $json(['ok' => true, 'channels' => $r['channels']]); }
+    if ($do === 'ffmpeg') { @set_time_limit(300); $json(bp_ffmpeg_install()); }
     if ($do === 'zkey') {   // ▶️ save the Zernio key (checked first) + load its YouTube channels
         $key = trim((string) ($_POST['key'] ?? ''));
         if ($key === '') { setting_set('zernio_key', ''); $json(['ok' => true, 'channels' => []]); }
@@ -170,6 +171,7 @@ page_start('Auto Upload', 'bpost', $admin);
     <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
   </div>
   <label class="check"><input type="checkbox" id="bpFrames" <?= $cfg['frames'] ? 'checked' : '' ?>> <span>🧠 The AI looks at frames of the video for the title <small class="muted">(<?= bp_ai_ok() ? (ai_ready() ? 'AI Replies key ✓' : '🤖 your agent\'s AI key ✓') : '✗ no AI key — titles come from the file name + the hook mix' ?> · frames: <?= bp_server_frames_ok() ? 'the website takes them itself ✓' : 'taken when this page is open on your phone' ?>)</small></span></label>
+  <?php if (!bp_server_frames_ok()): ?><div class="bp-ff"><button class="btn btn-ghost btn-sm" id="bpFf" type="button">📥 ffmpeg বসাও — ফোনে পেজ না খুলেও ফ্রেম</button> <span class="dg-muted" id="bpFfMsg">একবার চাপলেই হবে (১–২ মিনিট, ~৮০ MB)</span></div><?php else: ?><div class="dg-muted" style="margin:-2px 0 6px">🎞 ffmpeg ✓ — ওয়েবসাইট নিজেই ফ্রেম কাটে</div><?php endif; ?>
   <label class="check"><input type="checkbox" id="bpKids" <?= $cfg['kids'] ? 'checked' : '' ?>> <span>👶 YouTube “made for kids” <small class="muted">(leave off for normal videos)</small></span></label>
   <p class="muted small">Title length, your own hashtags and auto hashtags come from <a href="titles.php">🏷 Title Generator</a>.</p>
   <button class="btn btn-green" id="bpCfgSave" type="button">💾 Save</button> <span id="bpCfgMsg" class="bp-ok"></span>
@@ -237,6 +239,7 @@ page_start('Auto Upload', 'bpost', $admin);
 .bp-plat{font-size:12px;opacity:.85;margin-top:4px}
 .bp-route{padding:9px;border:1px solid #2a3a6a;border-radius:10px;margin:8px 0}
 .bp-route .bp-row input{flex:1 1 90px;min-width:0}.bp-route .field input{height:auto;flex:none;width:100%}.bp-route .bp-row{align-items:flex-end}.bp-route .tags{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin:6px 0}
+.bp-ff{margin:2px 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bp-rt{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:800;background:#0e7490;margin-right:6px}
 </style>
 <script>
@@ -312,6 +315,12 @@ page_start('Auto Upload', 'bpost', $admin);
     if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.map(to12).join(', '); world(); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
   };
   $('bpCfgSave').addEventListener('click', saveCfg);
+  if ($('bpFf')) $('bpFf').addEventListener('click', async () => {
+    $('bpFf').disabled = true; $('bpFfMsg').textContent = '⏳ নামানো হচ্ছে… পেজ বন্ধ কোরো না (১–২ মিনিট)';
+    const j = await post({ do: 'ffmpeg' }); $('bpFf').disabled = false;
+    $('bpFfMsg').textContent = j.ok ? '✅ বসানো হয়েছে! এখন থেকে ওয়েবসাইট নিজেই ফ্রেম কাটবে।' : '⚠️ ' + (j.error || 'হয়নি');
+    if (j.ok) $('bpFf').hidden = true;
+  });
   // 🌍 each Bangladesh time = what time it is for the viewers (USA · UK)
   const world = () => {
     const zones = [['America/New_York', '🇺🇸 New York'], ['America/Los_Angeles', '🇺🇸 LA'], ['Europe/London', '🇬🇧 London']];

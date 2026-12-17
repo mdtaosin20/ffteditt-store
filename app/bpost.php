@@ -207,22 +207,57 @@ function bp_log_dup(string $name, array $of): void
 }
 
 // ---------- 🧠 title + description ----------
-function bp_server_frames_ok(): bool
+/** can PHP run programs here? (shared hosting sometimes switches it off) */
+function bp_can_shell(): bool
 {
-    if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string) ini_get('disable_functions'))), true)) return false;
-    return trim((string) @shell_exec('command -v ffmpeg 2>/dev/null')) !== '';
+    if (!function_exists('shell_exec')) return false;
+    return !in_array('shell_exec', array_map('trim', explode(',', (string) ini_get('disable_functions'))), true);
 }
+/** 🎞 ffmpeg / ffprobe: the one installed by the panel (📥 button) or one of the server */
+function bp_bin(string $name): string
+{
+    if (!bp_can_shell()) return '';
+    $own = dirname(bp_dir()) . '/bin/' . $name;
+    if (is_file($own) && is_executable($own)) return $own;
+    return trim((string) @shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null'));
+}
+function bp_server_frames_ok(): bool { return bp_bin('ffmpeg') !== ''; }
+
+/** 📥 puts a free static ffmpeg build into ffteditt_data/bin (about 80 MB) → frames without opening the page */
+function bp_ffmpeg_install(): array
+{
+    if (!bp_can_shell()) return ['error' => 'This hosting does not let the website run programs (shell_exec is off) — frames keep coming from your phone when the Auto Upload page is open.'];
+    $arch = trim((string) @shell_exec('uname -m 2>/dev/null'));
+    $pkg = ['x86_64' => 'amd64', 'aarch64' => 'arm64', 'arm64' => 'arm64'][$arch] ?? '';
+    if ($pkg === '') return ['error' => 'Unknown server type (' . ($arch ?: '?') . ') — no ready ffmpeg for it.'];
+    $bin = dirname(bp_dir()) . '/bin'; if (!is_dir($bin)) @mkdir($bin, 0755, true);
+    $free = @disk_free_space($bin); if ($free !== false && $free < 300 * 1048576) return ['error' => 'Not enough free space on the hosting (needs about 300 MB while installing).'];
+    $url = getenv('FF_TEST_URL') ?: "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-{$pkg}-static.tar.xz";
+    $tar = $bin . '/ffmpeg.tar.xz'; $fh = @fopen($tar, 'w'); if (!$fh) return ['error' => 'Could not write in ' . $bin];
+    $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 240, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_FAILONERROR => true]);
+    $ok = curl_exec($ch); $err = curl_error($ch); curl_close($ch); fclose($fh);
+    if (!$ok || filesize($tar) < 1000) { @unlink($tar); return ['error' => 'Download failed: ' . ($err ?: 'empty file')]; }
+    $tmp = $bin . '/x'; @shell_exec('rm -rf ' . escapeshellarg($tmp)); @mkdir($tmp, 0755, true);
+    @shell_exec('tar -xJf ' . escapeshellarg($tar) . ' -C ' . escapeshellarg($tmp) . ' 2>&1');
+    $found = trim((string) @shell_exec('find ' . escapeshellarg($tmp) . ' -type f \( -name ffmpeg -o -name ffprobe \) 2>/dev/null'));
+    foreach (array_filter(explode("\n", $found)) as $f) { @rename($f, $bin . '/' . basename($f)); @chmod($bin . '/' . basename($f), 0755); }
+    @shell_exec('rm -rf ' . escapeshellarg($tmp)); @unlink($tar);
+    if (!is_file($bin . '/ffmpeg')) return ['error' => 'The download could not be unpacked here (tar / xz missing).'];
+    $ver = trim((string) @shell_exec(escapeshellarg($bin . '/ffmpeg') . ' -version 2>&1 | head -1'));
+    if (stripos($ver, 'ffmpeg version') === false) { @unlink($bin . '/ffmpeg'); @unlink($bin . '/ffprobe'); return ['error' => 'ffmpeg was put in place but this hosting does not let it run: ' . mb_substr($ver, 0, 120)]; }
+    return ['ok' => true, 'version' => $ver];
+}
+
 /** frames from the video with ffmpeg on this server (when there is one); else the panel page sends them from the browser */
 function bp_server_frames(array $v): array
 {
-    if (!function_exists('shell_exec') || in_array('shell_exec', array_map('trim', explode(',', (string) ini_get('disable_functions'))), true)) return [];
-    $ff = trim((string) @shell_exec('command -v ffmpeg 2>/dev/null'));
-    if ($ff === '') return [];
-    $out = [];
+    $ff = bp_bin('ffmpeg'); if ($ff === '') return [];
+    $fp = bp_bin('ffprobe'); $out = [];
+    $dur = $fp !== '' ? (float) trim((string) @shell_exec(escapeshellarg($fp) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(bp_file($v)) . ' 2>/dev/null')) : 0.0;
+    if ($dur <= 0) $dur = 10.0;
     foreach ([0.15, 0.5, 0.85] as $i => $p) {
-        $dur = (float) trim((string) @shell_exec('ffprobe -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(bp_file($v)) . ' 2>/dev/null'));
         $jpg = bp_dir('frames') . "/{$v['id']}_{$i}.jpg";
-        @shell_exec(escapeshellcmd($ff) . ' -y -ss ' . number_format(max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
+        @shell_exec(escapeshellarg($ff) . ' -y -ss ' . number_format(max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
         if (is_file($jpg) && filesize($jpg) > 1000) { $out[] = base64_encode((string) file_get_contents($jpg)); @unlink($jpg); }
     }
     return $out;
