@@ -65,8 +65,8 @@ page_start('Comments', 'comments', $admin);
     <?php $rows = array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)); if (!$rows): ?><p class="muted small">Nothing here.</p><?php endif;
     foreach (array_slice($rows, 0, 80) as $x): ?>
     <div class="zc-it" data-id="<?= e($x['id']) ?>">
-      <div class="muted small">▶️ <b><?= e($x['chan']) ?></b> · <?= e(mb_substr($x['video'], 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
-      <div class="zc-c"><b><?= e($x['who']) ?>:</b> <?= nl2br(e($x['text'])) ?></div>
+      <div class="muted small">▶️ <b><?= e($x['chan']) ?></b> · <?= e(mb_substr(zc_plain($x['video']), 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
+      <div class="zc-c"><b><?= e($x['who']) ?>:</b> <?= nl2br(e(zc_plain($x['text']))) ?></div>
       <?php if ($x['st'] === 'new'): ?><div class="muted small">✍️ the reply is being written…</div>
       <?php elseif ($x['st'] === 'sent'): ?><div class="zc-r">↩️ <?= e($x['reply']) ?> <span class="muted small">· <?= date('d M g:i A', (int) ($x['sent_at'] ?? 0)) ?></span></div>
       <?php elseif (in_array($x['st'], ['draft', 'ask'], true)): ?>

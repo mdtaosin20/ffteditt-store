@@ -5,6 +5,11 @@
 //   "auto" mode:   they are sent at once (up to the daily limit)
 // Spam / rude comments are never answered; hard or personal questions are left for the owner.
 
+const ZC_FRESH = 3 * 86400;   // only comments of the last 3 days get a reply (an answer weeks later looks like a bot)
+
+/** YouTube text from Zernio can hold HTML (<br>, &amp;) → plain text */
+function zc_plain(string $t): string { return trim(html_entity_decode(strip_tags(preg_replace('#<br\s*/?>#i', "\n", $t)), ENT_QUOTES | ENT_HTML5, 'UTF-8')); }
+
 function zc_cfg(): array
 {
     $c = json_decode((string) (setting_get('zc_cfg') ?? ''), true);
@@ -42,7 +47,7 @@ function zc_pull(int $budget = 25): array
 {
     $t0 = time(); $log = []; $c = zc_cfg();
     $l = zc_items(); $known = array_flip(array_column($l, 'id'));
-    $since = gmdate('Y-m-d\TH:i:s\Z', time() - 14 * 86400);
+    $since = gmdate('Y-m-d\TH:i:s\Z', time() - ZC_FRESH);
     foreach (zn_chans() as $ch) {
         if (in_array($ch['id'], $c['skip'], true) || time() - $t0 > $budget) continue;
         [$code, $j] = zn_api('GET', '/inbox/comments?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&since=' . rawurlencode($since) . '&limit=25');
@@ -56,8 +61,8 @@ function zc_pull(int $budget = 25): array
                 $cid = (string) ($cm['id'] ?? '');
                 if ($cid === '' || isset($known[$cid]) || !empty($cm['from']['isOwner']) || !empty($cm['parentId'])) continue;
                 $answered = false; foreach ((array) ($cm['replies'] ?? []) as $r) if (!empty($r['from']['isOwner'])) $answered = true;   // you answered it yourself on YouTube
-                $text = trim((string) ($cm['message'] ?? '')); if ($text === '') continue;
-                $l[] = ['id' => $cid, 'post' => $pid, 'acct' => $ch['id'], 'chan' => $ch['name'], 'video' => mb_substr(trim((string) ($row['content'] ?? '')), 0, 160), 'url' => (string) ($cm['url'] ?? $row['permalink'] ?? ''),
+                $text = zc_plain((string) ($cm['message'] ?? '')); if ($text === '') continue;
+                $l[] = ['id' => $cid, 'post' => $pid, 'acct' => $ch['id'], 'chan' => $ch['name'], 'video' => mb_substr(zc_plain((string) ($row['content'] ?? '')), 0, 160), 'url' => (string) ($cm['url'] ?? $row['permalink'] ?? ''),
                         'who' => mb_substr((string) ($cm['from']['name'] ?? $cm['from']['username'] ?? 'someone'), 0, 60), 'text' => mb_substr($text, 0, 1500),
                         'at' => ($ts = strtotime((string) ($cm['createdTime'] ?? ''))) ? $ts : time(), 'st' => $answered ? 'done' : 'new', 'reply' => '', 'why' => $answered ? 'you already answered on YouTube' : ''];
                 $known[$cid] = 1;
@@ -70,25 +75,37 @@ function zc_pull(int $budget = 25): array
 }
 
 /** ✍️ the agent's AI writes the replies (15 at a time, one call) */
-function zc_write(): array
+function zc_write(int $batches = 4): array
+{
+    $l = zc_items(); $old = 0;
+    foreach ($l as $k => $x) if ($x['st'] === 'new' && $x['at'] < time() - ZC_FRESH) { $l[$k]['st'] = 'skip'; $l[$k]['why'] = 'old comment (more than 3 days)'; $old++; }
+    if ($old) zc_save($l);
+    $log = $old ? ["🕰 {$old} old comment(s) left without a reply"] : [];
+    for ($b = 0; $b < $batches; $b++) { $r = zc_write_batch(); if ($r === null) break; $log = array_merge($log, $r); }
+    return $log;
+}
+
+/** one batch of up to 15 → null when nothing was left to write */
+function zc_write_batch(): ?array
 {
     $l = zc_items(); $todo = [];
     foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 15) $todo[$k] = $x;
-    if (!$todo) return [];
+    if (!$todo) return null;
     $aud = AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide audience';
     $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
         . "For EACH comment decide one kind:\n"
         . "- \"reply\": a short, warm, natural reply (max 140 characters, 0-2 emojis) in the SAME language as the comment; answer what they said, thank or ask a small question back to keep the talk going. Never reveal the ending of a video, never promise dates or prizes, no links, no selling, no asking for subscribes in every reply, never pretend to be a real footballer or celebrity.\n"
         . "- \"skip\": spam, scams, links, bots, hate, rude or adult comments, or comments that need no answer (only emojis are fine to answer with a short emoji reply).\n"
         . "- \"ask\": the owner should answer himself (personal questions, business offers, collaboration, complaints, copyright, anything you are not sure about).\n"
+        . "Comments that are ONLY a number, a flag, a country name or emojis (answers to a question in the video): reply to at most a few of them with a short varied reaction, \"skip\" the rest — many tiny replies look like a bot.\n"
         . "Make every reply different — never the same sentence twice.\n"
         . 'Reply ONLY with JSON: [{"id":"…","kind":"reply|skip|ask","reply":"…","why":"(3-6 words)"}]';
     $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
     $r = ag_text($sys, json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 1800);
-    if (isset($r['error'])) { setting_set('zc_err', $r['error']); return ['⚠️ ' . $r['error']]; }
+    if (isset($r['error'])) { setting_set('zc_err', $r['error']); return null; }
     setting_set('zc_err', '');
     $out = preg_match('/\[.*\]/s', (string) $r['text'], $m) ? json_decode($m[0], true) : null;
-    if (!is_array($out)) return ['⚠️ the AI answer could not be read'];
+    if (!is_array($out)) { setting_set('zc_err', 'The AI answer could not be read — it tries again in 30 minutes.'); return null; }
     $by = []; foreach ($out as $o) if (is_array($o) && isset($o['id'])) $by[(string) $o['id']] = $o;
     $c = zc_cfg(); $sent = zc_sent_today($l); $log = [];
     foreach ($todo as $k => $x) {
