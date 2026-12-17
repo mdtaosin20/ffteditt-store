@@ -1,0 +1,132 @@
+<?php
+// 💬 YouTube comments of the channels connected in Zernio (FF T EDITT, Nova Reel …):
+// every 30 minutes the new comments come in → the agent's AI writes a reply for each one →
+//   "review" mode: they wait on the 💬 Comments page for ✅ / ✏️ / ❌
+//   "auto" mode:   they are sent at once (up to the daily limit)
+// Spam / rude comments are never answered; hard or personal questions are left for the owner.
+
+function zc_cfg(): array
+{
+    $c = json_decode((string) (setting_get('zc_cfg') ?? ''), true);
+    $c = array_merge(['on' => false, 'mode' => 'review', 'per_day' => 50, 'skip' => []], is_array($c) ? $c : []);
+    $c['mode'] = $c['mode'] === 'auto' ? 'auto' : 'review';
+    $c['per_day'] = max(1, min(300, (int) $c['per_day']));
+    $c['skip'] = array_values(array_filter(array_map('strval', (array) $c['skip'])));   // Zernio channels to leave alone
+    return $c;
+}
+function zc_cfg_save(array $in): void
+{
+    $c = zc_cfg();
+    if (array_key_exists('on', $in)) $c['on'] = !empty($in['on']);
+    if (isset($in['mode'])) $c['mode'] = $in['mode'] === 'auto' ? 'auto' : 'review';
+    if (isset($in['per_day'])) $c['per_day'] = (int) $in['per_day'];
+    if (isset($in['skip'])) $c['skip'] = (array) $in['skip'];
+    setting_set('zc_cfg', json_encode($c));
+}
+
+function zc_items(): array { $j = json_decode((string) @file_get_contents(gb_dir() . '/zc_items.json'), true); return is_array($j) ? $j : []; }
+function zc_save(array $l): void
+{
+    $l = array_values($l);
+    if (count($l) > 600) {   // keep every open one, and the newest finished ones
+        $open = array_filter($l, fn ($x) => in_array($x['st'], ['new', 'draft', 'ask'], true));
+        $done = array_slice(array_filter($l, fn ($x) => !in_array($x['st'], ['new', 'draft', 'ask'], true)), -400);
+        $l = array_values(array_merge($done, $open)); usort($l, fn ($a, $b) => $a['at'] <=> $b['at']);
+    }
+    file_put_contents(gb_dir() . '/zc_items.json', json_encode($l, JSON_UNESCAPED_UNICODE), LOCK_EX);
+}
+function zc_sent_today(array $l): int { $d = date('Y-m-d'); return count(array_filter($l, fn ($x) => $x['st'] === 'sent' && date('Y-m-d', (int) ($x['sent_at'] ?? 0)) === $d)); }
+
+/** 📥 new comments from Zernio → items with st "new" */
+function zc_pull(int $budget = 25): array
+{
+    $t0 = time(); $log = []; $c = zc_cfg();
+    $l = zc_items(); $known = array_flip(array_column($l, 'id'));
+    $since = gmdate('Y-m-d\TH:i:s\Z', time() - 14 * 86400);
+    foreach (zn_chans() as $ch) {
+        if (in_array($ch['id'], $c['skip'], true) || time() - $t0 > $budget) continue;
+        [$code, $j] = zn_api('GET', '/inbox/comments?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&since=' . rawurlencode($since) . '&limit=25');
+        if ($code !== 200) { $log[] = '⚠️ ' . $ch['name'] . ': ' . zn_err($code, $j); continue; }
+        foreach ((array) ($j['data'] ?? []) as $row) {
+            if ((int) ($row['commentCount'] ?? 0) < 1 || time() - $t0 > $budget) continue;
+            $pid = (string) ($row['id'] ?? ''); if ($pid === '') continue;
+            [$c2, $j2] = zn_api('GET', '/inbox/comments/' . rawurlencode($pid) . '?accountId=' . rawurlencode($ch['id']) . '&limit=50');
+            if ($c2 !== 200) continue;
+            foreach ((array) ($j2['comments'] ?? []) as $cm) {
+                $cid = (string) ($cm['id'] ?? '');
+                if ($cid === '' || isset($known[$cid]) || !empty($cm['from']['isOwner']) || !empty($cm['parentId'])) continue;
+                $answered = false; foreach ((array) ($cm['replies'] ?? []) as $r) if (!empty($r['from']['isOwner'])) $answered = true;   // you answered it yourself on YouTube
+                $text = trim((string) ($cm['message'] ?? '')); if ($text === '') continue;
+                $l[] = ['id' => $cid, 'post' => $pid, 'acct' => $ch['id'], 'chan' => $ch['name'], 'video' => mb_substr(trim((string) ($row['content'] ?? '')), 0, 160), 'url' => (string) ($cm['url'] ?? $row['permalink'] ?? ''),
+                        'who' => mb_substr((string) ($cm['from']['name'] ?? $cm['from']['username'] ?? 'someone'), 0, 60), 'text' => mb_substr($text, 0, 1500),
+                        'at' => ($ts = strtotime((string) ($cm['createdTime'] ?? ''))) ? $ts : time(), 'st' => $answered ? 'done' : 'new', 'reply' => '', 'why' => $answered ? 'you already answered on YouTube' : ''];
+                $known[$cid] = 1;
+                if (!$answered) $log[] = "💬 {$ch['name']}: " . mb_substr($text, 0, 60);
+            }
+        }
+    }
+    zc_save($l);
+    return $log;
+}
+
+/** ✍️ the agent's AI writes the replies (15 at a time, one call) */
+function zc_write(): array
+{
+    $l = zc_items(); $todo = [];
+    foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 15) $todo[$k] = $x;
+    if (!$todo) return [];
+    $aud = AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide audience';
+    $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
+        . "For EACH comment decide one kind:\n"
+        . "- \"reply\": a short, warm, natural reply (max 140 characters, 0-2 emojis) in the SAME language as the comment; answer what they said, thank or ask a small question back to keep the talk going. Never reveal the ending of a video, never promise dates or prizes, no links, no selling, no asking for subscribes in every reply, never pretend to be a real footballer or celebrity.\n"
+        . "- \"skip\": spam, scams, links, bots, hate, rude or adult comments, or comments that need no answer (only emojis are fine to answer with a short emoji reply).\n"
+        . "- \"ask\": the owner should answer himself (personal questions, business offers, collaboration, complaints, copyright, anything you are not sure about).\n"
+        . "Make every reply different — never the same sentence twice.\n"
+        . 'Reply ONLY with JSON: [{"id":"…","kind":"reply|skip|ask","reply":"…","why":"(3-6 words)"}]';
+    $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
+    $r = ag_text($sys, json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 1800);
+    if (isset($r['error'])) { setting_set('zc_err', $r['error']); return ['⚠️ ' . $r['error']]; }
+    setting_set('zc_err', '');
+    $out = preg_match('/\[.*\]/s', (string) $r['text'], $m) ? json_decode($m[0], true) : null;
+    if (!is_array($out)) return ['⚠️ the AI answer could not be read'];
+    $by = []; foreach ($out as $o) if (is_array($o) && isset($o['id'])) $by[(string) $o['id']] = $o;
+    $c = zc_cfg(); $sent = zc_sent_today($l); $log = [];
+    foreach ($todo as $k => $x) {
+        $o = $by[$x['id']] ?? null; if (!$o) continue;
+        $kind = in_array($o['kind'] ?? '', ['reply', 'skip', 'ask'], true) ? $o['kind'] : 'ask';
+        $l[$k]['why'] = mb_substr((string) ($o['why'] ?? ''), 0, 80);
+        if ($kind === 'skip') { $l[$k]['st'] = 'skip'; continue; }
+        if ($kind === 'ask') { $l[$k]['st'] = 'ask'; continue; }
+        $l[$k]['reply'] = mb_substr(trim((string) ($o['reply'] ?? '')), 0, 500);
+        if ($l[$k]['reply'] === '') { $l[$k]['st'] = 'ask'; continue; }
+        $l[$k]['st'] = 'draft';
+        if ($c['mode'] === 'auto' && $sent < $c['per_day']) {   // 🤖 auto: send it now
+            $e = zc_send($l[$k]); if ($e === null) { $sent++; $log[] = "↩️ {$x['chan']}: " . mb_substr($l[$k]['reply'], 0, 60); }
+        }
+    }
+    zc_save($l);
+    return $log;
+}
+
+/** ↩️ sends one reply through Zernio; null = sent, else the error (the item is updated) */
+function zc_send(array &$x): ?string
+{
+    if ($x['st'] === 'sent') return null;
+    $body = ['accountId' => $x['acct'], 'message' => $x['reply'], 'commentId' => $x['id']];
+    $key = zn_key(); if ($key === '') return $x['err'] = 'No Zernio key saved.';
+    [$code, $j] = yt_http('POST', 'https://zernio.com/api/v1/inbox/comments/' . rawurlencode($x['post']), ['Authorization: Bearer ' . $key, 'Content-Type: application/json', 'Idempotency-Key: zc-' . md5($x['id'] . '|' . $x['reply'])],
+        json_encode($body, JSON_UNESCAPED_UNICODE), 30);
+    if (in_array($code, [200, 201], true) && (!is_array($j) || !isset($j['success']) || $j['success'])) { $x['st'] = 'sent'; $x['sent_at'] = time(); $x['err'] = ''; return null; }
+    return $x['err'] = zn_err($code, is_array($j) ? $j : []);
+}
+
+/** ⏱ from the cron (every 10 min): pulls every 30 min, writes replies when there are new ones */
+function zc_tick(bool $force = false): array
+{
+    $c = zc_cfg();
+    if (!$c['on'] || zn_key() === '' || !zn_chans()) return [];
+    if (!$force && time() - (int) (setting_get('zc_last') ?? 0) < 1800) return [];
+    setting_set('zc_last', (string) time());
+    $log = zc_pull();
+    return array_merge($log, zc_write());
+}

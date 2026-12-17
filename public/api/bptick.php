@@ -7,4 +7,5 @@ if (!hash_equals(bp_token(), (string) ($_GET['k'] ?? ($argv[1] ?? '')))) { http_
 $log = bp_tick(60);
 $log = array_merge($log, gb_tick(50));
 $log = array_merge($log, ag_watch());
+$log = array_merge($log, zc_tick());
 echo implode("\n", $log) ?: 'ok';

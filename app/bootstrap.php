@@ -40,6 +40,7 @@ require APP_DIR . '/bpost.php';
 require APP_DIR . '/zernio.php';
 require APP_DIR . '/gbrain.php';
 require APP_DIR . '/agent.php';
+require APP_DIR . '/zcomments.php';
 require APP_DIR . '/chars.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';

@@ -93,6 +93,7 @@ function nav_items(): array
         'bpost'     => ['Auto Upload (Buffer)', 'bpost.php',    'live'],
         'gbrain'    => ['Growth Brain',        'gbrain.php',    'spark'],
         'agent'     => ['My AI Agent',         'agent.php',     'spark'],
+        'comments'  => ['Comments',            'comments.php',  'bell'],
         'assistant' => ['Ask Claude',          'assistant.php', 'spark'],
         'myvoice'   => ['My Voice',            'myvoice.php',   'mic'],
         'scripts'   => ['Script Studio',       'scripts.php',   'pencil'],
