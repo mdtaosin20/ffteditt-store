@@ -23,8 +23,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($do === 'limits') { $ids = array_column(json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [], 'id'); $l = bp_limits($ids); $json($l === null ? ['error' => 'Buffer did not answer'] : ['limits' => $l]); }
     if ($do === 'chans') { $r = bp_channels(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('bp_chans', json_encode($r['channels'])); $json(['ok' => true, 'channels' => $r['channels']]); }
+    if ($do === 'zkey') {   // ▶️ save the Zernio key (checked first) + load its YouTube channels
+        $key = trim((string) ($_POST['key'] ?? ''));
+        if ($key === '') { setting_set('zernio_key', ''); $json(['ok' => true, 'channels' => []]); }
+        if (strlen($key) < 16 || preg_match('/\s/', $key)) $json(['error' => 'That does not look like a Zernio API key.']);
+        $r = zn_accounts($key);
+        if (isset($r['error'])) $json(['error' => $r['error']]);
+        setting_set('zernio_key', $key); setting_set('zn_chans', json_encode($r['channels'], JSON_UNESCAPED_UNICODE));
+        $json(['ok' => true, 'channels' => $r['channels']]);
+    }
+    if ($do === 'zchans') { $r = zn_accounts(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('zn_chans', json_encode($r['channels'], JSON_UNESCAPED_UNICODE)); $json(['ok' => true, 'channels' => $r['channels']]); }
+    if ($do === 'routes') {   // 🏷 which video goes where
+        bp_routes_save((array) json_decode((string) ($_POST['routes'] ?? '[]'), true));
+        $c = bp_cfg(); $c['zyt'] = (string) ($_POST['zyt'] ?? ''); bp_cfg_save($c);
+        $json(['ok' => true, 'routes' => bp_routes(), 'cfg' => bp_cfg()]);
+    }
     if ($do === 'cfg') {
-        bp_cfg_save(['on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
+        bp_cfg_save(['zyt' => bp_cfg()['zyt'], 'on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
                      'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids']), 'per_day' => (int) ($_POST['per_day'] ?? 2)]);
         $json(['ok' => true, 'cfg' => bp_cfg()]);
     }
@@ -80,7 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($do === 'retry') { $v['status'] = $v['title'] !== '' ? 'ready' : 'new'; $v['tries'] = 0; $v['err'] = ''; if ($v['at'] < time() + 600) $v['at'] = 0; }
         if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
         if ($do === 'del') {
-            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
+            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
             @unlink(bp_file($v)); @unlink(bp_dir('frames') . '/' . $v['id'] . '.json'); unset($l[$k]);
         }
         unset($v); bp_save($l);
@@ -91,13 +107,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $cfg = bp_cfg(); $key = bp_key(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+$zkey = zn_key(); $zchans = zn_chans(); $routes = bp_routes(); $main = bp_route('');
 $cron = 'curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
 $inbox = bp_dir('inbox');
 $last = (int) (setting_get('bp_last_tick') ?? 0);
 page_start('Auto Upload', 'bpost', $admin);
 ?>
 <div class="page-head"><div>
-  <h1>📤 Auto Upload <span class="muted" style="font-size:15px">→ YouTube · Facebook · Instagram (through Buffer)</span></h1>
+  <h1>📤 Auto Upload <span class="muted" style="font-size:15px">→ YouTube · Facebook · Instagram (through Buffer + Zernio)</span></h1>
   <p class="muted">You only edit. Each video gets a new hook title, a description with keywords and hashtags, a time — and Buffer posts it everywhere at that time. After it is posted the video file is deleted from the website.</p>
 </div></div>
 
@@ -119,7 +136,7 @@ page_start('Auto Upload', 'bpost', $admin);
   <h2>📅 2 · When &amp; how</h2>
   <?php $wait = count(array_filter(bp_list(), fn ($v) => in_array($v['status'], ['new', 'ready'], true))); ?>
   <label class="field"><span>📅 Videos per day <small class="muted">(the rest wait in the line for the next days)</small></span><input id="bpPerDay" type="number" min="1" max="50" value="<?= (int) $cfg['per_day'] ?>" style="max-width:110px"></label>
-  <p class="muted small" style="margin-top:-4px">Waiting now: <b><?= $wait ?></b> video(s) → enough for about <b><?= $cfg['per_day'] ? (int) ceil($wait / $cfg['per_day']) : 0 ?></b> day(s). Buffer Free: YouTube 1 a day — a 2nd video that day goes to Facebook + Instagram only.</p>
+  <p class="muted small" style="margin-top:-4px">Waiting now: <b><?= $wait ?></b> video(s) → enough for about <b><?= $cfg['per_day'] ? (int) ceil($wait / $cfg['per_day']) : 0 ?></b> day(s). These are for the main channel (<?= e($main['name']) ?>, no tag). Buffer Free: YouTube 1 a day — a 2nd video that day goes through Zernio when it is set below (else Facebook + Instagram only).</p>
   <label class="field"><span>Times of the day (Bangladesh time) — the videos of a day use the first free times</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
   <div class="bp-row">
     <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
@@ -131,13 +148,34 @@ page_start('Auto Upload', 'bpost', $admin);
 </section>
 </div>
 
+<div class="bp-grid">
+<section class="card">
+  <h2>▶️ 1b · Zernio <span class="muted small">(more YouTube — no Buffer limit)</span></h2>
+  <p class="muted small">zernio.com → connect your YouTube channels → <b>Settings → API</b> → create a key, then paste it here (never in a chat). 2 channels are free — connect only YouTube there (Facebook + Instagram stay on Buffer).</p>
+  <div class="bp-row"><input type="password" id="znKey" placeholder="<?= $zkey !== '' ? '•••••••• saved — paste a new one to change' : 'Paste your Zernio API key' ?>" autocomplete="off"><button class="btn btn-blue" id="znKeySave" type="button">💾 Save &amp; connect</button></div>
+  <div id="znChans" class="bp-chans"></div>
+  <p class="muted small"><button class="btn btn-ghost btn-sm" id="znReload" type="button">↻ Load channels again</button></p>
+</section>
+
+<section class="card">
+  <h2>🏷 Which video goes where</h2>
+  <p class="muted small">Put the tag anywhere in the file name. No tag = the main channel. Each video goes to <b>one</b> YouTube channel — and to the Facebook / Instagram you tick.</p>
+  <div class="bp-route">
+    <div><b>(no tag)</b> → ▶️ <b><?= e($main['name']) ?></b> <span class="muted small">· Buffer channels + times from 1 and 2</span></div>
+    <label class="field" style="margin-top:6px"><span>When Buffer's YouTube limit is full, post it through Zernio on:</span><select id="znMain"></select></label>
+  </div>
+  <div id="bpRoutes"></div>
+  <div class="bp-row"><button class="btn btn-ghost btn-sm" id="bpRouteAdd" type="button">➕ Add a channel tag</button><button class="btn btn-green" id="bpRoutesSave" type="button">💾 Save</button> <span id="bpRoutesMsg" class="bp-ok"></span></div>
+</section>
+</div>
+
 <section class="card">
   <h2>📱 3 · From the phone folder, by itself (one-time setup)</h2>
   <ol class="bp-steps">
     <li><b>cPanel → FTP Accounts</b> → make a new account (for example <code>phone</code>, domain <b>ffteditt.store</b>). In <b>Directory</b> cPanel already shows <code>/home/creaexbh/</code> — after it type only the part after that:<div class="bp-copy"><code id="cInbox"><?= e(preg_replace('#^/home/[^/]+/#', '', $inbox)) ?></code><button type="button" data-cp="cInbox">📋</button></div></li>
     <li><b>cPanel → Cron Jobs</b> → Common Settings: <b>“Once Per Ten Minutes (*/10 * * * *)”</b> → in <b>Command</b> paste:<div class="bp-copy"><code id="cCron"><?= e($cron) ?></code><button type="button" data-cp="cCron">📋</button></div></li>
     <li>On the phone install <b>FolderSync</b> → add an <b>FTP</b> account (server <code>ftp.<?= e(preg_replace('/^www\./', '', bp_host())) ?></code>, the FTP user + password from step 1) → a <b>folderpair</b>: left = this FTP folder, right = your Alight Motion export folder, sync type <b>“To remote folder”</b>, ✅ “Delete source files after sync” (optional), schedule every 15 minutes.</li>
-    <li>Name each video when you export it — for example <code>messi vs ronaldo cup kick.mp4</code>. The name tells the title what the video is about.</li>
+    <li>Name each video when you export it — for example <code>messi vs ronaldo cup kick.mp4</code>. The name tells the title what the video is about. For another YouTube channel add its tag: <code>penalty battle @nova.mp4</code> (see 🏷 below).</li>
   </ol>
 </section>
 
@@ -184,6 +222,9 @@ page_start('Auto Upload', 'bpost', $admin);
 .bp-it .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .bp-it .err{color:#f87171;font-weight:700;font-size:13px;margin-top:4px}
 .bp-plat{font-size:12px;opacity:.85;margin-top:4px}
+.bp-route{padding:9px;border:1px solid #2a3a6a;border-radius:10px;margin:8px 0}
+.bp-route .bp-row input{flex:1 1 90px;min-width:0}.bp-route .field input{height:auto;flex:none;width:100%}.bp-route .bp-row{align-items:flex-end}.bp-route .tags{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin:6px 0}
+.bp-rt{display:inline-block;padding:2px 8px;border-radius:8px;font-size:12px;font-weight:800;background:#0e7490;margin-right:6px}
 </style>
 <script>
 (() => {
@@ -209,6 +250,38 @@ page_start('Auto Upload', 'bpost', $admin);
     $('bpKeySave').disabled = true; const j = await post({ do: 'key', key: k }); $('bpKeySave').disabled = false;
     if (j.error) return alert(j.error); $('bpKey').value = ''; $('bpKey').placeholder = '•••••••• saved'; CH = j.channels || []; if (!CFG.channels.length) CFG.channels = CH.filter((c) => ['youtube', 'facebook', 'instagram'].includes(c.service)).map((c) => c.id); drawCh(); saveCfg(); });
   $('bpReload').addEventListener('click', async () => { const j = await post({ do: 'chans' }); if (j.error) return alert(j.error); CH = j.channels || []; drawCh(); });
+
+  // ▶️ Zernio channels + 🏷 routes
+  let ZCH = <?= json_encode($zchans, JSON_UNESCAPED_UNICODE) ?>, ROUTES = <?= json_encode($routes, JSON_UNESCAPED_UNICODE) ?>;
+  const drawZ = () => {
+    $('znChans').innerHTML = ZCH.length ? ZCH.map((c) => `<div class="bp-ch on">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : ''}<b>${esc(c.name)}</b><span class="muted small">▶️ YouTube${c.username ? ' · @' + esc(c.username) : ''}</span></div>`).join('')
+      : '<p class="muted small">No Zernio channels yet — save your key.</p>';
+    const opt = (sel) => '<option value="">— none —</option>' + ZCH.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    $('znMain').innerHTML = opt(CFG.zyt || '');
+    const side = CH.filter((c) => c.service !== 'youtube');
+    $('bpRoutes').innerHTML = ROUTES.map((r, i) => `<div class="bp-route" data-i="${i}">
+      <div class="bp-row"><input class="rtag" value="@${esc(r.tag)}" placeholder="@nova" style="max-width:100px"><input class="rname" value="${esc(r.name)}" placeholder="Channel name"><button type="button" class="btn btn-ghost btn-sm rdel">🗑</button></div>
+      <label class="field"><span>▶️ YouTube through Zernio</span><select class="rz">${opt(r.zyt)}</select></label>
+      <div class="tags">${side.map((c) => `<label><input type="checkbox" class="rb" value="${esc(c.id)}" ${r.buffer.includes(c.id) ? 'checked' : ''}> ${ICON[c.service] || esc(c.service)} ${esc(c.name)}</label>`).join('') || '<span class="muted">(no Facebook / Instagram in Buffer)</span>'}</div>
+      <div class="bp-row"><label class="field" style="flex:2"><span>Times (BD)</span><input class="rt" value="${esc(r.times.join(', '))}"></label><label class="field" style="flex:1"><span>Per day</span><input class="rp" type="number" min="1" max="50" value="${r.per_day}"></label></div></div>`).join('');
+  };
+  const readRoutes = () => [...document.querySelectorAll('#bpRoutes .bp-route')].map((el) => ({ tag: el.querySelector('.rtag').value.replace('@', '').trim(), name: el.querySelector('.rname').value, zyt: el.querySelector('.rz').value,
+    buffer: [...el.querySelectorAll('.rb:checked')].map((x) => x.value), times: el.querySelector('.rt').value.split(/[\s,]+/), per_day: el.querySelector('.rp').value }));
+  $('bpRouteAdd').addEventListener('click', () => { ROUTES = readRoutes(); ROUTES.push({ tag: '', name: '', zyt: '', buffer: CH.filter((c) => c.service !== 'youtube').map((c) => c.id), times: ['12:00', '19:00'], per_day: 2 }); drawZ(); });
+  $('bpRoutes').addEventListener('click', (e) => { if (!e.target.closest('.rdel')) return; ROUTES = readRoutes(); ROUTES.splice(+e.target.closest('.bp-route').dataset.i, 1); drawZ(); });
+  $('bpRoutes').addEventListener('change', (e) => { if (!e.target.classList.contains('rz')) return; const n = e.target.closest('.bp-route').querySelector('.rname'); const z = ZCH.find((c) => c.id === e.target.value); if (z && !n.value) n.value = z.name; });
+  $('bpRoutesSave').addEventListener('click', async () => {
+    const rs = readRoutes(); if (rs.some((r) => r.tag.length < 2)) return alert('Each tag needs at least 2 letters, for example @nova.');
+    if (rs.some((r) => !r.zyt)) return alert('Choose the Zernio YouTube channel for each tag.');
+    const j = await post({ do: 'routes', routes: JSON.stringify(rs), zyt: $('znMain').value }); if (j.error) return alert(j.error);
+    ROUTES = j.routes; CFG = j.cfg; drawZ(); $('bpRoutesMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpRoutesMsg').textContent = ''; }, 1500);
+  });
+  $('znMain').addEventListener('change', () => $('bpRoutesSave').click());
+  $('znKeySave').addEventListener('click', async () => { const k = $('znKey').value.trim(); if (!k) return alert('Paste the key first.');
+    $('znKeySave').disabled = true; const j = await post({ do: 'zkey', key: k }); $('znKeySave').disabled = false;
+    if (j.error) return alert(j.error); $('znKey').value = ''; $('znKey').placeholder = '•••••••• saved'; ZCH = j.channels || []; drawZ(); });
+  $('znReload').addEventListener('click', async () => { const j = await post({ do: 'zchans' }); if (j.error) return alert(j.error); ZCH = j.channels || []; drawZ(); });
+  drawZ();
 
   // 📅 settings
   const saveCfg = async () => {
@@ -263,7 +336,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
 
   // 📋 the list
-  const ST = { dup: '🛑 Copy — not posted again', new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 In Buffer — scheduled', posted: '✅ Posted', error: '⚠️ Problem' };
+  const ST = { dup: '🛑 Copy — not posted again', new: '💤 Stored — title is written about 1 day before its time', ask: '✍️ Waiting for your agent to write the title', ready: '📅 Waiting for its time', sent: '📤 Scheduled (Buffer / Zernio)', posted: '✅ Posted', error: '⚠️ Problem' };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
   const render = (list) => {
@@ -271,14 +344,14 @@ page_start('Auto Upload', 'bpost', $admin);
     $('bpList').innerHTML = list.length ? list.map((v) => {
       const lock = ['sent', 'posted'].includes(v.status);
       return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
-        <div><div><span class="bp-st st-${v.status}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
+        <div><div>${v.route ? `<span class="bp-rt">▶️ ${esc((ROUTES.find((r) => r.tag === v.route) || { name: '@' + v.route }).name)}</span>` : ''}<span class="bp-st st-${v.status}">${v.status === 'new' && v.ask_agent ? ST.ask : (ST[v.status] || v.status)}</span><small class="muted">${esc(v.name)} · ${(v.size / 1048576).toFixed(1)} MB${v.src ? ' · title by ' + ((v.src === 'agent' ? '🤖 your agent (wrote it itself)' : ({ 'ai-frames': '🧠 AI (watched the video)', 'ai-name': '✨ AI (from the name)', 'built-in': 'hook mix' }[v.src.split('+')[0]] || v.src) + (v.src.includes('+agent') ? ' · edited by 🤖 agent' : ''))) : ''}</small></div>
         <div class="stx muted small" style="margin:4px 0">🕒 ${fmt(v.at)}${v.phone_time ? ` · 📱 on phone ${fmt(v.phone_time)}` : ''} · 📥 received ${fmt(v.added)}</div>
         ${v.status === 'new' ? '' : `<input class="ti" value="${esc(v.title)}" ${lock ? 'readonly' : ''} placeholder="Title">
         <textarea class="de" ${lock ? 'readonly' : ''}>${esc(v.desc)}</textarea>
         <details class="bp-caps"><summary>📘 Facebook / 📸 Instagram captions</summary>
           <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
           <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
-        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : esc(p.st)}</b>`).join(' · ')}</div>` : ''}
+        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
         <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
           <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>

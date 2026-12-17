@@ -18,7 +18,7 @@ const BP_WRITE_BEFORE = 26 * 3600;   // the title is written this long before th
 function bp_cfg(): array
 {
     $c = json_decode((string) (setting_get('bp_cfg') ?? ''), true);
-    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka'], is_array($c) ? $c : []);
+    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka', 'zyt' => ''], is_array($c) ? $c : []);
 }
 function bp_cfg_save(array $c): void
 {
@@ -29,7 +29,54 @@ function bp_cfg_save(array $c): void
         'on' => !empty($c['on']), 'channels' => array_values(array_filter(array_map('strval', (array) ($c['channels'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
         'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
         'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka', 'per_day' => max(1, min(50, (int) ($c['per_day'] ?? 2))),
+        'zyt' => preg_match('/^[A-Za-z0-9_-]{4,64}$/', (string) ($c['zyt'] ?? '')) ? (string) $c['zyt'] : '',
     ]));
+}
+
+// ---------- 🏷 which video goes where (a @tag in the file name) ----------
+/** the extra channels: [[tag, name, zyt (Zernio YouTube channel), buffer (Buffer channel ids, e.g. Facebook + Instagram), times, per_day], …] */
+function bp_routes(): array
+{
+    $r = json_decode((string) (setting_get('bp_routes') ?? '[]'), true);
+    return is_array($r) ? array_values(array_filter($r, 'is_array')) : [];
+}
+function bp_times(array $in): array
+{
+    $times = [];
+    foreach ($in as $t) if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim((string) $t), $m)) $times[] = sprintf('%02d:%02d', $m[1], $m[2]);
+    $times = array_values(array_unique($times)); sort($times);
+    return $times;
+}
+function bp_routes_save(array $in): void
+{
+    $out = []; $seen = [];
+    foreach ($in as $r) {
+        $tag = strtolower(preg_replace('/[^a-z0-9]/i', '', (string) ($r['tag'] ?? '')));
+        if (strlen($tag) < 2 || isset($seen[$tag])) continue;
+        $seen[$tag] = 1;
+        $out[] = ['tag' => mb_substr($tag, 0, 15), 'name' => mb_substr(trim((string) ($r['name'] ?? '')) ?: ucfirst($tag), 0, 40),
+                  'zyt' => preg_match('/^[A-Za-z0-9_-]{4,64}$/', (string) ($r['zyt'] ?? '')) ? (string) $r['zyt'] : '',
+                  'buffer' => array_values(array_filter(array_map('strval', (array) ($r['buffer'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
+                  'times' => bp_times((array) ($r['times'] ?? [])) ?: ['12:00', '19:00'], 'per_day' => max(1, min(50, (int) ($r['per_day'] ?? 2)))];
+    }
+    setting_set('bp_routes', json_encode($out, JSON_UNESCAPED_UNICODE));
+}
+/** "penalty battle @nova.mp4" → "nova" (a known tag), else "" = the main channel */
+function bp_route_tag(string $name): string
+{
+    if (!preg_match_all('/@([a-z0-9]{2,15})/i', $name, $m)) return '';
+    $known = array_column(bp_routes(), 'tag');
+    foreach ($m[1] as $t) if (in_array(strtolower($t), $known, true)) return strtolower($t);
+    return '';
+}
+/** one route with everything Auto Upload needs (the main one comes from the settings above) */
+function bp_route(string $tag): array
+{
+    if ($tag !== '') foreach (bp_routes() as $r) if ($r['tag'] === $tag) return $r + ['fallback' => false];
+    $c = bp_cfg();
+    $nm = 'Main channel';
+    foreach (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [] as $ch) if ($ch['service'] === 'youtube' && in_array($ch['id'], $c['channels'], true)) { $nm = $ch['name']; break; }
+    return ['tag' => '', 'name' => $nm, 'zyt' => $c['zyt'], 'buffer' => $c['channels'], 'times' => $c['times'], 'per_day' => $c['per_day'], 'fallback' => true];
 }
 function bp_key(): string { return (string) (setting_get('buffer_key') ?? ''); }
 function bp_token(): string
@@ -56,6 +103,7 @@ function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.
 function bp_clean_name(string $n): string
 {
     $n = preg_replace('/\.[a-z0-9]{2,4}$/i', '', $n);
+    $n = preg_replace('/@[a-z0-9]{2,15}\b/i', ' ', $n);   // the channel tag is not part of what the video is about
     $n = preg_replace('/\[[^\]]*\]|\bNew[ _]?Project\b|\bUntitled\b|\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
     $n = preg_replace('/\s+[-–—]\s+|\s*\|\s*/u', ' — ', $n);          // "flag race - brazil vs argentina" keeps its " — " (game — what happens)
     $n = preg_replace('/(?<! )[-–](?! )|_|\./u', ' ', $n);
@@ -96,7 +144,7 @@ function bp_add(string $id, string $ext, string $name, int $size, int $phoneTime
 {
     if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
     $l = bp_list();
-    $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(),
+    $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(), 'route' => bp_route_tag($name),
             'fp' => bp_fp(bp_dir('videos') . "/{$id}.{$ext}"), 'phone_time' => $phoneTime,
             'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
     bp_save($l);
@@ -248,17 +296,19 @@ function bp_write(array &$v, array $jpgs = []): void
 
 // ---------- 📅 times ----------
 /** the next free time slot (your times of the day, Bangladesh time), one video per slot */
-function bp_next_slot(array $taken): int
+function bp_next_slot(array $taken, string $route = ''): int
 {
-    $c = bp_cfg(); $tz = new DateTimeZone($c['tz']);
+    $R = bp_route($route); $tz = new DateTimeZone('Asia/Dhaka');
     $now = time() + 15 * 60;   // at least 15 minutes from now
-    $perDay = bp_day_counts(array_keys($taken));
+    $perDay = bp_day_counts(array_keys(array_filter($taken, fn ($r) => (string) $r === $route)));   // 📅 each channel has its own videos-per-day
     for ($d = 0; $d < 400; $d++) {
         $day = (new DateTime('@' . ($now + $d * 86400)))->setTimezone($tz)->format('Y-m-d');
-        if (($perDay[$day] ?? 0) >= $c['per_day']) continue;   // 📅 this day already has its videos
-        foreach ($c['times'] as $t) {
+        if (($perDay[$day] ?? 0) >= $R['per_day']) continue;   // this day already has its videos
+        foreach ($R['times'] as $t) {
             $ts = (new DateTime("{$day} {$t}", $tz))->getTimestamp();
-            if ($ts >= $now && !isset($taken[$ts])) return $ts;
+            if ($ts < $now) continue;
+            $near = false; foreach (array_keys($taken) as $o) if (abs($o - $ts) < 30 * 60) { $near = true; break; }   // Facebook / Instagram: never two videos within 30 min
+            if (!$near) return $ts;
         }
     }
     return $now + 3600;
@@ -272,11 +322,11 @@ function bp_day_counts(array $stamps): array
     return $out;
 }
 
-/** the video times of the list (for the per-day limit) */
+/** the video times of the list (for the per-day limit): [timestamp => route tag] */
 function bp_taken(array $l, string $except = ''): array
 {
     $t = [];
-    foreach ($l as $v) if ($v['at'] && $v['id'] !== $except && !in_array($v['status'], ['error'], true)) $t[(int) $v['at']] = 1;
+    foreach ($l as $v) if ($v['at'] && $v['id'] !== $except && !in_array($v['status'], ['error', 'dup'], true)) $t[(int) $v['at']] = (string) ($v['route'] ?? '');
     return $t;
 }
 
@@ -354,9 +404,10 @@ function bp_tick(int $budget = 40): array
     $got = bp_scan_inbox(); if ($got) $log[] = "📥 {$got} new video(s)";
     $c = bp_cfg(); $l = bp_list();
     $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
-    $useCh = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $c['channels'], true)));
-    $taken = []; foreach ($l as $v) if ($v['at']) $taken[(int) $v['at']] = 1;
+    $taken = bp_taken($l);
+    $zOk = function_exists('zn_key') && zn_key() !== '';
     foreach ($l as &$v) {
+        $rt = (string) ($v['route'] ?? ''); $R = bp_route($rt);
         if (time() - $t0 > $budget) break;
         // 🛑 never the same video twice: an older copy (same bytes / same name + size) that is not a failed one wins
         if (in_array($v['status'], ['new', 'ready'], true)) {
@@ -372,7 +423,7 @@ function bp_tick(int $budget = 40): array
             @unlink(bp_file($v)); $v['gone'] = true; bp_log_dup($v['name'], $d); $log[] = "🛑 failed copy stopped: {$v['name']}"; continue;
         }
         // 1) a time slot (videos wait in the line — the per-day limit decides the day)
-        if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; }
+        if (in_array($v['status'], ['new', 'ready'], true) && !$v['at']) { $v['at'] = bp_next_slot($taken, $rt); $taken[$v['at']] = $rt; }
         // 2) title + description — written only about a day before its time, so it uses the newest learning (what is going viral now)
         //    ✍️ when the agent writes the titles: it gets 2 days before the time; if it has not written one 25 h before, Auto Upload writes it
         $byAgent = function_exists('ag_writes_titles') && ag_writes_titles();
@@ -385,13 +436,20 @@ function bp_tick(int $budget = 40): array
             bp_write($v, $jpgs); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}";
         }
         // 3) to Buffer, when it is within the next 24 h (keeps the Buffer queue short) and the switch is on
-        if ($v['status'] === 'ready' && $c['on'] && $useCh && $v['at'] - time() < 86400) {
-            if ($v['at'] < time() + 5 * 60) { $v['at'] = bp_next_slot($taken); $taken[$v['at']] = 1; continue; }   // missed its time → the next free slot
-            $errs = [];
-            $lim = bp_limits(array_column($useCh, 'id'), (int) $v['at']) ?? [];
-            foreach ($useCh as $ch) {
-                if (!empty($v['posts'][$ch['id']]['id']) || ($v['posts'][$ch['id']]['st'] ?? '') === 'limit') continue;
-                if (!empty($lim[$ch['id']]['full'])) {   // Buffer's daily limit for this channel is reached that day → this video skips that channel
+        $vCh = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $R['buffer'], true)));   // this video's Buffer channels
+        $zyt = $zOk ? (string) $R['zyt'] : '';
+        if ($v['status'] === 'ready' && $c['on'] && ($vCh || ($zyt !== '' && !$R['fallback'])) && $v['at'] - time() < 86400) {
+            if ($v['at'] < time() + 5 * 60) { unset($taken[(int) $v['at']]); $v['at'] = bp_next_slot($taken, $rt); $taken[$v['at']] = $rt; continue; }   // missed its time → the next free slot
+            $errs = []; $toZ = !$R['fallback'] && $zyt !== '';   // a Zernio-only channel always goes through Zernio
+            $lim = $vCh ? (bp_limits(array_column($vCh, 'id'), (int) $v['at']) ?? []) : [];
+            foreach ($vCh as $ch) {
+                if (!empty($v['posts'][$ch['id']]['id']) || in_array($v['posts'][$ch['id']]['st'] ?? '', ['limit', 'zernio'], true)) continue;
+                if (!empty($lim[$ch['id']]['full'])) {   // Buffer's daily limit for this channel is reached that day
+                    if ($ch['service'] === 'youtube' && $R['fallback'] && $zyt !== '') {   // ↪ the main YouTube goes through Zernio instead
+                        $v['posts'][$ch['id']] = ['id' => '', 'svc' => 'youtube', 'name' => $ch['name'], 'st' => 'zernio'];
+                        $toZ = true; $log[] = "↪ {$ch['name']}: Buffer limit full — through Zernio";
+                        continue;
+                    }
                     $v['posts'][$ch['id']] = ['id' => '', 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'limit'];
                     $log[] = "⛔ {$ch['name']}: daily limit ({$lim[$ch['id']]['limit']}) reached — skipped";
                     continue;
@@ -400,23 +458,28 @@ function bp_tick(int $budget = 40): array
                 if ($pid) $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
                 else $errs[] = "{$ch['name']}: {$err}";
             }
+            if ($toZ && empty($v['posts']['zn:' . $zyt]['id'])) {   // ▶️ YouTube through Zernio (once per video and channel)
+                [$pid, $err] = zn_create($v, $zyt);
+                if ($pid) $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio'];
+                else $errs[] = zn_chan_name($zyt) . ": {$err}";
+            }
             if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
-            else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 sent to Buffer: {$v['title']}"; }
+            else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
         }
         // 4) after its time: did every platform post it? then delete the file
         if ($v['status'] === 'sent' && time() > $v['at'] + 10 * 60) {
             $all = true;
             foreach ($v['posts'] as $cid => &$p) {
-                if (in_array($p['st'], ['sent', 'error', 'limit'], true)) continue;
-                $s = bp_post_status($p['id']);
-                if ($s) $p['st'] = $s;
+                if (in_array($p['st'], ['sent', 'error', 'limit', 'zernio'], true)) continue;
+                if (($p['via'] ?? '') === 'zernio') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
+                else { $s = bp_post_status($p['id']); if ($s) $p['st'] = $s; }
                 if (!in_array($p['st'], ['sent', 'error', 'limit'], true)) $all = false;
             }
             unset($p);
             if ($all || time() > $v['at'] + 3 * 86400) {
-                $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit'], true));
+                $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit', 'zernio'], true));
                 $v['status'] = $bad ? 'error' : 'posted';
-                if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer)';
+                if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer / Zernio)';
                 @unlink(bp_file($v)); $v['gone'] = true; $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
             }
         }

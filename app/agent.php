@@ -141,9 +141,10 @@ function ag_read(string $name, array $in): string
             $lim = bp_limits(array_column($use, 'id')) ?? [];
             $vids = array_map(fn ($v) => ['id' => $v['id'], 'file' => $v['name'], 'topic' => $v['about'], 'status' => $v['status'], 'WRITE_ITS_TITLE_NOW' => $v['status'] === 'new' && !empty($v['ask_agent']), 'title' => $v['title'], 'description' => mb_substr($v['desc'], 0, 400), 'facebook_caption' => mb_substr((string) ($v['fb'] ?? ''), 0, 300), 'instagram_caption' => mb_substr((string) ($v['ig'] ?? ''), 0, 300),
                 'made_on_phone' => !empty($v['phone_time']) ? date('Y-m-d H:i', (int) $v['phone_time']) : null, 'received' => date('Y-m-d H:i', (int) $v['added']), 'fingerprint' => (string) ($v['fp'] ?? ''), 'size_mb' => round($v['size'] / 1048576, 1),
-                'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'time_for_viewers' => $v['at'] ? ag_viewer_time((int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err'], 'COPY_OF' => ($tw = bp_twin(bp_list(), $v)) ? $tw['id'] . ' (' . $tw['status'] . ')' : null], array_slice(array_reverse(bp_list()), 0, 25));
+                'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'time_for_viewers' => $v['at'] ? ag_viewer_time((int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err'], 'youtube_channel' => bp_route((string) ($v['route'] ?? ''))['name'], 'COPY_OF' => ($tw = bp_twin(bp_list(), $v)) ? $tw['id'] . ' (' . $tw['status'] . ')' : null], array_slice(array_reverse(bp_list()), 0, 25));
             return $j(['now' => date('Y-m-d H:i') . ' Bangladesh', 'viewers_clock' => ag_clock(ag_cfg()['audience']), 'auto_upload_on' => $c['on'], 'videos_per_day_max' => $c['per_day'], 'posting_times' => $c['times'], 'posting_times_for_viewers' => array_map(fn ($t) => $t . ' BD = ' . ag_viewer_time(strtotime('tomorrow ' . $t)), $c['times']), 'youtube_as' => $c['yt_type'],
                 'channels' => array_map(fn ($ch) => ['name' => $ch['name'], 'service' => $ch['service'], 'today' => isset($lim[$ch['id']]) ? $lim[$ch['id']]['used'] . '/' . ($lim[$ch['id']]['limit'] ?? 'unlimited') : '?'], $use),
+                'channel_routes' => array_map(fn ($r) => ['file_tag' => $r['tag'] === '' ? '(no tag)' : '@' . $r['tag'], 'youtube_channel' => $r['name'], 'youtube_through' => $r['fallback'] ? 'Buffer (Zernio when Buffer\'s YouTube limit is full' . ($r['zyt'] ? '' : ' — not set') . ')' : 'Zernio', 'posting_times' => $r['times'], 'videos_per_day_max' => $r['per_day']], array_merge([bp_route('')], array_map(fn ($r) => bp_route($r['tag']), bp_routes()))),
                 'videos' => $vids, 'copies_stopped' => array_slice(json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: [], 0, 10),
                 'title_settings' => tg_cfg(), 'ai_for_titles' => ai_ready()]);
         case 'growth_report':
@@ -194,8 +195,9 @@ function ag_do(string $name, array $in): array
             if (isset($in['instagram'])) $l[$k]['ig'] = mb_substr(trim((string) $in['instagram']), 0, 2100);
             if (isset($in['time'])) {
                 $ts = strtotime((string) $in['time']); if (!$ts || $ts < time() + 1200) return [false, 'Time must be at least 20 minutes from now.'];
-                $cnt = bp_day_counts(array_keys(bp_taken($l, $l[$k]['id'])))[date('Y-m-d', $ts)] ?? 0;
-                if ($cnt >= bp_cfg()['per_day']) return [false, 'That day already has ' . $cnt . ' video(s) — the owner allows ' . bp_cfg()['per_day'] . ' a day. Choose another day.'];
+                $rt = (string) ($l[$k]['route'] ?? ''); $pd = bp_route($rt)['per_day'];
+                $cnt = bp_day_counts(array_keys(array_filter(bp_taken($l, $l[$k]['id']), fn ($r) => $r === $rt)))[date('Y-m-d', $ts)] ?? 0;
+                if ($cnt >= $pd) return [false, 'That day already has ' . $cnt . ' video(s) for ' . bp_route($rt)['name'] . ' — the owner allows ' . $pd . ' a day. Choose another day.'];
                 $l[$k]['at'] = $ts;
             }
             if ($l[$k]['status'] === 'new' && $l[$k]['title'] !== '') $l[$k]['status'] = 'ready';
@@ -208,7 +210,8 @@ function ag_do(string $name, array $in): array
             if ($d = bp_twin($l, $l[$k])) return [false, "NOT retried: this is a COPY of {$d['id']} (\"" . ($d['title'] ?: $d['name']) . "\", status {$d['status']}). That one is the real video. Skip this copy — never ask the owner to upload it again."];
             $l[$k]['status'] = $l[$k]['title'] !== '' ? 'ready' : 'new'; $l[$k]['tries'] = 0; $l[$k]['err'] = ''; if ($l[$k]['at'] < time() + 600) $l[$k]['at'] = 0; bp_save($l); return [true, 'It will be sent again at its next time.'];
         case 'skip_video':
-            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '') bp_gql('mutation D($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
+            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation D($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
             @unlink(bp_file($l[$k])); unset($l[$k]); bp_save($l); return [true, 'Removed.'];
         case 'set_brain_mode':
             gb_cfg_save(['mode' => ($in['mode'] ?? '') === 'suggest' ? 'suggest' : 'auto']); return [true, 'Done.'];
@@ -233,7 +236,7 @@ function ag_system(bool $watch): string
         . ($c['writer'] ? "- YOU WRITE EVERY TITLE YOURSELF (the owner switched off the generator for you). Videos marked WRITE_ITS_TITLE_NOW need, with edit_video: a YouTube title, a YouTube description that ends with 5-8 hashtags, a Facebook caption and an Instagram caption — each in the style that works on THAT platform (growth_report → by_platform shows the best titles and hashtags per platform). Before writing, study growth_report and post_numbers: which titles, words, lengths, emojis and hashtags got the most views on THIS channel — then write a NEW title in that winning style (never copy one). Use the topic from the file name (game — what happens). Description: 2-3 short lines with search words + a question for the comments + hashtags (always #shorts, the game type, and the best hashtags from the data).\n" : '')
         . "- Titles: global English, 100% curiosity hook, family friendly, true to the video, short when the learned data says short works. Never misleading, never copy a title that was already used.\n"
         . "- You MAY do by yourself: " . ($may ? implode('; ', $may) : 'nothing') . ". These need the owner's Yes (they become a card): " . ($ask ? implode('; ', $ask) : 'nothing') . ".\n"
-        . "- The owner decides how many videos go out a day (videos_per_day_max). Never go over it; extra videos wait for the next days. Buffer Free allows 1 YouTube post a day.\n"
+        . "- The owner decides how many videos go out a day (videos_per_day_max). Never go over it; extra videos wait for the next days. Buffer Free allows 1 YouTube post a day; when a Zernio channel is set for the main YouTube, extra videos go through Zernio. Each YouTube channel (channel_routes) has its own times and videos-per-day; a video goes to ONE YouTube channel only (decided by the @tag in its file name) and to Facebook + Instagram.\n"
         . "STRICT RULES (mistakes you must not make):\n"
         . "- NEVER let the same video go out twice. Compare videos: same fingerprint, or same file name + size, or made_on_phone at the same minute = the SAME video. Auto Upload stops copies by itself (status dup / copies_stopped), but if you see two waiting copies, skip the newer one. A video already sent to Buffer (status sent) is done — never post it again, never touch it. If a video has COPY_OF set, it is a copy: never retry it, never tell the owner to upload it again — say it is a copy of that id (skip it if asked).\n"
             . "- A FAILED video: before suggesting to upload it again, check that no other video has the same file name / topic. Uploading a copy again = a duplicate post.\n"
