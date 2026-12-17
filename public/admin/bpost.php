@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'chans') { $r = bp_channels(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('bp_chans', json_encode($r['channels'])); $json(['ok' => true, 'channels' => $r['channels']]); }
     if ($do === 'cfg') {
         bp_cfg_save(['on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => preg_split('/[\s,]+/', (string) ($_POST['times'] ?? '')),
-                     'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids'])]);
+                     'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids']), 'per_day' => (int) ($_POST['per_day'] ?? 2)]);
         $json(['ok' => true, 'cfg' => bp_cfg()]);
     }
     if ($do === 'up_begin') {   // ⬆ upload in pieces (big videos from a phone)
@@ -115,7 +115,10 @@ page_start('Auto Upload', 'bpost', $admin);
 
 <section class="card">
   <h2>📅 2 · When &amp; how</h2>
-  <label class="field"><span>Times of the day (Bangladesh time) — one video per time</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
+  <?php $wait = count(array_filter(bp_list(), fn ($v) => in_array($v['status'], ['new', 'ready'], true))); ?>
+  <label class="field"><span>📅 Videos per day <small class="muted">(the rest wait in the line for the next days)</small></span><input id="bpPerDay" type="number" min="1" max="50" value="<?= (int) $cfg['per_day'] ?>" style="max-width:110px"></label>
+  <p class="muted small" style="margin-top:-4px">Waiting now: <b><?= $wait ?></b> video(s) → enough for about <b><?= $cfg['per_day'] ? (int) ceil($wait / $cfg['per_day']) : 0 ?></b> day(s). Buffer Free: YouTube 1 a day — a 2nd video that day goes to Facebook + Instagram only.</p>
+  <label class="field"><span>Times of the day (Bangladesh time) — the videos of a day use the first free times</span><input id="bpTimes" value="<?= e(implode(', ', $cfg['times'])) ?>" placeholder="10:00, 16:00, 21:00"></label>
   <div class="bp-row">
     <label class="field" style="flex:1"><span>YouTube as</span><select id="bpYt"><option value="short" <?= $cfg['yt_type'] === 'short' ? 'selected' : '' ?>>Shorts</option><option value="regularVideo" <?= $cfg['yt_type'] === 'regularVideo' ? 'selected' : '' ?>>Normal video</option></select></label>
   </div>
@@ -201,11 +204,11 @@ page_start('Auto Upload', 'bpost', $admin);
   // 📅 settings
   const saveCfg = async () => {
     const chosen = [...document.querySelectorAll('#bpChans input:checked')].map((c) => c.value);
-    const j = await post({ do: 'cfg', on: $('bpOn').checked ? 1 : '', channels: JSON.stringify(chosen), times: $('bpTimes').value, frames: $('bpFrames').checked ? 1 : '', yt_type: $('bpYt').value, kids: $('bpKids').checked ? 1 : '' });
+    const j = await post({ do: 'cfg', on: $('bpOn').checked ? 1 : '', channels: JSON.stringify(chosen), times: $('bpTimes').value, per_day: $('bpPerDay').value, frames: $('bpFrames').checked ? 1 : '', yt_type: $('bpYt').value, kids: $('bpKids').checked ? 1 : '' });
     if (j.error) return alert(j.error); CFG = j.cfg; $('bpTimes').value = CFG.times.join(', '); $('bpCfgMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpCfgMsg').textContent = ''; }, 1500);
   };
   $('bpCfgSave').addEventListener('click', saveCfg);
-  ['bpYt', 'bpFrames', 'bpKids'].forEach((id) => $(id).addEventListener('change', saveCfg));
+  ['bpYt', 'bpFrames', 'bpKids', 'bpPerDay'].forEach((id) => $(id).addEventListener('change', saveCfg));
   $('bpOn').addEventListener('change', async () => {
     if ($('bpOn').checked && (!CH.length || !document.querySelector('#bpChans input:checked'))) { alert('First save your Buffer key and tick at least one channel.'); $('bpOn').checked = false; return; }
     await saveCfg(); $('bpOnTxt').textContent = $('bpOn').checked ? '🟢 Auto Upload is ON' : '⚪ Auto Upload is OFF';

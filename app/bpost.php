@@ -17,7 +17,7 @@ const BP_EXT = ['mp4', 'mov', 'm4v', 'webm'];
 function bp_cfg(): array
 {
     $c = json_decode((string) (setting_get('bp_cfg') ?? ''), true);
-    return array_merge(['on' => false, 'channels' => [], 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka'], is_array($c) ? $c : []);
+    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka'], is_array($c) ? $c : []);
 }
 function bp_cfg_save(array $c): void
 {
@@ -27,7 +27,7 @@ function bp_cfg_save(array $c): void
     setting_set('bp_cfg', json_encode([
         'on' => !empty($c['on']), 'channels' => array_values(array_filter(array_map('strval', (array) ($c['channels'] ?? [])), fn ($x) => preg_match('/^[A-Za-z0-9_-]{4,64}$/', $x))),
         'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
-        'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka',
+        'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka', 'per_day' => max(1, min(50, (int) ($c['per_day'] ?? 2))),
     ]));
 }
 function bp_key(): string { return (string) (setting_get('buffer_key') ?? ''); }
@@ -188,14 +188,32 @@ function bp_next_slot(array $taken): int
 {
     $c = bp_cfg(); $tz = new DateTimeZone($c['tz']);
     $now = time() + 15 * 60;   // at least 15 minutes from now
-    for ($d = 0; $d < 120; $d++) {
+    $perDay = bp_day_counts(array_keys($taken));
+    for ($d = 0; $d < 400; $d++) {
         $day = (new DateTime('@' . ($now + $d * 86400)))->setTimezone($tz)->format('Y-m-d');
+        if (($perDay[$day] ?? 0) >= $c['per_day']) continue;   // 📅 this day already has its videos
         foreach ($c['times'] as $t) {
             $ts = (new DateTime("{$day} {$t}", $tz))->getTimestamp();
             if ($ts >= $now && !isset($taken[$ts])) return $ts;
         }
     }
     return $now + 3600;
+}
+
+/** how many videos each day (Bangladesh date) already has: ['2026-12-18' => 2, …] */
+function bp_day_counts(array $stamps): array
+{
+    $out = [];
+    foreach ($stamps as $ts) if ($ts > 0) { $d = date('Y-m-d', (int) $ts); $out[$d] = ($out[$d] ?? 0) + 1; }
+    return $out;
+}
+
+/** the video times of the list (for the per-day limit) */
+function bp_taken(array $l, string $except = ''): array
+{
+    $t = [];
+    foreach ($l as $v) if ($v['at'] && $v['id'] !== $except && !in_array($v['status'], ['error'], true)) $t[(int) $v['at']] = 1;
+    return $t;
 }
 
 // ---------- 🔌 Buffer ----------
