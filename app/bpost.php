@@ -338,27 +338,44 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
     if ($c['provider'] === 'anthropic') {
         $content = array_map(fn ($b) => ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => $b]], $jpgs);
         $content[] = ['type' => 'text', 'text' => $text];
-        [$code, $j] = yt_http('POST', 'https://api.anthropic.com/v1/messages', ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
-            json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $content]]]), 40);
-        $ok = $code === 200 && isset($j['content'][0]['text']);
+        [$code, $j, $raw] = yt_http('POST', 'https://api.anthropic.com/v1/messages', ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
+            json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $content]]]), 60);
+        $txt = bp_ai_answer($j);
+        $ok = $code === 200 && $txt !== '';
         if (ai_ready()) ai_add_usage((int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
         elseif ($ok) ag_cost(['provider' => 'anthropic', 'model' => $model, 'custom_model' => ''], (int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0));
-        if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j);
-        return $ok ? (string) $j['content'][0]['text'] : null;
+        if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j, (string) $raw);
+        return $ok ? $txt : null;
     }
     $content = [['type' => 'text', 'text' => $text]];
     foreach ($jpgs as $b) $content[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . $b, 'detail' => 'low']];
-    [$code, $j] = yt_http('POST', $url, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
-        json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 40);
-    $ok = $code === 200 && isset($j['choices'][0]['message']['content']);
+    [$code, $j, $raw] = yt_http('POST', $url, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+        json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 60);
+    $txt = bp_ai_answer($j);
+    $ok = $code === 200 && $txt !== '';
     if (ai_ready()) ai_add_usage((int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
     elseif ($ok) ag_cost(ag_cfg(), (int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0));
-    if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j);
-    return $ok ? (string) $j['choices'][0]['message']['content'] : null;
+    if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j, (string) $raw);
+    return $ok ? $txt : null;
 }
-function bp_ai_errtxt(int $code, $j): string
+/** the text of an AI answer, whatever shape it has (Claude blocks · OpenAI string · a list of parts) */
+function bp_ai_answer($j): string
+{
+    if (!is_array($j)) return '';
+    $t = '';
+    if (isset($j['content']) && is_array($j['content'])) foreach ($j['content'] as $b) if (is_array($b) && ($b['type'] ?? '') === 'text') $t .= (string) $b['text'];
+    $m = $j['choices'][0]['message']['content'] ?? null;
+    if (is_string($m)) $t .= $m;
+    elseif (is_array($m)) foreach ($m as $b) $t .= is_array($b) ? (string) ($b['text'] ?? '') : (string) $b;
+    return trim($t);
+}
+function bp_ai_errtxt(int $code, $j, string $raw = ''): string
 {
     $m = is_array($j) ? ($j['error']['message'] ?? $j['error'] ?? $j['message'] ?? '') : '';
+    if ($code === 200) {   // it answered, but with no text: say what came back
+        $why = (string) ($j['choices'][0]['finish_reason'] ?? $j['stop_reason'] ?? '');
+        return 'HTTP 200 but no text in the answer' . ($why !== '' ? " ({$why})" : '') . ' — ' . mb_substr(preg_replace('/"data":"[^"]{40,}"/', '"data":"…"', $raw), 0, 160);
+    }
     return ($code ? "HTTP {$code}" : 'no connection') . ($m && is_string($m) ? ' — ' . mb_substr($m, 0, 140) : '');
 }
 
@@ -368,9 +385,19 @@ function bp_describe(array &$v, array $jpgs): bool
     if (!$jpgs || !empty($v['seen'])) return false;
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
         . 'the game type, which countries / flags / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
-        . 'Do not guess anything you cannot see.', 'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 220);
+        . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English"],'
+        . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty"}',
+        'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 500);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
-    $v['seen'] = mb_substr(trim($t), 0, 700); unset($v['seen_err']);
+    $r = preg_match('/\{.*\}/s', $t, $m) ? json_decode($m[0], true) : null;
+    $clean = fn ($a) => array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 40), (array) $a), fn ($x) => $x !== '' && mb_strlen($x) > 1)));
+    if (is_array($r) && trim((string) ($r['what'] ?? '')) !== '') {
+        $v['seen'] = mb_substr(trim((string) $r['what']), 0, 700);
+        $v['seen_countries'] = array_slice($clean($r['countries'] ?? []), 0, 12);
+        $v['seen_names'] = array_slice($clean($r['names'] ?? []), 0, 6);
+        $v['seen_winner'] = mb_substr(trim((string) ($r['winner'] ?? '')), 0, 40);
+    } else $v['seen'] = mb_substr(trim($t), 0, 700);
+    unset($v['seen_err']);
     return true;
 }
 
@@ -390,15 +417,17 @@ function bp_write(array &$v, array $jpgs = []): bool
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
     $game = bp_game((string) $v['about']);
-    $tags = tg_tags($game, $tg);   // my own hashtags (+ the game's own set when auto is on)
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
-    if ($P) { $drop = array_flip($P['drop_tags']); $tags = array_values(array_unique(array_merge(array_filter($tags, fn ($h) => !isset($drop[mb_strtolower($h)])), $P['add_tags']))); }
+    $tags = bp_hashtags($v, $game, $tg, [], $P);
+    $cs = (array) ($v['seen_countries'] ?? []); $ns = (array) ($v['seen_names'] ?? []);
     if (bp_ai_ok()) {
         $aud = function_exists('ag_cfg') ? (AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide English-speaking audience') : 'a worldwide English-speaking audience';
         $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for ' . $aud . ' (English). '
             . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
             . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
-            . 'then a line asking viewers to comment. Hashtags: 5 relevant hashtags (lowercase, no spaces). '
+            . 'then a line asking viewers to comment. SEO: the FIRST line of the description must hold the main search words (the game name, football / soccer, and the countries or names in the video), '
+            . 'and every country seen in the video must be named once in the description, naturally. '
+            . 'Hashtags: one hashtag for EACH country seen (e.g. #brazil), one for each name clearly written on screen, plus 2-3 football / soccer keyword hashtags (lowercase, no spaces). '
             . 'ALSO write one caption for each other platform, in the style that works THERE: '
             . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
             . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge, then 6-10 hashtags at the end. '
@@ -406,16 +435,17 @@ function bp_write(array &$v, array $jpgs = []): bool
             . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…"}.';
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
-        $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
+        $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
+            . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
+            . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
         $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400) : null;
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
         $jpgsFailed = !$txt;
         if (!$txt) $txt = bp_text($sys, $user, 1400, 45);   // no pictures, or the model cannot see pictures → from the name
         if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
-            $all = array_merge($tags, array_map(fn ($h) => '#' . ltrim(preg_replace('/[^\p{L}\p{N}_#]/u', '', (string) $h), '#'), (array) ($r['hashtags'] ?? [])));
-            $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
+            $all = bp_hashtags($v, $game, $tg, (array) ($r['hashtags'] ?? []), $P);
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
-            $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', array_slice($all, 0, 10));
+            $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
             $v['ig'] = mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2100);
             $v['src'] = ($jpgs && !$jpgsFailed || !empty($v['seen']) ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
@@ -432,12 +462,31 @@ function bp_write(array &$v, array $jpgs = []): bool
     $words = $v['about'] !== '' ? ucwords($v['about']) : '';
     if ($words !== '' && !$short) $t = mb_substr($words, 0, 50) . ' — ' . $t;
     $v['title'] = mb_substr($t, 0, 95);
-    $kw = $words !== '' ? "{$words} 🎬" . ($game !== '' ? ' — ' . tg_games()[$game][1] . ' race to the prize. ' . tg_games()[$game][3] . ' wins?' : '') . "\n" : '';
+    $kw = ($cs ? implode(' vs ', array_slice($cs, 0, 8)) . " ⚽\n" : '') . ($words !== '' ? "{$words} 🎬" . ($game !== '' ? ' — ' . tg_games()[$game][1] . ' race to the prize. ' . tg_games()[$game][3] . ' wins?' : '') . "\n" : '');
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
     $v['fb'] = $t . "\n" . ($words !== '' ? $words . ' — ' : '') . "who do you think wins? 👇\n" . implode(' ', array_slice($tags, 0, 3));
     $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', array_slice(array_unique(array_merge($tags, ['#reels', '#gaming', '#challenge', '#viral'])), 0, 10));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
     return false;
+}
+
+/** #️⃣ hashtags for SEO, most important first (YouTube ignores ALL hashtags when there are more than 15):
+ *  #shorts · the game · every country seen · names clearly on screen · football keywords · the AI's own · my own (Title Generator) */
+function bp_hashtags(array $v, string $game, array $tg, array $ai = [], array $P = []): array
+{
+    $h = fn ($t) => '#' . mb_strtolower(preg_replace('/[^\p{L}\p{N}_]/u', '', (string) $t));
+    $own = tg_tags($game, ['autotag' => false] + $tg);                       // my own hashtags
+    $auto = $tg['autotag'] ? tg_tags($game, ['tags' => ''] + $tg) : [];      // #shorts #football … + the game's set
+    $first = $auto ? ['#shorts'] : [];
+    if ($game !== '') $first[] = '#' . $game;
+    foreach ((array) ($v['seen_countries'] ?? []) as $c) $first[] = $h($c);
+    foreach ((array) ($v['seen_names'] ?? []) as $n) $first[] = $h($n);
+    $kw = $auto ? ['#football', '#soccer'] : [];
+    $all = array_merge($first, $kw, array_map($h, $ai), array_slice($auto, 0, 6), $P['add_tags'] ?? [], $own);
+    $drop = array_flip(array_map('mb_strtolower', $P['drop_tags'] ?? []));
+    $out = [];
+    foreach ($all as $t) { $k = mb_strtolower($t); if (mb_strlen($t) < 3 || isset($out[$k]) || isset($drop[$k])) continue; $out[$k] = $t; }
+    return array_slice(array_values($out), 0, 15);
 }
 
 /** which game a file name is about ('player kick' → 'playerkick'), '' when none */
