@@ -33,8 +33,14 @@ function zs_pull(): array
         $d['raw'] = $raw;
         $daily[$ch['id']] = $d;
         // every video of the channel (also the ones not posted through Zernio)
-        [$c2, $j2] = zn_api('GET', '/analytics?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&fromDate=' . $from . '&limit=100');
-        if ($c2 === 200) foreach ((array) ($j2['posts'] ?? []) as $p) {
+        $got = []; $seenIds = [];
+        for ($pg = 1; $pg <= 5; $pg++) {
+            [$c2, $j2] = zn_api('GET', '/analytics?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&fromDate=' . $from . '&limit=100&page=' . $pg);
+            if ($c2 !== 200) break;
+            $new = 0; foreach ((array) ($j2['posts'] ?? []) as $p) { $pid = (string) ($p['_id'] ?? $p['id'] ?? md5(json_encode($p))); if (isset($seenIds[$pid])) continue; $seenIds[$pid] = 1; $got[] = $p; $new++; }
+            if ($new < 100) break;
+        }
+        foreach ($got as $p) {
             $pa = null; foreach ((array) ($p['platformAnalytics'] ?? []) as $x) if (($x['platform'] ?? '') === 'youtube') $pa = $x;
             $a = (array) ($pa['analytics'] ?? $p['analytics'] ?? []);
             $title = trim(strtok(zc_plain((string) ($p['content'] ?? '')), "\n") ?: '');
@@ -93,7 +99,7 @@ function zs_gain(int $from, int $to, ?array $S = null): ?array
 /** everything the 📈 Overview needs for the last $days days (and the $days before, to compare) */
 function zs_view(int $days = 7, string $only = 'all'): array
 {
-    $days = in_array($days, [7, 28, 90], true) ? $days : 7;
+    $days = in_array($days, [7, 30, 90], true) ? $days : 7;
     $daily = zs_load('daily'); $zposts = zs_load('posts'); $bposts = gb_load('posts');
     $ytZernio = (bool) array_filter($daily, fn ($d) => !empty($d['days'])) || (bool) $zposts;
     $ytDaily = (bool) array_filter($daily, fn ($d) => !empty($d['days']));
@@ -175,6 +181,41 @@ function zs_view(int $days = 7, string $only = 'all'): array
             'live' => $live, 'snaps' => count((array) ($S['snaps'] ?? [])),
             'best' => array_slice($best, 0, 5), 'hours' => array_slice($hourAvg, 0, 3, true), 'yt_zernio' => $ytZernio,
             'channels' => array_map(fn ($id, $d) => ['id' => $id, 'name' => $d['name']], array_keys($daily), $daily)];
+}
+
+/** 📊 like the Zernio dashboard and Buffer's Performance table: each video's numbers NOW, added up for the videos posted in the period
+ *  (fresh — not the late daily YouTube numbers) · per channel, against the period before */
+function zs_posts_view(int $days, string $only = 'all'): array
+{
+    $zp = zs_load('posts'); $bp = gb_load('posts'); $daily = zs_load('daily');
+    $rows = [];
+    $add = function (string $key, string $name, string $icon, array $p) use (&$rows, $days) {
+        $age = time() - $p['at']; $side = $age < $days * 86400 ? 'now' : ($age < 2 * $days * 86400 ? 'prev' : null); if (!$side) return;
+        $r = &$rows[$key]; $r['name'] = $name; $r['icon'] = $icon;
+        foreach (['posts' => 1, 'views' => $p['views'], 'likes' => $p['likes'], 'comments' => $p['comments']] as $k => $n) $r[$side][$k] = ($r[$side][$k] ?? 0) + max(0, (int) $n);
+    };
+    foreach ($zp as $p) $add($p['acct'], $p['chan'] . ' · YouTube', '▶️', $p);
+    foreach ($bp as $p) {
+        if ($zp && $p['svc'] === 'youtube') continue;   // YouTube comes from Zernio (every video of the channel)
+        $add($p['svc'], ['youtube' => 'FF T EDITT · YouTube', 'facebook' => 'FF T EDITT · Facebook', 'instagram' => 'ff_t_editt · Instagram'][$p['svc']] ?? $p['svc'], ['youtube' => '▶️', 'facebook' => '📘', 'instagram' => '📸'][$p['svc']] ?? '•',
+             ['at' => (int) $p['sent'], 'views' => (int) ($p['m']['views'] ?? 0), 'likes' => (int) ($p['m']['likes'] ?? 0), 'comments' => (int) ($p['m']['comments'] ?? 0)]);
+    }
+    if ($only !== 'all') $rows = array_filter($rows, fn ($k) => $k === $only || ($only === 'social' && in_array($k, ['facebook', 'instagram'], true)), ARRAY_FILTER_USE_KEY);
+    $chg = fn ($a, $b) => $b > 0 ? round(($a - $b) / $b * 100, 1) : null;
+    $tot = ['now' => [], 'prev' => []];
+    foreach ($rows as $k => &$r) {
+        foreach (['now', 'prev'] as $sd) { $r[$sd] = ($r[$sd] ?? []) + ['posts' => 0, 'views' => 0, 'likes' => 0, 'comments' => 0]; foreach ($r[$sd] as $m => $n) $tot[$sd][$m] = ($tot[$sd][$m] ?? 0) + $n; }
+        $r['eng'] = $r['now']['views'] > 0 ? round(($r['now']['likes'] + $r['now']['comments']) / $r['now']['views'] * 100, 2) : null;
+        $engP = $r['prev']['views'] > 0 ? ($r['prev']['likes'] + $r['prev']['comments']) / $r['prev']['views'] * 100 : 0;
+        $r['chg'] = ['posts' => $chg($r['now']['posts'], $r['prev']['posts']), 'views' => $chg($r['now']['views'], $r['prev']['views']), 'likes' => $chg($r['now']['likes'], $r['prev']['likes']),
+                     'comments' => $chg($r['now']['comments'], $r['prev']['comments']), 'eng' => $r['eng'] !== null && $engP > 0 ? $chg($r['eng'], $engP) : null];
+    }
+    unset($r);
+    uasort($rows, fn ($a, $b) => $b['now']['views'] <=> $a['now']['views']);
+    foreach (['now', 'prev'] as $sd) $tot[$sd] += ['posts' => 0, 'views' => 0, 'likes' => 0, 'comments' => 0];
+    $eng = $tot['now']['views'] > 0 ? round(($tot['now']['likes'] + $tot['now']['comments']) / $tot['now']['views'] * 100, 2) : null;
+    return ['rows' => $rows, 'tot' => $tot, 'eng' => $eng, 'chg' => ['views' => $chg($tot['now']['views'], $tot['prev']['views']), 'likes' => $chg($tot['now']['likes'], $tot['prev']['likes']), 'comments' => $chg($tot['now']['comments'], $tot['prev']['comments']), 'posts' => $chg($tot['now']['posts'], $tot['prev']['posts'])],
+            'zernio_at' => (int) max(array_column($daily, 'at') ?: [0]), 'buffer_at' => (int) (setting_get('gb_pulled') ?? 0)];
 }
 
 /** "↑ উপরে যাচ্ছে" for one line: last third of the period against the first third */

@@ -43,7 +43,7 @@ page_start('Growth Brain', 'gbrain', $admin);
 
 <?php
 $pd = (int) ($_GET['p'] ?? 7); $only = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($_GET['ch'] ?? 'all')) ?: 'all';
-$V = zs_view($pd, $only); $pd = $V['days'];
+$V = zs_view($pd, $only); $pd = $V['days']; $PV = zs_posts_view($pd, $only);
 $bn = fn ($s) => strtr((string) $s, ['0' => '০', '1' => '১', '2' => '২', '3' => '৩', '4' => '৪', '5' => '৫', '6' => '৬', '7' => '৭', '8' => '৮', '9' => '৯']);
 $chip = function ($c) { if ($c === null) return '<span class="gb-ch0">— আগের হিসাব নেই</span>'; return $c > 0 ? '<span class="gb-up">↑ ' . $c . '%</span>' : ($c < 0 ? '<span class="gb-dn">↓ ' . abs($c) . '%</span>' : '<span class="gb-ch0">→ একই</span>'); };
 $hr = fn ($h) => date('g:i A', mktime((int) $h, 0, 0));
@@ -52,11 +52,30 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
 ?>
 <div class="gb-pane" id="t-over">
   <div class="gb-filter">
-    <?php foreach ([7 => '৭ দিন', 28 => '২৮ দিন', 90 => '৯০ দিন'] as $d => $t): ?><a class="<?= $pd === $d ? 'on' : '' ?>" href="?p=<?= $d ?>&ch=<?= e($only) ?>"><?= $t ?></a><?php endforeach; ?>
+    <?php foreach ([7 => '৭ দিন', 30 => '৩০ দিন', 90 => '৯০ দিন'] as $d => $t): ?><a class="<?= $pd === $d ? 'on' : '' ?>" href="?p=<?= $d ?>&ch=<?= e($only) ?>"><?= $t ?></a><?php endforeach; ?>
     <select onchange="location.href='?p=<?= $pd ?>&ch='+this.value"><option value="all">সব চ্যানেল</option><?php foreach ($V['channels'] as $ch): ?><option value="<?= e($ch['id']) ?>" <?= $only === $ch['id'] ? 'selected' : '' ?>>▶️ <?= e($ch['name']) ?></option><?php endforeach; ?><option value="social" <?= $only === 'social' ? 'selected' : '' ?>>📘📸 Facebook + Instagram</option></select>
   </div>
   <?php foreach ($V['series'] as $s) if ($s['err'] !== ''): ?><div class="card gb-warn">⚠️ <b><?= e($s['name']) ?>:</b> <?= e($s['err']) ?><?= $s['reauth'] ? ' — <a href="' . e($s['reauth']) . '" target="_blank" rel="noopener">এখানে চেপে Allow দাও ↗</a>' : '' ?></div><?php endif; ?>
   <?php if (!$V['channels'] && !gb_load('posts')): ?><div class="card">📭 এখনো কোনো হিসাব নেই — উপরে <b>🔄 Update numbers</b> চাপো।</div><?php endif; ?>
+
+  <section class="card gb-perf">
+    <h2>📊 ভিডিওর হিসাব — Zernio আর Buffer যেভাবে দেখায় <span class="muted small">(শেষ <?= $bn($pd) ?> দিনে পোস্ট হওয়া ভিডিওগুলোর এখনকার সংখ্যা · আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></h2>
+    <div class="gb-perf-k">
+      <div><small>👁 ভিউ</small><b><?= number_format($PV['tot']['now']['views']) ?></b><?= $chip($PV['chg']['views'] === null ? null : (int) round($PV['chg']['views'])) ?></div>
+      <div><small>❤️ লাইক</small><b><?= number_format($PV['tot']['now']['likes']) ?></b><?= $chip($PV['chg']['likes'] === null ? null : (int) round($PV['chg']['likes'])) ?></div>
+      <div><small>💬 কমেন্ট</small><b><?= number_format($PV['tot']['now']['comments']) ?></b><?= $chip($PV['chg']['comments'] === null ? null : (int) round($PV['chg']['comments'])) ?></div>
+      <div><small>📈 এনগেজমেন্ট রেট</small><b><?= $PV['eng'] === null ? '—' : $PV['eng'] . '%' ?></b><span class="gb-ch0"><?= $bn($PV['tot']['now']['posts']) ?>টা পোস্ট</span></div>
+    </div>
+    <div class="gb-tbl"><table>
+      <tr><th>চ্যানেল</th><th>পোস্ট</th><th>ভিউ</th><th>লাইক</th><th>কমেন্ট</th><th>এনগেজ.</th></tr>
+      <?php $pc = function ($c) { if ($c === null) return ''; return '<small class="' . ($c > 0 ? 'gb-up' : ($c < 0 ? 'gb-dn' : 'gb-ch0')) . '">' . ($c > 0 ? '↗ +' : ($c < 0 ? '↘ ' : '→ ')) . $c . '%</small>'; };
+      foreach ($PV['rows'] as $r): ?>
+      <tr><td><?= $r['icon'] ?> <?= e($r['name']) ?></td><td><?= number_format($r['now']['posts']) ?> <?= $pc($r['chg']['posts']) ?></td><td><b><?= number_format($r['now']['views']) ?></b> <?= $pc($r['chg']['views']) ?></td>
+        <td><?= number_format($r['now']['likes']) ?> <?= $pc($r['chg']['likes']) ?></td><td><?= number_format($r['now']['comments']) ?> <?= $pc($r['chg']['comments']) ?></td><td><?= $r['eng'] === null ? '—' : $r['eng'] . '%' ?> <?= $pc($r['chg']['eng']) ?></td></tr>
+      <?php endforeach; if (!$PV['rows']): ?><tr><td colspan="6" class="muted small">এই সময়ে কোনো পোস্টের হিসাব নেই।</td></tr><?php endif; ?>
+    </table></div>
+    <p class="muted small" id="gbFresh">🕐 সংখ্যা আনা হয়েছে: YouTube (Zernio) <?= $PV['zernio_at'] ? date('j M g:i A', $PV['zernio_at']) : '—' ?> · Facebook / Instagram (Buffer) <?= $PV['buffer_at'] ? date('j M g:i A', $PV['buffer_at']) : '—' ?> — পেজ খুললে ২০ মিনিটের পুরনো হলে নিজেই নতুন সংখ্যা আনে।</p>
+  </section>
 
   <section class="card gb-live">
     <?php $LV = $V['live']; if ($LV): ?>
@@ -239,6 +258,9 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
 .gb-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}@media(max-width:700px){.gb-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .gb-kpi button{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-top:3px solid transparent;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;text-align:left;color:inherit;font:inherit;cursor:pointer}
 .gb-kpi button.on{background:rgba(59,130,246,.14);border-top-color:#3b82f6}.gb-kpi small{opacity:.75}.gb-kpi b{font-size:22px}
+.gb-perf-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 12px}@media(max-width:700px){.gb-perf-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gb-perf-k>div{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}.gb-perf-k small{opacity:.75}.gb-perf-k b{font-size:22px}
+.gb-tbl{overflow-x:auto}.gb-tbl table{width:100%;border-collapse:collapse;font-size:13px}.gb-tbl th{text-align:left;font-weight:600;opacity:.7;padding:6px;border-bottom:1px solid #2a3a6a}.gb-tbl td{padding:8px 5px;border-bottom:1px solid #1e2a4f;vertical-align:top}.gb-tbl td:not(:first-child){white-space:nowrap}.gb-tbl small{display:block;font-size:11px}
 .gb-live{border-left:3px solid #f59e0b}.gb-live-h{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}.gb-live-h small{display:block;opacity:.8}.gb-live-h b{font-size:28px;color:#fbbf24}
 .gb-live-by{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gb-live-by span{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:8px;padding:4px 9px;font-size:13px}.gb-live-by b{color:#4ade80}
 .gb-raw summary{cursor:pointer}.gb-raw table{width:100%;border-collapse:collapse;margin-top:8px}.gb-raw td,.gb-raw th{padding:5px 6px;border-bottom:1px solid #22305a;text-align:left}
@@ -301,6 +323,13 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   }));
   const saveMode = async () => { const j = await post({ do: 'cfg', mode: document.querySelector('input[name=mode]:checked').value, times: $('gbTimes').checked ? 1 : '', explore: $('gbExplore').value }); if (j.error) alert(j.error); };
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', saveMode)); $('gbTimes').addEventListener('change', saveMode); $('gbExplore').addEventListener('change', saveMode);
+  // 🔄 numbers older than 20 minutes → fetch fresh ones by itself when the page opens (once per visit, never in a loop)
+  (async () => { const at = Math.min(<?= (int) $PV['zernio_at'] ?: 0 ?> || 1e12, <?= (int) $PV['buffer_at'] ?: 0 ?> || 1e12), el = document.getElementById('gbFresh');
+    if (!el || Date.now() / 1000 - at < 1200) return;
+    let last = 0; try { last = +sessionStorage.getItem('gb_auto') || 0; } catch (e) {} if (Date.now() - last < 600000) return;
+    try { sessionStorage.setItem('gb_auto', String(Date.now())); } catch (e) {}
+    el.textContent = '🔄 Zernio আর Buffer থেকে নতুন সংখ্যা আনছি… (৩০–৬০ সেকেন্ড)';
+    const j = await post({ do: 'pull' }); if (j && !j.error) location.reload(); else el.textContent = '⚠️ নতুন সংখ্যা আনা গেল না: ' + ((j && j.error) || '?'); })();
   const since = async (v) => { const j = await post({ do: 'cfg', since: v }); if (j.error) return alert(j.error); await post({ do: 'pull' }); location.reload(); };
   $('gbSinceSave').addEventListener('click', () => { if (!$('gbSince').value) return alert('Choose a date.'); since($('gbSince').value); });
   $('gbSinceAll').addEventListener('click', () => since('all'));
