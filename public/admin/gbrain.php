@@ -27,6 +27,48 @@ $SV = ['youtube' => '▶️ YouTube', 'facebook' => '📘 Facebook', 'instagram'
 $repToday = (int) (setting_get('gb_rep_' . date('Y-m-d')) ?? 0);
 page_start('Growth Brain', 'gbrain', $admin);
 ?>
+<style>
+.gb-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.gb-tabs{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}.gb-tabs button{padding:8px 14px;border-radius:10px;border:1px solid #2a3a6a;background:transparent;color:inherit;font-weight:700;cursor:pointer}
+.gb-tabs button.on{background:#2563eb;border-color:#2563eb}
+.gb-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.gb-stats div{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:12px;padding:12px}.gb-stats small{display:block;opacity:.7}.gb-stats b{font-size:22px}
+.gb-stats i{font-style:normal;font-size:13px}.gb-stats i.up{color:#22c55e}.gb-stats i.dn{color:#f87171}
+.gb-report{line-height:1.8;font-size:15px;white-space:normal}
+.gb-plan{border:2px solid #2563eb}.gb-plan ul{padding-left:4px;list-style:none;line-height:2}
+.gb-mode{display:flex;flex-direction:column;gap:8px;margin-top:10px;border-top:1px solid #2a3a6a;padding-top:10px}
+.gb-table{overflow-x:auto}.gb-table table{width:100%;border-collapse:collapse;font-size:13px}.gb-table td,.gb-table th{padding:6px;border-bottom:1px solid #2a3a6a;text-align:left}
+.gb-bars{display:flex;flex-direction:column;gap:6px}.gb-bars div{display:grid;grid-template-columns:140px 1fr 44px;gap:8px;align-items:center;font-size:13px}
+.gb-bars i{height:10px;border-radius:6px;display:block}.gb-bars i.g{background:#22c55e}.gb-bars i.r{background:#f87171}
+.gb-row{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.gb-row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(max-width:600px){.gb-row2{grid-template-columns:1fr 1fr}}
+.gb-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.gb-filter a{padding:6px 12px;border-radius:10px;border:1px solid #2a3a6a;color:inherit;text-decoration:none;font-weight:700;font-size:13px}
+.gb-filter a.on{background:#2563eb;border-color:#2563eb}.gb-filter select{background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:6px 8px}
+.gb-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}@media(max-width:700px){.gb-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gb-kpi button{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-top:3px solid transparent;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.gb-kpi button.on{background:rgba(59,130,246,.14);border-top-color:#3b82f6}.gb-kpi small{opacity:.75}.gb-kpi b{font-size:22px}
+.gb-perf-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 12px}@media(max-width:700px){.gb-perf-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gb-perf-k>div{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}.gb-perf-k small{opacity:.75}.gb-perf-k b{font-size:22px}
+.gb-tbl{overflow-x:auto}.gb-tbl table{width:100%;border-collapse:collapse;font-size:13px}.gb-tbl th{text-align:left;font-weight:600;opacity:.7;padding:6px;border-bottom:1px solid #2a3a6a}.gb-tbl td{padding:8px 5px;border-bottom:1px solid #1e2a4f;vertical-align:top}.gb-tbl td:not(:first-child){white-space:nowrap}.gb-tbl small{display:block;font-size:11px}
+.gb-fold>summary{cursor:pointer;font-weight:600;list-style:none;display:flex;align-items:center;gap:6px}.gb-fold>summary::-webkit-details-marker{display:none}
+.gb-fold>summary:after{content:'▾';margin-left:auto;opacity:.6;transition:transform .2s}.gb-fold[open]>summary:after{transform:rotate(180deg)}
+details.card.gb-fold{padding:14px 16px}details.card.gb-fold[open]>summary{margin-bottom:10px}.gb-perf .gb-fold,.gb-note{margin-top:8px;font-size:14px}.gb-note>summary{font-weight:500;opacity:.8;font-size:13px}
+.gb-fold .gb-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.gb-fold .gb-two{grid-template-columns:1fr}}
+.gb-live{border-left:3px solid #f59e0b}.gb-live-h{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}.gb-live-h small{display:block;opacity:.8}.gb-live-h b{font-size:28px;color:#fbbf24}
+.gb-live-by{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gb-live-by span{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:8px;padding:4px 9px;font-size:13px}.gb-live-by b{color:#4ade80}
+.gb-raw summary{cursor:pointer}.gb-raw table{width:100%;border-collapse:collapse;margin-top:8px}.gb-raw td,.gb-raw th{padding:5px 6px;border-bottom:1px solid #22305a;text-align:left}
+.gb-studio .gb-kpi{margin-bottom:12px}.gb-tot{font-size:13px;opacity:.8;margin-bottom:4px}
+.gb-up{color:#22c55e;font-weight:800;font-size:13px}.gb-dn{color:#f87171;font-weight:800;font-size:13px}.gb-ch0{opacity:.7;font-size:13px}
+.gb-news p{font-size:15px;line-height:1.8;margin:4px 0 8px}.gb-verdict{padding:9px 12px;border-radius:10px;font-weight:700}.gb-verdict.up{background:rgba(34,197,94,.14);color:#86efac}.gb-verdict.dn{background:rgba(248,113,113,.14);color:#fca5a5}.gb-verdict.flat{background:rgba(148,163,184,.12)}
+.gb-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin-bottom:6px}.gb-legend span{display:flex;align-items:center;gap:6px}.gb-legend i{width:18px;display:inline-block}
+.gb-chart{position:relative;height:260px}.gb-chart.sm{height:200px}
+.gb-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.gb-two{grid-template-columns:1fr}}
+.gb-best{padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px}.gb-best li span{display:inline}.gb-best li{font-size:14px}.gb-best li b{float:right}
+.gb-warn{border-color:#f59e0b}
+#t-over{--c0:#3b82f6;--c1:#f97316;--c2:#10b981;--c3:#eab308;--c4:#ec4899;--c5:#8b5cf6}
+.gb-c{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px}.gb-r{padding-left:14px;margin-top:3px}.gb-r.done{color:#60a5fa}.gb-r.fail{color:#f87171}.gb-r.skip,.gb-r.wait{opacity:.7}
+</style>
+<?php register_shutdown_function(function () { $x = error_get_last(); if ($x && in_array($x['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) echo '<div class="card gb-warn" style="border:2px solid #f87171">⚠️ পেজের এই অংশে সমস্যা হয়েছে (স্ক্রিনশট দাও): ' . htmlspecialchars($x['message'] . ' · line ' . $x['line']) . '</div>'; }); ?>
 <div class="page-head"><div>
   <h1>🧠 Growth Brain</h1>
   <p class="muted">তোমার সব চ্যানেলের হিসাব এক জায়গায় — YouTube (Zernio থেকে আসল হিসাব) + Facebook ও Instagram (Buffer থেকে)। প্রতি ঘণ্টায় নতুন সংখ্যা আসে, প্রতি রাতে রিপোর্ট আর কালকের প্ল্যান — যা <a href="bpost.php">📤 Auto Upload</a> মেনে চলে।</p>
@@ -50,6 +92,7 @@ $hr = fn ($h) => date('g:i A', mktime((int) $h, 0, 0));
 $verdict = $V['chg']['views'];
 $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['values']); $sum = array_sum(array_filter($s['values'])); if ($t > 0 && $sum > $fv) { $fv = $sum; $fastest = $s['name']; } }
 ?>
+<?php try { ?>
 <div class="gb-pane" id="t-over">
   <div class="gb-filter">
     <?php foreach ([7 => '৭ দিন', 30 => '৩০ দিন', 90 => '৯০ দিন'] as $d => $t): ?><a class="<?= $pd === $d ? 'on' : '' ?>" href="?p=<?= $d ?>&ch=<?= e($only) ?>"><?= $t ?></a><?php endforeach; ?>
@@ -59,21 +102,21 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   <?php if (!$V['channels'] && !gb_load('posts')): ?><div class="card">📭 এখনো কোনো হিসাব নেই — উপরে <b>🔄 Update numbers</b> চাপো।</div><?php endif; ?>
 
   <section class="card gb-perf">
-    <h2>📊 ভিডিওর হিসাব — Zernio আর Buffer যেভাবে দেখায় <span class="muted small">(শেষ <?= $bn($pd) ?> দিনে পোস্ট হওয়া ভিডিওগুলোর এখনকার সংখ্যা · আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></h2>
+    <h2>📊 এখনকার হিসাব <span class="muted small">(শেষ <?= $bn($pd) ?> দিনে পোস্ট হওয়া ভিডিও · Zernio আর Buffer-এর মতো)</span></h2>
     <div class="gb-perf-k">
       <div><small>👁 ভিউ</small><b><?= number_format($PV['tot']['now']['views']) ?></b><?= $chip($PV['chg']['views'] === null ? null : (int) round($PV['chg']['views'])) ?></div>
       <div><small>❤️ লাইক</small><b><?= number_format($PV['tot']['now']['likes']) ?></b><?= $chip($PV['chg']['likes'] === null ? null : (int) round($PV['chg']['likes'])) ?></div>
       <div><small>💬 কমেন্ট</small><b><?= number_format($PV['tot']['now']['comments']) ?></b><?= $chip($PV['chg']['comments'] === null ? null : (int) round($PV['chg']['comments'])) ?></div>
       <div><small>📈 এনগেজমেন্ট রেট</small><b><?= $PV['eng'] === null ? '—' : $PV['eng'] . '%' ?></b><span class="gb-ch0"><?= $bn($PV['tot']['now']['posts']) ?>টা পোস্ট</span></div>
     </div>
-    <div class="gb-tbl"><table>
+    <details class="gb-fold"><summary>📋 চ্যানেল অনুযায়ী দেখো</summary><div class="gb-tbl"><table>
       <tr><th>চ্যানেল</th><th>পোস্ট</th><th>ভিউ</th><th>লাইক</th><th>কমেন্ট</th><th>এনগেজ.</th></tr>
       <?php $pc = function ($c) { if ($c === null) return ''; return '<small class="' . ($c > 0 ? 'gb-up' : ($c < 0 ? 'gb-dn' : 'gb-ch0')) . '">' . ($c > 0 ? '↗ +' : ($c < 0 ? '↘ ' : '→ ')) . $c . '%</small>'; };
       foreach ($PV['rows'] as $r): ?>
       <tr><td><?= $r['icon'] ?> <?= e($r['name']) ?></td><td><?= number_format($r['now']['posts']) ?> <?= $pc($r['chg']['posts']) ?></td><td><b><?= number_format($r['now']['views']) ?></b> <?= $pc($r['chg']['views']) ?></td>
         <td><?= number_format($r['now']['likes']) ?> <?= $pc($r['chg']['likes']) ?></td><td><?= number_format($r['now']['comments']) ?> <?= $pc($r['chg']['comments']) ?></td><td><?= $r['eng'] === null ? '—' : $r['eng'] . '%' ?> <?= $pc($r['chg']['eng']) ?></td></tr>
       <?php endforeach; if (!$PV['rows']): ?><tr><td colspan="6" class="muted small">এই সময়ে কোনো পোস্টের হিসাব নেই।</td></tr><?php endif; ?>
-    </table></div>
+    </table></div></details>
     <p class="muted small" id="gbFresh">🕐 সংখ্যা আনা হয়েছে: YouTube (Zernio) <?= $PV['zernio_at'] ? date('j M g:i A', $PV['zernio_at']) : '—' ?> · Facebook / Instagram (Buffer) <?= $PV['buffer_at'] ? date('j M g:i A', $PV['buffer_at']) : '—' ?> — পেজ খুললে ২০ মিনিটের পুরনো হলে নিজেই নতুন সংখ্যা আনে।</p>
   </section>
 
@@ -83,17 +126,13 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
       <span class="muted small"><?= date('j M g:i A', $LV['from']) ?> → <?= date('j M g:i A', $LV['to']) ?> · প্রতি ঘণ্টায় আপডেট হয়</span></div>
     <div class="gb-live-by"><?php foreach ($LV['by'] as $n => $g): ?><span><?= e($n) ?> <b>+<?= number_format($g) ?></b></span><?php endforeach; ?></div>
     <?php else: ?>
-    <div class="gb-live-h"><div><small>⚡ শেষ ২৪ ঘণ্টা</small><b>⏳</b></div><span class="muted small">হিসাব জমা হচ্ছে — প্রতি ঘণ্টায় প্রতিটা ভিডিওর ভিউ টুকে রাখছে (এখন পর্যন্ত <?= $bn($V['snaps']) ?> বার)। ২ ঘণ্টা পর থেকে এখানে নতুন ভিউ দেখাবে, ২৪ ঘণ্টা পর পুরো দিনের।</span></div>
+    <div class="gb-live-h"><div><small>⚡ শেষ ২৪ ঘণ্টা</small><b>⏳</b></div><span class="muted small">হিসাব জমা হচ্ছে (<?= $bn($V['snaps']) ?> বার টুকে রেখেছে) — ২ ঘণ্টা পর থেকে দেখাবে</span></div>
     <?php endif; ?>
   </section>
 
-  <section class="card gb-news">
-    <h2>📰 সারকথা <span class="muted small">(<?= $bn($pd) ?> দিন, আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></h2>
-    <p>মোট <b><?= number_format($V['tot']['views']) ?> ভিউ</b> <?= $chip($verdict) ?>। <?= $V['best'] ? 'সবচেয়ে ভালো চলেছে “' . e($V['best'][0]['title']) . '” (' . number_format($V['best'][0]['views']) . ' ভিউ)।' : '' ?><?= $fastest ? ' সবচেয়ে দ্রুত বাড়ছে <b>' . e($fastest) . '</b>।' : '' ?></p>
-    <div class="gb-verdict <?= $verdict === null ? 'flat' : ($verdict > 5 ? 'up' : ($verdict < -5 ? 'dn' : 'flat')) ?>"><?= $verdict === null ? '⏳ তুলনা করার মতো আগের হিসাব এখনো নেই — কয়েক দিন পর দিক বোঝা যাবে।' : ($verdict > 5 ? '📈 বাজার উপরের দিকে যাচ্ছে।' : ($verdict < -5 ? '📉 বাজার একটু নিচের দিকে — টাইটেল, সময় বা বিষয় বদলে দেখো।' : '➡️ বাজার একই জায়গায় আছে।')) ?></div>
-  </section>
 
   <section class="card gb-studio">
+  <h2 style="margin-top:0">📈 দিনে দিনে <span class="muted small">(YouTube Studio-র হিসাব · দাগ কাটা অংশ আনুমানিক)</span></h2>
   <div class="gb-kpi" role="tablist">
     <button type="button" class="on" data-m="views" role="tab"><small>👁 ভিউ</small><b><?= number_format($V['tot']['views']) ?></b><?= $chip($V['chg']['views']) ?></button>
     <button type="button" data-m="sub" role="tab"><small>👥 সাবস্ক্রাইবার</small><b><?= ($V['tot']['sub'] >= 0 ? '+' : '') . number_format($V['tot']['sub']) ?></b><?= $V['yt_zernio'] ? $chip($V['chg']['sub']) : '<span class="gb-ch0">Zernio লাগবে</span>' ?></button>
@@ -103,11 +142,30 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
     <h2 id="gbChartTitle">📈 প্রতিদিনের ভিউ — কোন দিকে যাচ্ছে</h2>
     <div class="gb-legend"><span><i style="border-top:3px solid #e5e7eb"></i><b>সব মিলিয়ে</b></span><?php foreach ($V['series'] as $i => $s): $t = zs_trend($s['values']); ?><span><i style="border-top:3px <?= ['solid', 'dotted', 'dashed', 'solid'][$i % 4] ?> var(--c<?= $i % 6 ?>)"></i><?= e($s['name']) ?> <?= $t > 0 ? '<b class="gb-up">↗ উপরে</b>' : ($t < 0 ? '<b class="gb-dn">↘ নিচে</b>' : '<b class="gb-ch0">→ একই</b>') ?></span><?php endforeach; ?></div>
     <div class="gb-chart"><canvas id="gbLine" role="img" aria-label="Daily views of each channel">Daily views.</canvas></div>
-    <p class="muted small">↑↓ তুলনা: <?= $V['yt_daily'] ? 'YouTube-এর আসল দিনের হিসাব দিয়ে, দুই পাশে সমান সংখ্যক পুরো দিন।' : 'Buffer-এর পোস্টের হিসাব দিয়ে — নতুন পোস্টের ভিউ এখনো জমছে, তাই একটু কম দেখাতে পারে।' ?><br>YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ২–৩ দিনের হিসাব দেরিতে দেয় — সেই দিনগুলো (আর Facebook / Instagram) <b>দাগ কাটা লাইনে</b> দেখায়: প্রতি ঘণ্টায় প্রতিটা ভিডিওর ভিউ টুকে রেখে হিসাব করা, তাই আনুমানিক। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
+    <details class="gb-fold gb-note"><summary>ℹ️ এই গ্রাফ কীভাবে হিসাব করে</summary><p class="muted small">↑↓ তুলনা: <?= $V['yt_daily'] ? 'YouTube-এর আসল দিনের হিসাব দিয়ে, দুই পাশে সমান সংখ্যক পুরো দিন।' : 'Buffer-এর পোস্টের হিসাব দিয়ে — নতুন পোস্টের ভিউ এখনো জমছে, তাই একটু কম দেখাতে পারে।' ?><br>YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ২–৩ দিনের হিসাব দেরিতে দেয় — সেই দিনগুলো (আর Facebook / Instagram) <b>দাগ কাটা লাইনে</b> দেখায়: প্রতি ঘণ্টায় প্রতিটা ভিডিওর ভিউ টুকে রেখে হিসাব করা, তাই আনুমানিক। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p></details>
   </section>
 
+  <details class="card gb-fold gb-news"><summary>📰 সারকথা <span class="muted small">(<?= $bn($pd) ?> দিন, আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></summary>
+    <p>মোট <b><?= number_format($V['tot']['views']) ?> ভিউ</b> <?= $chip($verdict) ?>। <?= $V['best'] ? 'সবচেয়ে ভালো চলেছে “' . e($V['best'][0]['title']) . '” (' . number_format($V['best'][0]['views']) . ' ভিউ)।' : '' ?><?= $fastest ? ' সবচেয়ে দ্রুত বাড়ছে <b>' . e($fastest) . '</b>।' : '' ?></p>
+    <div class="gb-verdict <?= $verdict === null ? 'flat' : ($verdict > 5 ? 'up' : ($verdict < -5 ? 'dn' : 'flat')) ?>"><?= $verdict === null ? '⏳ তুলনা করার মতো আগের হিসাব এখনো নেই — কয়েক দিন পর দিক বোঝা যাবে।' : ($verdict > 5 ? '📈 বাজার উপরের দিকে যাচ্ছে।' : ($verdict < -5 ? '📉 বাজার একটু নিচের দিকে — টাইটেল, সময় বা বিষয় বদলে দেখো।' : '➡️ বাজার একই জায়গায় আছে।')) ?></div>
+  </details>
+  <details class="card gb-fold"><summary>📊 কোথা থেকে কত ভিউ</summary>
+    <div class="gb-chart sm"><canvas id="gbBar" role="img" aria-label="Views by channel and platform">Views by channel.</canvas></div>
+  </details>
+  <details class="card gb-fold"><summary>🏆 সেরা ভিডিও আর সেরা সময়</summary>
+  <div class="gb-two">
+    <section><h2>🏆 সেরা ভিডিও</h2>
+      <?php if (!$V['best']): ?><p class="muted small">এই সময়ে এখনো ভিডিওর হিসাব নেই।</p><?php endif; ?>
+      <ol class="gb-best"><?php foreach ($V['best'] as $p): ?><li><span><?= $p['url'] ? '<a href="' . e($p['url']) . '" target="_blank" rel="noopener">' . e($p['title']) . '</a>' : e($p['title']) ?> <small class="muted"><?= e($p['chan']) ?></small></span><b><?= number_format($p['views']) ?></b></li><?php endforeach; ?></ol>
+    </section>
+    <section><h2>🕒 সেরা সময় (বাংলাদেশ)</h2>
+      <?php if (!$V['hours']): ?><p class="muted small">আরও কয়েকটা ভিডিও আলাদা আলাদা সময়ে গেলে এখানে দেখাবে।</p><?php endif; ?>
+      <ol class="gb-best"><?php foreach ($V['hours'] as $h => $avg): ?><li><span><?= $hr($h) ?></span><b>গড় <?= number_format($avg) ?> ভিউ</b></li><?php endforeach; ?></ol>
+    </section>
+  </div>
+  </details>
   <?php $raws = array_filter($V['series'], fn ($x) => !empty($x['raw'])); if ($raws): ?>
-  <details class="card gb-raw"><summary>🔍 YouTube নিজে যে সংখ্যা পাঠিয়েছে (শেষ ৭ দিন, যাচাইয়ের জন্য)</summary>
+  <details class="card gb-fold gb-raw"><summary>🔍 YouTube নিজে যে সংখ্যা পাঠিয়েছে (শেষ ৭ দিন, যাচাইয়ের জন্য)</summary>
     <table class="small"><tr><th>চ্যানেল</th><th>ভিউ</th><th>নতুন সাব</th><th>সাব চলে গেছে</th><th>লাইক</th><th>কমেন্ট</th><th>দিন</th></tr>
     <?php foreach ($raws as $x): $r = $x['raw']; $c = fn ($k) => isset($r[$k]) ? number_format($r[$k]['sum']) . ($r[$k]['min'] < 0 ? ' <span class="gb-dn">(সবচেয়ে কম ' . number_format($r[$k]['min']) . ')</span>' : '') : '—'; ?>
     <tr><td><?= e($x['name']) ?></td><td><?= $c('views') ?></td><td><?= $c('sub_in') ?></td><td><?= $c('sub_out') ?></td><td><?= $c('likes') ?></td><td><?= $c('comments') ?></td><td><?= $bn(max(array_column($r, 'days') ?: [0])) ?></td></tr>
@@ -116,23 +174,11 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   </details>
   <?php endif; ?>
 
-  <section class="card">
-    <h2>📊 কোথা থেকে কত ভিউ</h2>
-    <div class="gb-chart sm"><canvas id="gbBar" role="img" aria-label="Views by channel and platform">Views by channel.</canvas></div>
-  </section>
 
-  <div class="gb-two">
-    <section class="card"><h2>🏆 সেরা ভিডিও</h2>
-      <?php if (!$V['best']): ?><p class="muted small">এই সময়ে এখনো ভিডিওর হিসাব নেই।</p><?php endif; ?>
-      <ol class="gb-best"><?php foreach ($V['best'] as $p): ?><li><span><?= $p['url'] ? '<a href="' . e($p['url']) . '" target="_blank" rel="noopener">' . e($p['title']) . '</a>' : e($p['title']) ?> <small class="muted"><?= e($p['chan']) ?></small></span><b><?= number_format($p['views']) ?></b></li><?php endforeach; ?></ol>
-    </section>
-    <section class="card"><h2>🕒 সেরা সময় (বাংলাদেশ)</h2>
-      <?php if (!$V['hours']): ?><p class="muted small">আরও কয়েকটা ভিডিও আলাদা আলাদা সময়ে গেলে এখানে দেখাবে।</p><?php endif; ?>
-      <ol class="gb-best"><?php foreach ($V['hours'] as $h => $avg): ?><li><span><?= $hr($h) ?></span><b>গড় <?= number_format($avg) ?> ভিউ</b></li><?php endforeach; ?></ol>
-    </section>
-  </div>
 </div>
 
+<?php } catch (\Throwable $ex) { echo '<div class="card gb-warn" style="border:2px solid #f87171">⚠️ সমস্যা (স্ক্রিনশট দাও): ' . e($ex->getMessage() . ' · line ' . $ex->getLine()) . '</div></div>'; } ?>
+<?php try { ?>
 <div class="gb-pane" id="t-today" hidden>
   <div class="gb-stats">
     <div><small>Views (last 24 h)</small><b><?= $nb($T['now']['views']) ?> <i class="<?= $T['now']['views'] >= $T['before']['views'] ? 'up' : 'dn' ?>"><?= ($T["now"]["n"] ? $pct($T["now"]["views"], $T["before"]["views"]) : "") ?></i></b></div>
@@ -238,43 +284,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   </section>
 </div>
 
-<style>
-.gb-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.gb-tabs{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}.gb-tabs button{padding:8px 14px;border-radius:10px;border:1px solid #2a3a6a;background:transparent;color:inherit;font-weight:700;cursor:pointer}
-.gb-tabs button.on{background:#2563eb;border-color:#2563eb}
-.gb-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
-.gb-stats div{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:12px;padding:12px}.gb-stats small{display:block;opacity:.7}.gb-stats b{font-size:22px}
-.gb-stats i{font-style:normal;font-size:13px}.gb-stats i.up{color:#22c55e}.gb-stats i.dn{color:#f87171}
-.gb-report{line-height:1.8;font-size:15px;white-space:normal}
-.gb-plan{border:2px solid #2563eb}.gb-plan ul{padding-left:4px;list-style:none;line-height:2}
-.gb-mode{display:flex;flex-direction:column;gap:8px;margin-top:10px;border-top:1px solid #2a3a6a;padding-top:10px}
-.gb-table{overflow-x:auto}.gb-table table{width:100%;border-collapse:collapse;font-size:13px}.gb-table td,.gb-table th{padding:6px;border-bottom:1px solid #2a3a6a;text-align:left}
-.gb-bars{display:flex;flex-direction:column;gap:6px}.gb-bars div{display:grid;grid-template-columns:140px 1fr 44px;gap:8px;align-items:center;font-size:13px}
-.gb-bars i{height:10px;border-radius:6px;display:block}.gb-bars i.g{background:#22c55e}.gb-bars i.r{background:#f87171}
-.gb-row{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.06)}
-.gb-row2{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(max-width:600px){.gb-row2{grid-template-columns:1fr 1fr}}
-.gb-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.gb-filter a{padding:6px 12px;border-radius:10px;border:1px solid #2a3a6a;color:inherit;text-decoration:none;font-weight:700;font-size:13px}
-.gb-filter a.on{background:#2563eb;border-color:#2563eb}.gb-filter select{background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:6px 8px}
-.gb-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}@media(max-width:700px){.gb-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.gb-kpi button{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-top:3px solid transparent;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;text-align:left;color:inherit;font:inherit;cursor:pointer}
-.gb-kpi button.on{background:rgba(59,130,246,.14);border-top-color:#3b82f6}.gb-kpi small{opacity:.75}.gb-kpi b{font-size:22px}
-.gb-perf-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 12px}@media(max-width:700px){.gb-perf-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.gb-perf-k>div{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}.gb-perf-k small{opacity:.75}.gb-perf-k b{font-size:22px}
-.gb-tbl{overflow-x:auto}.gb-tbl table{width:100%;border-collapse:collapse;font-size:13px}.gb-tbl th{text-align:left;font-weight:600;opacity:.7;padding:6px;border-bottom:1px solid #2a3a6a}.gb-tbl td{padding:8px 5px;border-bottom:1px solid #1e2a4f;vertical-align:top}.gb-tbl td:not(:first-child){white-space:nowrap}.gb-tbl small{display:block;font-size:11px}
-.gb-live{border-left:3px solid #f59e0b}.gb-live-h{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}.gb-live-h small{display:block;opacity:.8}.gb-live-h b{font-size:28px;color:#fbbf24}
-.gb-live-by{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gb-live-by span{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:8px;padding:4px 9px;font-size:13px}.gb-live-by b{color:#4ade80}
-.gb-raw summary{cursor:pointer}.gb-raw table{width:100%;border-collapse:collapse;margin-top:8px}.gb-raw td,.gb-raw th{padding:5px 6px;border-bottom:1px solid #22305a;text-align:left}
-.gb-studio .gb-kpi{margin-bottom:12px}.gb-tot{font-size:13px;opacity:.8;margin-bottom:4px}
-.gb-up{color:#22c55e;font-weight:800;font-size:13px}.gb-dn{color:#f87171;font-weight:800;font-size:13px}.gb-ch0{opacity:.7;font-size:13px}
-.gb-news p{font-size:15px;line-height:1.8;margin:4px 0 8px}.gb-verdict{padding:9px 12px;border-radius:10px;font-weight:700}.gb-verdict.up{background:rgba(34,197,94,.14);color:#86efac}.gb-verdict.dn{background:rgba(248,113,113,.14);color:#fca5a5}.gb-verdict.flat{background:rgba(148,163,184,.12)}
-.gb-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin-bottom:6px}.gb-legend span{display:flex;align-items:center;gap:6px}.gb-legend i{width:18px;display:inline-block}
-.gb-chart{position:relative;height:260px}.gb-chart.sm{height:200px}
-.gb-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.gb-two{grid-template-columns:1fr}}
-.gb-best{padding-left:20px;margin:0;display:flex;flex-direction:column;gap:6px}.gb-best li span{display:inline}.gb-best li{font-size:14px}.gb-best li b{float:right}
-.gb-warn{border-color:#f59e0b}
-#t-over{--c0:#3b82f6;--c1:#f97316;--c2:#10b981;--c3:#eab308;--c4:#ec4899;--c5:#8b5cf6}
-.gb-c{padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px}.gb-r{padding-left:14px;margin-top:3px}.gb-r.done{color:#60a5fa}.gb-r.fail{color:#f87171}.gb-r.skip,.gb-r.wait{opacity:.7}
-</style>
+<?php } catch (\Throwable $ex) { echo '<div class="card gb-warn" style="border:2px solid #f87171">⚠️ সমস্যা (স্ক্রিনশট দাও): ' . e($ex->getMessage() . ' · line ' . $ex->getLine()) . '</div></div>'; } ?>
 <script src="/game/vendor/chart.umd.js"></script>
 <script>
 (() => {   // 📈 the charts of the overview
@@ -323,6 +333,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   }));
   const saveMode = async () => { const j = await post({ do: 'cfg', mode: document.querySelector('input[name=mode]:checked').value, times: $('gbTimes').checked ? 1 : '', explore: $('gbExplore').value }); if (j.error) alert(j.error); };
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', saveMode)); $('gbTimes').addEventListener('change', saveMode); $('gbExplore').addEventListener('change', saveMode);
+  document.querySelectorAll('details.gb-fold').forEach((d) => d.addEventListener('toggle', () => { if (d.open && window.Chart) Object.values(Chart.instances).forEach((c) => c.resize()); }));
   // 🔄 numbers older than 20 minutes → fetch fresh ones by itself when the page opens (once per visit, never in a loop)
   (async () => { const at = Math.min(<?= (int) $PV['zernio_at'] ?: 0 ?> || 1e12, <?= (int) $PV['buffer_at'] ?: 0 ?> || 1e12), el = document.getElementById('gbFresh');
     if (!el || Date.now() / 1000 - at < 1200) return;
