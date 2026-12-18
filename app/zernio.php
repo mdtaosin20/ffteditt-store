@@ -47,7 +47,7 @@ function zn_create(array $v, string $acct): array
 {
     $c = bp_cfg();
     $body = [
-        'content' => mb_substr((string) $v['desc'], 0, 4900),
+        'content' => mb_substr(bp_cap_tags((string) $v['desc'], 15), 0, 4900),
         'mediaItems' => [['type' => 'video', 'url' => bp_url($v)]],
         'platforms' => [['platform' => 'youtube', 'accountId' => $acct, 'platformSpecificData' => [
             'title' => mb_substr((string) $v['title'], 0, 100), 'visibility' => 'public', 'categoryId' => '20', 'madeForKids' => (bool) $c['kids']]]],

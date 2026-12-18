@@ -427,6 +427,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase().replace(/(\d) ([A-Z]{3})/, (m, a, b) => a + ' ' + b[0] + b.slice(1).toLowerCase()) + ' (BD)' : '—';
   const local = (ts) => { if (!ts) return ''; const d = new Date((ts + 6 * 3600) * 1000); return d.toISOString().slice(0, 16); };
+  const seenTxt = (t) => { const m = /"what"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(t || ''); return m ? m[1].replace(/\\"/g, '"') : t; };
   const card = (v) => {
       const lock = ['sent', 'posted'].includes(v.status);
       return `<div class="bp-it" data-id="${v.id}">${v.gone ? '<div style="width:92px;height:150px;border-radius:8px;background:#0f1530;display:flex;align-items:center;justify-content:center;font-size:28px">✅</div>' : `<video src="${esc(v.url)}#t=1" preload="metadata" muted playsinline></video>`}
@@ -438,7 +439,7 @@ page_start('Auto Upload', 'bpost', $admin);
           <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
           <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
         ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
-        ${v.seen ? `<div class="muted small" style="margin:4px 0">👀 AI ভিডিওতে দেখেছে: ${esc(v.seen)}</div>` : ''}
+        ${v.seen ? `<div class="muted small" style="margin:4px 0">👀 AI ভিডিওতে দেখেছে: ${esc(seenTxt(v.seen))}${(v.seen_countries || []).length ? `<br>🏳️ দেশ: <b>${esc(v.seen_countries.join(', '))}</b>` : ''}${(v.seen_names || []).length ? `<br>🔤 নাম: <b>${esc(v.seen_names.join(', '))}</b>` : ''}</div>` : ''}
         ${v.ai_err ? `<div class="err">🧠 AI লিখতে পারেনি${v.ai_tries && v.status === 'new' ? ` (আবার চেষ্টা করবে · ${v.ai_tries}/8)` : ''}: ${esc(v.ai_err)}</div>` : ''}
         ${!v.seen && v.seen_err ? `<div class="err">👀 ফ্রেম দেখতে পারেনি: ${esc(v.seen_err)}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}

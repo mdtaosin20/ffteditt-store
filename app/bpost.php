@@ -387,18 +387,48 @@ function bp_describe(array &$v, array $jpgs): bool
         . 'the game type, which countries / flags / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
         . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English"],'
         . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty"}',
-        'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 500);
+        'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
-    $r = preg_match('/\{.*\}/s', $t, $m) ? json_decode($m[0], true) : null;
-    $clean = fn ($a) => array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 40), (array) $a), fn ($x) => $x !== '' && mb_strlen($x) > 1)));
-    if (is_array($r) && trim((string) ($r['what'] ?? '')) !== '') {
-        $v['seen'] = mb_substr(trim((string) $r['what']), 0, 700);
-        $v['seen_countries'] = array_slice($clean($r['countries'] ?? []), 0, 12);
-        $v['seen_names'] = array_slice($clean($r['names'] ?? []), 0, 6);
-        $v['seen_winner'] = mb_substr(trim((string) ($r['winner'] ?? '')), 0, 40);
-    } else $v['seen'] = mb_substr(trim($t), 0, 700);
+    $v['seen'] = $t; bp_seen_fix($v);
     unset($v['seen_err']);
     return true;
+}
+
+/** the frames answer → what / countries / names / winner (also mends an answer with ```json fences or one that was cut off) */
+function bp_seen_fix(array &$v): void
+{
+    $t = trim((string) ($v['seen'] ?? ''));
+    if ($t === '' || !str_contains($t, '"what"')) return;
+    $t = trim(preg_replace('/^```(?:json)?|```$/m', '', $t));
+    $r = preg_match('/\{.*\}/s', $t, $m) ? json_decode($m[0], true) : null;
+    if (!is_array($r)) {   // cut off / broken: take the parts one by one
+        $r = [];
+        if (preg_match('/"what"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"?/s', $t, $m)) $r['what'] = stripcslashes($m[1]);
+        foreach (['countries', 'names'] as $k) if (preg_match('/"' . $k . '"\s*:\s*\[([^\]]*)\]?/s', $t, $m) && preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"?/', $m[1], $mm)) $r[$k] = $mm[1];
+        if (preg_match('/"winner"\s*:\s*"([^"]*)"/', $t, $m)) $r['winner'] = $m[1];
+    }
+    $clean = fn ($a) => array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 40), (array) $a), fn ($x) => $x !== '' && mb_strlen($x) > 1)));
+    $v['seen'] = mb_substr(trim((string) ($r['what'] ?? '')), 0, 700) ?: mb_substr($t, 0, 700);
+    $v['seen_countries'] = array_slice($clean($r['countries'] ?? []), 0, 12);
+    $v['seen_names'] = array_slice($clean($r['names'] ?? []), 0, 6);
+    $v['seen_winner'] = mb_substr(trim((string) ($r['winner'] ?? '')), 0, 40);
+}
+
+/** #️⃣ keep only the first $max hashtags in a text (Instagram: 5 · YouTube: 15 — above that YouTube ignores them all) */
+function bp_cap_tags(string $text, int $max): string
+{
+    $n = 0;
+    $out = preg_replace_callback('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', function ($m) use (&$n, $max) { return ++$n <= $max ? $m[0] : ''; }, $text);
+    return trim(preg_replace(['/[ \t]{2,}/', '/[ \t]+$/m', '/\n{3,}/'], [' ', '', "\n\n"], $out));
+}
+
+/** 📸 Instagram's 5: the game, the 2 main countries / names, #football #soccer */
+function bp_ig_tags(array $v, string $game): array
+{
+    $h = fn ($t) => '#' . mb_strtolower(preg_replace('/[^\p{L}\p{N}_]/u', '', (string) $t));
+    $who = array_slice(array_merge((array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 2);
+    $all = array_merge($game !== '' ? ['#' . $game] : [], array_map($h, $who), ['#football', '#soccer', '#reels', '#gaming']);
+    return array_slice(array_values(array_unique($all)), 0, 5);
 }
 
 /** the titles already used (never the same title twice) */
@@ -416,6 +446,7 @@ function bp_write(array &$v, array $jpgs = []): bool
     $GLOBALS['bp_ai_err'] = '';
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
+    bp_seen_fix($v);
     $game = bp_game((string) $v['about']);
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
     $tags = bp_hashtags($v, $game, $tg, [], $P);
@@ -430,7 +461,7 @@ function bp_write(array &$v, array $jpgs = []): bool
             . 'Hashtags: one hashtag for EACH country seen (e.g. #brazil), one for each name clearly written on screen, plus 2-3 football / soccer keyword hashtags (lowercase, no spaces). '
             . 'ALSO write one caption for each other platform, in the style that works THERE: '
             . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
-            . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge, then 6-10 hashtags at the end. '
+            . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge — NO hashtags (5 are added for you; Instagram allows only 5). '
             . 'Never use real people\'s names (players, celebrities) in titles or hashtags unless they are really in the video. '
             . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…"}.';
         if ($P) $sys .= gb_hint_text($P);
@@ -447,7 +478,8 @@ function bp_write(array &$v, array $jpgs = []): bool
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
-            $v['ig'] = mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2100);
+            $ig = trim(bp_cap_tags(mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2000), 0));
+            $v['ig'] = $ig !== '' ? $ig . "\n\n" . implode(' ', bp_ig_tags($v, $game)) : '';
             $v['src'] = ($jpgs && !$jpgsFailed || !empty($v['seen']) ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
             unset($v['ai_err']);
             return true;
@@ -465,7 +497,7 @@ function bp_write(array &$v, array $jpgs = []): bool
     $kw = ($cs ? implode(' vs ', array_slice($cs, 0, 8)) . " ⚽\n" : '') . ($words !== '' ? "{$words} 🎬" . ($game !== '' ? ' — ' . tg_games()[$game][1] . ' race to the prize. ' . tg_games()[$game][3] . ' wins?' : '') . "\n" : '');
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
     $v['fb'] = $t . "\n" . ($words !== '' ? $words . ' — ' : '') . "who do you think wins? 👇\n" . implode(' ', array_slice($tags, 0, 3));
-    $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', array_slice(array_unique(array_merge($tags, ['#reels', '#gaming', '#challenge', '#viral'])), 0, 10));
+    $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', bp_ig_tags($v, $game));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
     return false;
 }
@@ -583,6 +615,7 @@ function bp_create(array $v, array $ch): array
     if ($svc === 'facebook') $meta['facebook'] = ['type' => 'reel'];
     // each platform its own words: YouTube title + description; Facebook / Instagram their own caption when written
     $text = $svc === 'youtube' ? $v['desc'] : (trim((string) ($v[$svc === 'facebook' ? 'fb' : 'ig'] ?? '')) ?: $v['title'] . "\n\n" . $v['desc']);
+    $text = bp_cap_tags($text, $svc === 'instagram' ? 5 : 15);   // Instagram allows only 5 hashtags · YouTube ignores all of them above 15
     $input = ['channelId' => $ch['id'], 'text' => mb_substr($text, 0, $svc === 'instagram' ? 2200 : 4900), 'schedulingType' => 'automatic', 'mode' => 'customScheduled',
               'dueAt' => gmdate('Y-m-d\TH:i:s\Z', (int) $v['at']), 'assets' => [['video' => ['url' => bp_url($v), 'metadata' => ['title' => mb_substr($v['title'], 0, 100)]]]]];
     if ($meta) $input['metadata'] = $meta;
