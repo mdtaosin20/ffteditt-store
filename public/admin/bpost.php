@@ -38,11 +38,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $in = (array) json_decode((string) ($_POST['routes'] ?? '[]'), true); $zm = (string) ($_POST['zyt'] ?? '');
         foreach ($in as $r) if ($zm !== '' && (string) ($r['zyt'] ?? '') === $zm) $json(['error' => 'The main channel (no tag) and @' . preg_replace('/[^a-z0-9]/i', '', (string) ($r['tag'] ?? '')) . ' cannot use the same YouTube channel — for “When Buffer\'s YouTube limit is full” choose your main channel (FF T EDITT).']);
         bp_routes_save($in);
-        $c = bp_cfg(); $c['zyt'] = (string) ($_POST['zyt'] ?? ''); bp_cfg_save($c);
+        $c = bp_cfg(); $c['zyt'] = (string) ($_POST['zyt'] ?? ''); if (isset($_POST['ytz'])) $c['yt_zernio'] = !empty($_POST['ytz']); bp_cfg_save($c);
         $json(['ok' => true, 'routes' => bp_routes(), 'cfg' => bp_cfg()]);
     }
     if ($do === 'cfg') {
-        bp_cfg_save(['zyt' => bp_cfg()['zyt'], 'on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => explode(',', (string) ($_POST['times'] ?? '')),
+        bp_cfg_save(['zyt' => bp_cfg()['zyt'], 'yt_zernio' => bp_cfg()['yt_zernio'], 'on' => !empty($_POST['on']), 'channels' => (array) json_decode((string) ($_POST['channels'] ?? '[]'), true), 'times' => explode(',', (string) ($_POST['times'] ?? '')),
                      'frames' => !empty($_POST['frames']), 'yt_type' => (string) ($_POST['yt_type'] ?? 'short'), 'kids' => !empty($_POST['kids']), 'per_day' => (int) ($_POST['per_day'] ?? 2)]);
         $json(['ok' => true, 'cfg' => bp_cfg()]);
     }
@@ -215,7 +215,8 @@ page_start('Auto Upload', 'bpost', $admin);
   <p class="muted small">Put the tag anywhere in the file name. No tag = the main channel. Each video goes to <b>one</b> YouTube channel — and to the Facebook / Instagram you tick.</p>
   <div class="bp-route">
     <div><b>(no tag)</b> → ▶️ <b><?= e($main['name']) ?></b> <span class="muted small">· Buffer channels + times from 1 and 2</span></div>
-    <label class="field" style="margin-top:6px"><span>When Buffer's YouTube limit is full, post it through Zernio on:</span><select id="znMain"></select></label>
+    <label class="field" style="margin-top:6px"><span>YouTube through Zernio on:</span><select id="znMain"></select></label>
+    <label class="check" style="margin-top:6px"><input type="checkbox" id="znOnly" <?= $cfg['yt_zernio'] ? 'checked' : '' ?>> <span>▶️ YouTube <b>শুধু Zernio দিয়ে</b> <small class="muted">(Buffer-এ YouTube দিনে ১টা — তাই বন্ধ; Buffer শুধু Facebook + Instagram)</small></span></label>
   </div>
   <div id="bpRoutes"></div>
   <div class="bp-row"><button class="btn btn-ghost btn-sm" id="bpRouteAdd" type="button">➕ Add a channel tag</button><button class="btn btn-green" id="bpRoutesSave" type="button">💾 Save</button> <span id="bpRoutesMsg" class="bp-ok"></span></div>
@@ -321,10 +322,11 @@ page_start('Auto Upload', 'bpost', $admin);
   $('bpRoutesSave').addEventListener('click', async () => {
     const rs = readRoutes(); if (rs.some((r) => r.tag.length < 2)) return alert('Write the tag in the first small box, for example nova — or choose the YouTube channel and it fills itself.');
     if (rs.some((r) => !r.zyt)) return alert('Choose the Zernio YouTube channel for each tag.');
-    const j = await post({ do: 'routes', routes: JSON.stringify(rs), zyt: $('znMain').value }); if (j.error) return alert(j.error);
+    const j = await post({ do: 'routes', routes: JSON.stringify(rs), zyt: $('znMain').value, ytz: $('znOnly').checked ? 1 : 0 }); if (j.error) return alert(j.error);
     ROUTES = j.routes; CFG = j.cfg; drawZ(); $('bpRoutesMsg').textContent = '✓ Saved'; setTimeout(() => { $('bpRoutesMsg').textContent = ''; }, 1500);
   });
   $('znMain').addEventListener('change', () => { if (readRoutes().every((r) => r.tag.length >= 2 && r.zyt)) $('bpRoutesSave').click(); });   // a half-filled new tag waits for 💾 Save
+  $('znOnly').addEventListener('change', () => $('bpRoutesSave').click());
   $('znKeySave').addEventListener('click', async () => { const k = $('znKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('znKeySave').disabled = true; const j = await post({ do: 'zkey', key: k }); $('znKeySave').disabled = false;
     if (j.error) return alert(j.error); $('znKey').value = ''; $('znKey').placeholder = '•••••••• saved'; ZCH = j.channels || []; drawZ(); });

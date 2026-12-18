@@ -18,7 +18,7 @@ const BP_WRITE_BEFORE = 26 * 3600;   // the title is written this long before th
 function bp_cfg(): array
 {
     $c = json_decode((string) (setting_get('bp_cfg') ?? ''), true);
-    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka', 'zyt' => ''], is_array($c) ? $c : []);
+    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka', 'zyt' => '', 'yt_zernio' => true], is_array($c) ? $c : []);
 }
 function bp_cfg_save(array $c): void
 {
@@ -28,6 +28,7 @@ function bp_cfg_save(array $c): void
         'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
         'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka', 'per_day' => max(1, min(50, (int) ($c['per_day'] ?? 2))),
         'zyt' => preg_match('/^[A-Za-z0-9_-]{4,64}$/', (string) ($c['zyt'] ?? '')) ? (string) $c['zyt'] : '',
+        'yt_zernio' => !array_key_exists('yt_zernio', $c) || !empty($c['yt_zernio']),   // ▶️ YouTube only through Zernio (no Buffer daily limit)
     ]));
 }
 
@@ -693,6 +694,10 @@ function bp_tick(int $budget = 40): array
             $lim = $vCh ? (bp_limits(array_column($vCh, 'id'), (int) $v['at']) ?? []) : [];
             foreach ($vCh as $ch) {
                 if (!empty($v['posts'][$ch['id']]['id']) || in_array($v['posts'][$ch['id']]['st'] ?? '', ['limit', 'zernio'], true)) continue;
+                if ($ch['service'] === 'youtube' && $R['fallback'] && $zyt !== '' && $c['yt_zernio']) {   // ▶️ YouTube only through Zernio
+                    $v['posts'][$ch['id']] = ['id' => '', 'svc' => 'youtube', 'name' => $ch['name'], 'st' => 'zernio'];
+                    $toZ = true; continue;
+                }
                 if (!empty($lim[$ch['id']]['full'])) {   // Buffer's daily limit for this channel is reached that day
                     if ($ch['service'] === 'youtube' && $R['fallback'] && $zyt !== '') {   // ↪ the main YouTube goes through Zernio instead
                         $v['posts'][$ch['id']] = ['id' => '', 'svc' => 'youtube', 'name' => $ch['name'], 'st' => 'zernio'];
@@ -715,6 +720,26 @@ function bp_tick(int $budget = 40): array
             if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
             else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
         }
+        if ($v['status'] === 'error' && empty($v['gone']) && time() > $v['at'] + 3 * 86400) { @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one: file kept 3 days, then gone
+        // 3b) ▶️ "only Zernio": a YouTube post still waiting in Buffer — or failed there (daily limit) — moves to Zernio, once
+        if ($c['yt_zernio'] && $R['fallback'] && $zyt !== '' && in_array($v['status'], ['sent', 'error'], true) && empty($v['gone']) && is_file(bp_file($v)) && empty($v['posts']['zn:' . $zyt]['id']) && time() - $t0 < $budget - 10) {
+            foreach ($v['posts'] as $cid => $p) {
+                if (($p['svc'] ?? '') !== 'youtube' || ($p['via'] ?? '') === 'zernio' || empty($p['id']) || in_array($p['st'], ['sent', 'zernio'], true)) continue;
+                $st = bp_post_status($p['id']);
+                if ($st === null || in_array($st, ['sent', 'sending'], true)) { if ($st === 'sent') $v['posts'][$cid]['st'] = 'sent'; continue; }   // posted (or posting) on Buffer → leave it
+                $del = bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+                if (isset($del['error'])) { $log[] = "⚠️ {$v['title']}: could not take the YouTube post back from Buffer — left there"; continue; }
+                $w = $v; $w['at'] = max((int) $v['at'], time() + 3 * 60);   // its time has passed → in 3 minutes
+                [$pid, $err] = zn_create($w, $zyt);
+                $v['posts'][$cid] = ['id' => '', 'svc' => 'youtube', 'name' => $p['name'], 'st' => 'zernio'];
+                if ($pid) {
+                    $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio'];
+                    if ($v['status'] === 'error') { $v['status'] = 'sent'; $v['err'] = ''; }
+                    $log[] = "↪ {$v['title']}: YouTube moved from Buffer to Zernio" . ($w['at'] > $v['at'] ? ' (now)' : '');
+                } else { $v['err'] = zn_chan_name($zyt) . ": {$err}"; $log[] = "⚠️ {$v['title']}: Zernio — {$err}"; }
+                break;
+            }
+        }
         // 4) after its time: did every platform post it? then delete the file
         if ($v['status'] === 'sent' && time() > $v['at'] + 10 * 60) {
             $all = true;
@@ -729,7 +754,8 @@ function bp_tick(int $budget = 40): array
                 $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit', 'zernio'], true));
                 $v['status'] = $bad ? 'error' : 'posted';
                 if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer / Zernio)';
-                @unlink(bp_file($v)); $v['gone'] = true; $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
+                if (!$bad || time() > $v['at'] + 3 * 86400) { @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one keeps its file 3 days — it can still be sent again
+                $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
             }
         }
     }
