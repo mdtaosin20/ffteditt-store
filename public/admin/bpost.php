@@ -81,6 +81,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($l[$k]['status'] === 'new' && $jpgs) file_put_contents(bp_dir('frames') . '/' . $l[$k]['id'] . '.json', json_encode(array_slice($jpgs, 0, 3)));
         $json(['ok' => true]);
     }
+    if ($do === 'airewrite') {   // ✨ a scheduled video: the AI watches it and writes again → old posts are taken back and sent again with the new text
+        @set_time_limit(150);
+        $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
+        $v = $l[$k];
+        if (!empty($v['gone']) || !is_file(bp_file($v))) $json(['error' => 'The video file is not here any more.']);
+        if ($v['at'] < time() + 20 * 60) $json(['error' => 'Too close to its time — it is going out soon.']);
+        foreach ($v['posts'] as $p) if (!in_array($p['st'] ?? '', ['scheduled', 'zernio', 'limit', 'error', ''], true)) $json(['error' => 'Already posted on ' . ($p['name'] ?? '?') . ' — it cannot be changed here.']);
+        if (!bp_ai_ok()) $json(['error' => 'No AI key: save one on 🤖 My AI Agent.']);
+        $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
+        $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : bp_server_frames($v);
+        $w = $v;
+        if ($jp && empty($w['seen'])) bp_describe($w, $jp);
+        if (!bp_write($w, $jp)) $json(['error' => 'The AI did not write it: ' . ($w['ai_err'] ?? 'no answer') . (!empty($w['seen_err']) ? ' · frames: ' . $w['seen_err'] : '')]);
+        $keep = []; $notBack = [];   // take back the old posts (still waiting) — Auto Upload sends them again with the new text
+        foreach ($v['posts'] as $pk => $p) {
+            if (($p['st'] ?? '') !== 'scheduled' || empty($p['id'])) continue;
+            $ok = ($p['via'] ?? '') === 'zernio' ? zn_delete($p['id']) : !isset(bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]])['error']);
+            if (!$ok) { $keep[$pk] = $p; $notBack[] = $p['name'] ?? $pk; }   // could not take it back → it stays (old text), never sent twice
+        }
+        $w['posts'] = $keep; $w['status'] = 'ready'; $w['err'] = ''; $w['tries'] = 0; $w['ai_tries'] = 0; @unlink($ff);
+        $l[$k] = $w; bp_save($l);
+        $json(['ok' => true, 'title' => $w['title'], 'note' => $notBack ? 'Could not take back the old post on: ' . implode(', ', $notBack) . ' — that one keeps the old text.' : '']);
+    }
     if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now'], true)) {
         $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
         $v = &$l[$k];
@@ -415,9 +438,12 @@ page_start('Auto Upload', 'bpost', $admin);
           <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
           <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
         ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
+        ${v.seen ? `<div class="muted small" style="margin:4px 0">👀 AI ভিডিওতে দেখেছে: ${esc(v.seen)}</div>` : ''}
+        ${v.ai_err ? `<div class="err">🧠 AI লিখতে পারেনি${v.ai_tries && v.status === 'new' ? ` (আবার চেষ্টা করবে · ${v.ai_tries}/8)` : ''}: ${esc(v.ai_err)}</div>` : ''}
+        ${!v.seen && v.seen_err ? `<div class="err">👀 ফ্রেম দেখতে পারেনি: ${esc(v.seen_err)}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
         <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
-          <button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
+          ${lock && !v.gone && v.at > Date.now() / 1000 + 1200 && !Object.values(v.posts || {}).some((p) => !['scheduled', 'zernio', 'limit', 'error', ''].includes(p.st || '')) ? '<button data-a="airewrite" type="button">✨ AI দিয়ে আবার লেখো</button>' : ''}<button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
           ${v.status === 'error' ? '<button data-a="retry" type="button">🔁 Try again</button>' : ''}<button data-a="del" type="button">🗑</button></div></div></div>`;
   };
   const render = (list) => {
@@ -437,10 +463,11 @@ page_start('Auto Upload', 'bpost', $admin);
     const b = e.target.closest('.bp-it button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);
     if (a === 'cpt') return copyTxt(v.title, b); if (a === 'cpd') return copyTxt(v.desc, b);
     if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its posts in Buffer)' : '') + '?')) return;
-    b.disabled = true;
+    if (a === 'airewrite' && !confirm('AI ভিডিওটা দেখে নতুন টাইটেল আর ডিসক্রিপশন লিখবে। পুরনো শিডিউল বাতিল হয়ে নতুন লেখা দিয়ে আবার শিডিউল হবে। চালাবো?')) return;
+    b.disabled = true; if (a === 'airewrite') b.textContent = '⏳ AI দেখছে… (৩০–৬০ সেকেন্ড)';
     const d = { do: a === 'save' ? 'edit' : a, id };
     if (a === 'save') { d.title = it.querySelector('.ti').value; d.desc = it.querySelector('.de').value; d.fb = it.querySelector('.fbt').value; d.ig = it.querySelector('.igt').value; const at = it.querySelector('.at').value; if (at) d.at = at.replace('T', ' '); }
-    const j = await post(d); if (j.error) alert(j.error); load();
+    const j = await post(d); if (j.error) alert(j.error); else if (j.note) alert(j.note); load();
   });
   load(); setInterval(load, 120000);
 })();

@@ -73,4 +73,4 @@ function zn_status(string $id): ?array
     return ['st' => $st, 'url' => (string) ($pl['platformPostUrl'] ?? ''), 'err' => (string) ($pl['errorMessage'] ?? '')];
 }
 
-function zn_delete(string $id): void { zn_api('DELETE', '/posts/' . rawurlencode($id)); }
+function zn_delete(string $id): bool { [$code] = zn_api('DELETE', '/posts/' . rawurlencode($id)); return ($code >= 200 && $code < 300) || $code === 404; }

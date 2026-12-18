@@ -317,9 +317,11 @@ function bp_server_frames(array $v): array
 function bp_ai_ok(): bool { return ai_ready() || (function_exists('ag_key') && ag_key(ag_cfg()['provider']) !== ''); }
 function bp_text(string $system, string $user, int $max = 600, int $timeout = 30): ?string
 {
-    if (ai_ready()) return ai_call($system, $user, $max, $timeout);
+    if (ai_ready()) { $t = ai_call($system, $user, $max, $timeout); if (!$t) $GLOBALS['bp_ai_err'] = 'AI Replies key: no answer'; return $t; }
     if (!function_exists('ag_text')) return null;
-    $r = ag_text($system, $user, $max); return $r['text'] ?? null;
+    $r = ag_text($system, $user, $max);
+    if (empty($r['text'])) $GLOBALS['bp_ai_err'] = (string) ($r['error'] ?? 'empty answer');
+    return $r['text'] ?? null;
 }
 
 /** the AI with pictures (OpenAI or Claude, whichever key is saved — or your agent's) */
@@ -331,7 +333,7 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
         $a = ag_cfg(); $c = ['provider' => $a['provider']]; $key = ag_key($a['provider']);
         $model = $a['provider'] === 'anthropic' ? 'claude-haiku-5-5' : ag_model($a);
         $url = $a['provider'] === 'custom' ? (str_ends_with($a['custom_url'], '/chat/completions') ? $a['custom_url'] : $a['custom_url'] . '/chat/completions') : AG_PROVIDERS[$a['provider']]['url'];
-        if (ag_use()['usd'] >= $a['daily']) return null;
+        if (ag_use()['usd'] >= $a['daily']) { $GLOBALS['bp_ai_err'] = 'the agent\'s daily cost limit ($' . $a['daily'] . ') is reached'; return null; }
     }
     if ($c['provider'] === 'anthropic') {
         $content = array_map(fn ($b) => ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => $b]], $jpgs);
@@ -341,6 +343,7 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
         $ok = $code === 200 && isset($j['content'][0]['text']);
         if (ai_ready()) ai_add_usage((int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
         elseif ($ok) ag_cost(['provider' => 'anthropic', 'model' => $model, 'custom_model' => ''], (int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0));
+        if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j);
         return $ok ? (string) $j['content'][0]['text'] : null;
     }
     $content = [['type' => 'text', 'text' => $text]];
@@ -350,7 +353,13 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
     $ok = $code === 200 && isset($j['choices'][0]['message']['content']);
     if (ai_ready()) ai_add_usage((int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
     elseif ($ok) ag_cost(ag_cfg(), (int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0));
+    if (!$ok) $GLOBALS['bp_ai_err'] = 'picture AI: ' . bp_ai_errtxt($code, $j);
     return $ok ? (string) $j['choices'][0]['message']['content'] : null;
+}
+function bp_ai_errtxt(int $code, $j): string
+{
+    $m = is_array($j) ? ($j['error']['message'] ?? $j['error'] ?? $j['message'] ?? '') : '';
+    return ($code ? "HTTP {$code}" : 'no connection') . ($m && is_string($m) ? ' — ' . mb_substr($m, 0, 140) : '');
 }
 
 /** 👀 what is really in the video: the AI looks at its frames once, soon after it arrives → $v['seen'] (titles + your agent use it) */
@@ -360,8 +369,8 @@ function bp_describe(array &$v, array $jpgs): bool
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
         . 'the game type, which countries / flags / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
         . 'Do not guess anything you cannot see.', 'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 220);
-    if (!$t) return false;
-    $v['seen'] = mb_substr(trim($t), 0, 700);
+    if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
+    $v['seen'] = mb_substr(trim($t), 0, 700); unset($v['seen_err']);
     return true;
 }
 
@@ -375,11 +384,13 @@ function bp_used(): array
 }
 
 /** writes the title + description (+ hashtags) of a video: AI with frames → AI with the name → the built-in hook mix */
-function bp_write(array &$v, array $jpgs = []): void
+function bp_write(array &$v, array $jpgs = []): bool
 {
+    $GLOBALS['bp_ai_err'] = '';
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
-    $tags = tg_tags('', $tg);   // my own hashtags (+ #shorts … when auto is on)
+    $game = bp_game((string) $v['about']);
+    $tags = tg_tags($game, $tg);   // my own hashtags (+ the game's own set when auto is on)
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
     if ($P) { $drop = array_flip($P['drop_tags']); $tags = array_values(array_unique(array_merge(array_filter($tags, fn ($h) => !isset($drop[mb_strtolower($h)])), $P['add_tags']))); }
     if (bp_ai_ok()) {
@@ -396,10 +407,10 @@ function bp_write(array &$v, array $jpgs = []): void
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
-        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs) : null;
+        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400) : null;
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
         $jpgsFailed = !$txt;
-        if (!$txt) $txt = bp_text($sys, $user, 600, 30);   // no pictures, or the model cannot see pictures → from the name
+        if (!$txt) $txt = bp_text($sys, $user, 1400, 45);   // no pictures, or the model cannot see pictures → from the name
         if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
             $all = array_merge($tags, array_map(fn ($h) => '#' . ltrim(preg_replace('/[^\p{L}\p{N}_#]/u', '', (string) $h), '#'), (array) ($r['hashtags'] ?? [])));
             $seen = []; $all = array_values(array_filter($all, function ($h) use (&$seen) { $k = mb_strtolower($h); if ($h === '#' || isset($seen[$k])) return false; return $seen[$k] = true; }));
@@ -408,9 +419,11 @@ function bp_write(array &$v, array $jpgs = []): void
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
             $v['ig'] = mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2100);
             $v['src'] = ($jpgs && !$jpgsFailed || !empty($v['seen']) ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
-            return;
+            unset($v['ai_err']);
+            return true;
         }
     }
+    if (bp_ai_ok()) $v['ai_err'] = ($GLOBALS['bp_ai_err'] ?? '') !== '' ? $GLOBALS['bp_ai_err'] : ($txt ? 'the AI answer was not in the right shape (or the title was used before)' : 'no answer');
     // no AI: a hook from the built-in mix + a description built from the name
     $skip = $used;
     $cands = tg_short('video', $P ? 6 : 1, $skip);
@@ -419,11 +432,20 @@ function bp_write(array &$v, array $jpgs = []): void
     $words = $v['about'] !== '' ? ucwords($v['about']) : '';
     if ($words !== '' && !$short) $t = mb_substr($words, 0, 50) . ' — ' . $t;
     $v['title'] = mb_substr($t, 0, 95);
-    $kw = $words !== '' ? "{$words} 🎬\n" : '';
+    $kw = $words !== '' ? "{$words} 🎬" . ($game !== '' ? ' — ' . tg_games()[$game][1] . ' race to the prize. ' . tg_games()[$game][3] . ' wins?' : '') . "\n" : '';
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
     $v['fb'] = $t . "\n" . ($words !== '' ? $words . ' — ' : '') . "who do you think wins? 👇\n" . implode(' ', array_slice($tags, 0, 3));
     $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', array_slice(array_unique(array_merge($tags, ['#reels', '#gaming', '#challenge', '#viral'])), 0, 10));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
+    return false;
+}
+
+/** which game a file name is about ('player kick' → 'playerkick'), '' when none */
+function bp_game(string $about): string
+{
+    $k = preg_replace('/[^a-z]/', '', strtolower($about));
+    foreach (tg_games() as $id => $g) if ($k !== '' && (str_starts_with($k, $id) || str_contains($k, $id))) return $id;
+    return '';
 }
 
 // ---------- 📅 times ----------
@@ -569,9 +591,16 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < ($byAgent ? 25 * 3600 : BP_WRITE_BEFORE)) {
             $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
             $jpgs = $v['frames'] ?: (is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && bp_ai_ok() ? bp_server_frames($v) : []));
-            @unlink($ff);
             if (function_exists('gb_pull') && time() - (int) (setting_get('gb_pulled') ?? 0) > 3 * 3600) { gb_pull(); gb_learn(); }   // fresh numbers first
-            bp_write($v, $jpgs); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}";
+            $byAi = bp_write($v, $jpgs);
+            // 🔁 the AI did not answer: while there is time, try again at the next check (every 10 min, up to 8 times) instead of the built-in mix
+            if (!$byAi && bp_ai_ok() && (int) ($v['ai_tries'] ?? 0) < 8 && $v['at'] - time() > 2 * 3600) {
+                $v['ai_tries'] = (int) ($v['ai_tries'] ?? 0) + 1; $v['title'] = ''; $v['desc'] = ''; $v['fb'] = ''; $v['ig'] = ''; $v['src'] = '';
+                if ($jpgs && !is_file($ff)) file_put_contents($ff, json_encode($jpgs));
+                $log[] = "🔁 AI did not write {$v['about']} ({$v['ai_err']}) — trying again at the next check";
+            } else {
+                @unlink($ff); $v['frames'] = []; $v['status'] = 'ready'; $log[] = "🏷 {$v['title']}" . ($byAi ? '' : ' (built-in: ' . ($v['ai_err'] ?? 'no AI') . ')');
+            }
         }
         // 3) to Buffer, when it is within the next 24 h (keeps the Buffer queue short) and the switch is on
         $vCh = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $R['buffer'], true)));   // this video's Buffer channels
