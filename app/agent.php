@@ -83,6 +83,14 @@ function ag_log(string $kind, string $text, array $extra = []): void
     ag_store('log', array_slice($l, 0, 200));
 }
 
+/** 🕐 the owner reads only 12-hour times: "17:00" → "5:00 PM", "02:00 (বাংলাদেশ সময়)" → "2:00 AM" (leaves 12-hour times, dates and money alone) */
+function ag_12h(string $t): string
+{
+    return preg_replace_callback('/(?<![\d:.$৳\/-])([01]?\d|2[0-3]):([0-5]\d)(?![\d:]|\s*(?:[AaPp]\.?[Mm]\b))/u', function ($m) {
+        $h = (int) $m[1]; return (($h % 12) ?: 12) . ':' . $m[2] . ' ' . ($h < 12 ? 'AM' : 'PM');
+    }, $t);
+}
+
 /** is the agent switched on right now, and is a check due? */
 function ag_active(array $c): bool
 {

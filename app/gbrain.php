@@ -258,7 +258,7 @@ function gb_report(): array
         $s = $L['style'] ?? [];
         if (($s['question'] ?? null) !== null) $lines[] = 'প্রশ্নের মতো টাইটেল ' . ($s['question'] >= 1 ? $s['question'] . ' গুণ ভালো চলছে।' : 'কম চলছে (' . $s['question'] . ' গুণ)।');
         if (($s['short'] ?? null) !== null) $lines[] = 'ছোট (৩ শব্দের) টাইটেল ' . ($s['short'] >= 1 ? $s['short'] . ' গুণ ভালো।' : 'কম চলছে।');
-        if ($P['hours']) $lines[] = 'ভালো সময়: ' . implode(', ', array_map(fn ($h) => sprintf('%02d:00', $h), $P['hours'])) . '।';
+        if ($P['hours']) $lines[] = 'ভালো সময়: ' . implode(', ', array_map(fn ($h) => date('g:i A', mktime((int) $h, 0, 0)), $P['hours'])) . '।';
         if ($P['add_tags']) $lines[] = 'ভালো হ্যাশট্যাগ: ' . implode(' ', $P['add_tags']) . ($P['drop_tags'] ? ' · কম চলছে: ' . implode(' ', $P['drop_tags']) : '') . '।';
         if ($cw) $lines[] = 'দর্শকরা কমেন্টে বেশি লিখছে: ' . implode(', ', array_slice(array_keys($cw), 0, 6)) . '।';
         if ($P['make']) $lines[] = 'পরের ভিডিও: ' . implode(', ', $P['make']) . ' নিয়ে বানাও।';
@@ -418,7 +418,7 @@ function gb_tick(int $budget = 40): array
 {
     $log = []; $t0 = time();
     if (bp_key() === '') return $log;
-    if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 10500) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); }
+    if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); }   // ⚡ every hour
     // the daily report at about 23:00 Bangladesh time (once a day)
     if ((int) date('G') >= 23 && (string) (setting_get('gb_report_day') ?? '') !== date('Y-m-d')) { setting_set('gb_report_day', date('Y-m-d')); gb_report(); $log[] = '📝 daily report'; }
     if (time() - $t0 < $budget) $log = array_merge($log, gb_comments_tick(max(5, $budget - (time() - $t0))));

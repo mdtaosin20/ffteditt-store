@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     elseif ($do === 'chatpoll') {
         $out = ['busy' => (int) (setting_get('ag_busy') ?? 0) > time() - 300, 'error' => (string) (setting_get('ag_chat_err') ?? '') ?: null]; if (!$out['error']) unset($out['error']);
-        if (!$out['busy']) { $m = ag_load('chat'); $last = end($m); $t = ''; if ($last && $last['role'] === 'assistant') foreach ((array) $last['content'] as $b) if (($b['type'] ?? '') === 'text') $t .= $b['text']; $out['last'] = trim($t); }
+        if (!$out['busy']) { $m = ag_load('chat'); $last = end($m); $t = ''; if ($last && $last['role'] === 'assistant') foreach ((array) $last['content'] as $b) if (($b['type'] ?? '') === 'text') $t .= $b['text']; $out['last'] = ag_12h(trim($t)); }
     }
     elseif ($do === 'newchat') ag_store('chat', []);
     elseif ($do === 'card') { [$ok, $w] = ag_answer_card((string) ($_POST['id'] ?? ''), ($_POST['yes'] ?? '') === '1'); $out = $ok ? ['ok' => true, 'msg' => $w] : ['error' => $w]; }
@@ -98,7 +98,7 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
     foreach ($chat as $m) {
         if ($m['role'] === 'user') { if (is_string($m['content'])) echo '<div class="me">' . nl2br(e($m['content'])) . '</div>'; continue; }
         foreach ($m['content'] as $b) {
-            if ($b['type'] === 'text' && trim($b['text']) !== '') echo '<div class="ai">' . nl2br(e($b['text'])) . '</div>';
+            if ($b['type'] === 'text' && trim($b['text']) !== '') echo '<div class="ai">' . nl2br(e(ag_12h($b['text']))) . '</div>';
             if ($b['type'] === 'tool_use') echo isset(AG_ACTIONS[$b['name']]) ? '<div class="act">⚙️ ' . e(ag_action_text($b['name'], (array) ($b['input'] ?? []))) . '</div>' : '<div class="look">🔎 looked at ' . e($tools[$b['name']] ?? $b['name']) . '</div>';
         }
     } ?>
@@ -111,7 +111,7 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
   <h2>📜 এজেন্ট যা করেছে</h2>
   <div class="ag-log dg-tl">
     <?php $ic = ['check' => '🔎', 'did' => '✅', 'fail' => '⚠️', 'ask' => '✋', 'no' => '✗', 'error' => '❌'];
-    foreach (array_slice($log, 0, 60) as $x): ?><div class="ag-l <?= e($x['k']) ?>"><span class="muted small"><?= date('d M g:i A', $x['ts']) ?></span> <?= $ic[$x['k']] ?? '•' ?> <?= nl2br(e($x['t'])) ?><?= !empty($x['why']) ? '<div class="muted small">' . e($x['why']) . '</div>' : '' ?></div><?php endforeach;
+    foreach (array_slice($log, 0, 60) as $x): ?><div class="ag-l <?= e($x['k']) ?>"><div class="ag-lh"><span class="ag-ic"><?= $ic[$x['k']] ?? '•' ?></span><span class="ag-tm"><?= date('d M · g:i A', $x['ts']) ?></span></div><div class="ag-lt"><?= nl2br(e(ag_12h($x['t']))) ?></div><?= !empty($x['why']) ? '<div class="ag-why">' . e(ag_12h($x['why'])) . '</div>' : '' ?></div><?php endforeach;
     if (!$log): ?><p class="muted small">এখনো কিছু না।</p><?php endif; ?>
   </div>
   <?php if ($notes): ?><details><summary class="muted small">🧠 Agent's notes (<?= count($notes) ?>)</summary><ul class="small"><?php foreach (array_reverse($notes) as $n) echo '<li>' . e($n) . '</li>'; ?></ul><button class="btn btn-ghost btn-sm" id="agForget" type="button">Forget notes</button></details><?php endif; ?>
@@ -165,7 +165,13 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
 @keyframes agp{50%{opacity:.6}}
 .ag-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ag-read{margin-left:auto;font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;cursor:pointer}
 .ag-say{margin-top:6px;display:flex;gap:6px}.ag-say button{font-size:12px;padding:3px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;cursor:pointer}.ag-in textarea{flex:1;background:#0f1530;color:#fff;border:1px solid #33406a;border-radius:10px;padding:8px;font:inherit}
-.ag-log{max-height:460px;overflow:auto;margin-left:6px}.ag-l{padding:2px 0 4px;font-size:13px;line-height:1.55}.ag-l>.muted.small:first-child{display:block}.ag-l.check{background:rgba(37,99,235,.06)}
+.ag-log{max-height:560px;overflow:auto;margin-left:6px;padding-right:6px}
+.ag-log>div{flex-shrink:0}
+.ag-l{padding:8px 10px;font-size:13px;line-height:1.55;background:#0d1530;border:1px solid #1e2a4f;border-radius:10px;word-break:break-word}
+.ag-l.did{border-color:#1f5a3a}.ag-l.fail,.ag-l.error{border-color:#6b2a2a}.ag-l.ask{border-color:#6b5a1a}
+.ag-l.check{display:block;min-height:0}.ag-lh{display:flex;align-items:center;gap:6px;margin-bottom:3px}.ag-ic{font-size:14px}.ag-tm{white-space:nowrap;font-size:11px;color:#7c8db5;background:#16203f;border-radius:6px;padding:1px 7px}
+.ag-why{font-size:12px;color:#8b9bc0;margin-top:4px;border-top:1px dashed #22305a;padding-top:4px}
+.dg-tl>div.ag-l:before{top:14px}
 .ag-set{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.ag-set{grid-template-columns:1fr}}
 .ag-full{padding:10px;border:2px solid #f59e0b;border-radius:10px;margin-bottom:8px}
 .ag-modes,.ag-perm{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}

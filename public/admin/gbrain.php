@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     @set_time_limit(120);
     $out = ['ok' => true];
     if ($do === 'cfg') gb_cfg_save($_POST);
-    elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
+    elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); zs_snap(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
     elseif ($do === 'report') { if (time() - (int) (setting_get('gb_pulled') ?? 0) > 600) gb_pull(); gb_report(); }
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
     elseif ($do === 'replies') { $out['msg'] = implode(' · ', gb_comments_tick(60)) ?: '✓ checked'; }
@@ -29,7 +29,7 @@ page_start('Growth Brain', 'gbrain', $admin);
 ?>
 <div class="page-head"><div>
   <h1>🧠 Growth Brain</h1>
-  <p class="muted">তোমার সব চ্যানেলের হিসাব এক জায়গায় — YouTube (Zernio থেকে আসল হিসাব) + Facebook ও Instagram (Buffer থেকে)। প্রতি ৩ ঘণ্টায় নতুন সংখ্যা আসে, প্রতি রাতে রিপোর্ট আর কালকের প্ল্যান — যা <a href="bpost.php">📤 Auto Upload</a> মেনে চলে।</p>
+  <p class="muted">তোমার সব চ্যানেলের হিসাব এক জায়গায় — YouTube (Zernio থেকে আসল হিসাব) + Facebook ও Instagram (Buffer থেকে)। প্রতি ঘণ্টায় নতুন সংখ্যা আসে, প্রতি রাতে রিপোর্ট আর কালকের প্ল্যান — যা <a href="bpost.php">📤 Auto Upload</a> মেনে চলে।</p>
 </div></div>
 
 <?php if (bp_key() === '' && zn_key() === ''): ?><div class="card" style="border-color:#f59e0b">⚠️ First save your Buffer key in <a href="bpost.php">📤 Auto Upload</a>.</div><?php endif; ?>
@@ -58,6 +58,16 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   <?php foreach ($V['series'] as $s) if ($s['err'] !== ''): ?><div class="card gb-warn">⚠️ <b><?= e($s['name']) ?>:</b> <?= e($s['err']) ?><?= $s['reauth'] ? ' — <a href="' . e($s['reauth']) . '" target="_blank" rel="noopener">এখানে চেপে Allow দাও ↗</a>' : '' ?></div><?php endif; ?>
   <?php if (!$V['channels'] && !gb_load('posts')): ?><div class="card">📭 এখনো কোনো হিসাব নেই — উপরে <b>🔄 Update numbers</b> চাপো।</div><?php endif; ?>
 
+  <section class="card gb-live">
+    <?php $LV = $V['live']; if ($LV): ?>
+    <div class="gb-live-h"><div><small>⚡ শেষ <?= $bn($LV['hours']) ?> ঘণ্টায় নতুন ভিউ</small><b>+<?= number_format($LV['total']) ?></b></div>
+      <span class="muted small"><?= date('j M g:i A', $LV['from']) ?> → <?= date('j M g:i A', $LV['to']) ?> · প্রতি ঘণ্টায় আপডেট হয়</span></div>
+    <div class="gb-live-by"><?php foreach ($LV['by'] as $n => $g): ?><span><?= e($n) ?> <b>+<?= number_format($g) ?></b></span><?php endforeach; ?></div>
+    <?php else: ?>
+    <div class="gb-live-h"><div><small>⚡ শেষ ২৪ ঘণ্টা</small><b>⏳</b></div><span class="muted small">হিসাব জমা হচ্ছে — প্রতি ঘণ্টায় প্রতিটা ভিডিওর ভিউ টুকে রাখছে (এখন পর্যন্ত <?= $bn($V['snaps']) ?> বার)। ২ ঘণ্টা পর থেকে এখানে নতুন ভিউ দেখাবে, ২৪ ঘণ্টা পর পুরো দিনের।</span></div>
+    <?php endif; ?>
+  </section>
+
   <section class="card gb-news">
     <h2>📰 সারকথা <span class="muted small">(<?= $bn($pd) ?> দিন, আগের <?= $bn($pd) ?> দিনের সাথে তুলনা)</span></h2>
     <p>মোট <b><?= number_format($V['tot']['views']) ?> ভিউ</b> <?= $chip($verdict) ?>। <?= $V['best'] ? 'সবচেয়ে ভালো চলেছে “' . e($V['best'][0]['title']) . '” (' . number_format($V['best'][0]['views']) . ' ভিউ)।' : '' ?><?= $fastest ? ' সবচেয়ে দ্রুত বাড়ছে <b>' . e($fastest) . '</b>।' : '' ?></p>
@@ -74,8 +84,18 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
     <h2 id="gbChartTitle">📈 প্রতিদিনের ভিউ — কোন দিকে যাচ্ছে</h2>
     <div class="gb-legend"><span><i style="border-top:3px solid #e5e7eb"></i><b>সব মিলিয়ে</b></span><?php foreach ($V['series'] as $i => $s): $t = zs_trend($s['values']); ?><span><i style="border-top:3px <?= ['solid', 'dotted', 'dashed', 'solid'][$i % 4] ?> var(--c<?= $i % 6 ?>)"></i><?= e($s['name']) ?> <?= $t > 0 ? '<b class="gb-up">↗ উপরে</b>' : ($t < 0 ? '<b class="gb-dn">↘ নিচে</b>' : '<b class="gb-ch0">→ একই</b>') ?></span><?php endforeach; ?></div>
     <div class="gb-chart"><canvas id="gbLine" role="img" aria-label="Daily views of each channel">Daily views.</canvas></div>
-    <p class="muted small">↑↓ তুলনা: <?= $V['yt_daily'] ? 'YouTube-এর আসল দিনের হিসাব দিয়ে, দুই পাশে সমান সংখ্যক পুরো দিন।' : 'Buffer-এর পোস্টের হিসাব দিয়ে — নতুন পোস্টের ভিউ এখনো জমছে, তাই একটু কম দেখাতে পারে।' ?><br>YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ১–২ দিনের হিসাব একটু দেরিতে দেয়, তাই লাইন সেখানে থেমে থাকে। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
+    <p class="muted small">↑↓ তুলনা: <?= $V['yt_daily'] ? 'YouTube-এর আসল দিনের হিসাব দিয়ে, দুই পাশে সমান সংখ্যক পুরো দিন।' : 'Buffer-এর পোস্টের হিসাব দিয়ে — নতুন পোস্টের ভিউ এখনো জমছে, তাই একটু কম দেখাতে পারে।' ?><br>YouTube: আসল দিনের ভিউ (Zernio) — YouTube শেষ ২–৩ দিনের হিসাব দেরিতে দেয় — সেই দিনগুলো (আর Facebook / Instagram) <b>দাগ কাটা লাইনে</b> দেখায়: প্রতি ঘণ্টায় প্রতিটা ভিডিওর ভিউ টুকে রেখে হিসাব করা, তাই আনুমানিক। Facebook / Instagram: সেদিন পোস্ট হওয়া ভিডিওগুলোর মোট ভিউ (Buffer)।</p>
   </section>
+
+  <?php $raws = array_filter($V['series'], fn ($x) => !empty($x['raw'])); if ($raws): ?>
+  <details class="card gb-raw"><summary>🔍 YouTube নিজে যে সংখ্যা পাঠিয়েছে (শেষ ৭ দিন, যাচাইয়ের জন্য)</summary>
+    <table class="small"><tr><th>চ্যানেল</th><th>ভিউ</th><th>নতুন সাব</th><th>সাব চলে গেছে</th><th>লাইক</th><th>কমেন্ট</th><th>দিন</th></tr>
+    <?php foreach ($raws as $x): $r = $x['raw']; $c = fn ($k) => isset($r[$k]) ? number_format($r[$k]['sum']) . ($r[$k]['min'] < 0 ? ' <span class="gb-dn">(সবচেয়ে কম ' . number_format($r[$k]['min']) . ')</span>' : '') : '—'; ?>
+    <tr><td><?= e($x['name']) ?></td><td><?= $c('views') ?></td><td><?= $c('sub_in') ?></td><td><?= $c('sub_out') ?></td><td><?= $c('likes') ?></td><td><?= $c('comments') ?></td><td><?= $bn(max(array_column($r, 'days') ?: [0])) ?></td></tr>
+    <?php endforeach; ?></table>
+    <p class="muted small">লাইক, ভিউ বা কমেন্ট কখনো মাইনাস হয় না — মাইনাস এলে এই পেজ সেটা ০ ধরে। সাবস্ক্রাইবার = নতুন − চলে যাওয়া, তাই সেটা মাইনাস হতে পারে।</p>
+  </details>
+  <?php endif; ?>
 
   <section class="card">
     <h2>📊 কোথা থেকে কত ভিউ</h2>
@@ -113,7 +133,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
       <ul>
         <li>✏️ <?= $P['style'] ? e(implode(' · ', array_map(fn ($k) => $st[$k] ?? $k, $P['style']))) : 'টাইটেলের ধরন: এখনো পরিষ্কার না — মিশিয়ে দেবে' ?></li>
         <li>#️⃣ <?= $P['add_tags'] ? 'বেশি দাও: ' . e(implode(' ', $P['add_tags'])) : 'হ্যাশট্যাগ: এখনো যথেষ্ট তথ্য নেই' ?><?= $P['drop_tags'] ? ' · বাদ: ' . e(implode(' ', $P['drop_tags'])) : '' ?></li>
-        <li>🕒 <?= $P['hours'] ? 'ভালো সময়: ' . e(implode(', ', array_map(fn ($h) => sprintf('%02d:00', $h), $P['hours']))) : 'সময়: এখনো যথেষ্ট তথ্য নেই' ?> <span class="muted small">(now: <?= e(implode(', ', array_map('bp_12', bp_cfg()['times']))) ?>)</span></li>
+        <li>🕒 <?= $P['hours'] ? 'ভালো সময়: ' . e(implode(', ', array_map(fn ($h) => date('g:i A', mktime((int) $h, 0, 0)), $P['hours']))) : 'সময়: এখনো যথেষ্ট তথ্য নেই' ?> <span class="muted small">(now: <?= e(implode(', ', array_map('bp_12', bp_cfg()['times']))) ?>)</span></li>
         <li>🎬 <?= $P['make'] ? 'পরের ভিডিও বানাও: ' . e(implode(', ', $P['make'])) : 'বিষয়: ভিডিওর নামে বিষয় লিখলে এখানে পরামর্শ আসবে' ?></li>
       </ul>
     <?php else: ?><p class="muted">The plan comes with the first report.</p><?php endif; ?>
@@ -162,7 +182,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
       <div class="gb-row"><?= e($lab) ?>: <b><?= $v === null ? '<span class="muted">not enough data</span>' : ($v . '×' . ($v >= 1.2 ? ' ✅ better' : ($v <= 0.8 ? ' ⚠️ worse' : ' ≈ same'))) ?></b></div>
     <?php endforeach; ?>
   </section>
-  <section class="card"><h2>🕒 Posting time (Bangladesh)</h2><?php $bar($L['hours'] ?? [], fn ($h) => sprintf('%02d:00', $h)); ?>
+  <section class="card"><h2>🕒 Posting time (Bangladesh)</h2><?php $bar($L['hours'] ?? [], fn ($h) => date('g:i A', mktime((int) $h, 0, 0))); ?>
     <button class="btn btn-ghost btn-sm" data-do="times" type="button">Move one posting time now</button></section>
   <section class="card"><h2>#️⃣ Hashtags</h2><?php $bar($L['tags'] ?? [], fn ($k) => $k); ?></section>
   <section class="card"><h2>🔤 Title words</h2><?php $bar($L['words'] ?? [], fn ($k) => $k); ?></section>
@@ -194,7 +214,7 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
     <?php $n = 0; foreach ($Q as $q): if (++$n > 60) break; ?>
       <div class="gb-c"><div><b><?= e($q['author']) ?>:</b> <?= e(mb_substr($q['text'], 0, 160)) ?></div>
         <div class="gb-r <?= $q['st'] ?>"><?= $q['st'] === 'done' ? '↳ ' . e($q['reply']) . ' <small class="muted">' . date('d M g:i A', $q['done']) . '</small>'
-          : ($q['st'] === 'wait' ? '⏳ replies at ' . date('H:i', $q['due']) : ($q['st'] === 'skip' ? '⏭ skipped (' . e($q['why'] ?? '') . ')' : '⚠️ ' . e($q['why'] ?? 'failed'))) ?></div></div>
+          : ($q['st'] === 'wait' ? '⏳ replies at ' . date('g:i A', $q['due']) : ($q['st'] === 'skip' ? '⏭ skipped (' . e($q['why'] ?? '') . ')' : '⚠️ ' . e($q['why'] ?? 'failed'))) ?></div></div>
     <?php endforeach; if (!$Q): ?><p class="muted">No replies yet.</p><?php endif; ?>
   </section>
 </div>
@@ -219,6 +239,9 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
 .gb-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}@media(max-width:700px){.gb-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .gb-kpi button{background:rgba(255,255,255,.04);border:1px solid #2a3a6a;border-top:3px solid transparent;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;text-align:left;color:inherit;font:inherit;cursor:pointer}
 .gb-kpi button.on{background:rgba(59,130,246,.14);border-top-color:#3b82f6}.gb-kpi small{opacity:.75}.gb-kpi b{font-size:22px}
+.gb-live{border-left:3px solid #f59e0b}.gb-live-h{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}.gb-live-h small{display:block;opacity:.8}.gb-live-h b{font-size:28px;color:#fbbf24}
+.gb-live-by{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gb-live-by span{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:8px;padding:4px 9px;font-size:13px}.gb-live-by b{color:#4ade80}
+.gb-raw summary{cursor:pointer}.gb-raw table{width:100%;border-collapse:collapse;margin-top:8px}.gb-raw td,.gb-raw th{padding:5px 6px;border-bottom:1px solid #22305a;text-align:left}
 .gb-studio .gb-kpi{margin-bottom:12px}.gb-tot{font-size:13px;opacity:.8;margin-bottom:4px}
 .gb-up{color:#22c55e;font-weight:800;font-size:13px}.gb-dn{color:#f87171;font-weight:800;font-size:13px}.gb-ch0{opacity:.7;font-size:13px}
 .gb-news p{font-size:15px;line-height:1.8;margin:4px 0 8px}.gb-verdict{padding:9px 12px;border-radius:10px;font-weight:700}.gb-verdict.up{background:rgba(34,197,94,.14);color:#86efac}.gb-verdict.dn{background:rgba(248,113,113,.14);color:#fca5a5}.gb-verdict.flat{background:rgba(148,163,184,.12)}
@@ -234,19 +257,24 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
 <script>
 (() => {   // 📈 the charts of the overview
   if (!window.Chart || !document.getElementById('gbLine')) return;
-  const V = <?= json_encode(['labels' => $V['labels'], 'series' => array_map(fn ($x) => ['name' => $x['name'], 'values' => $x['values'], 'm' => $x['m'] ?? []], $V['series'])], JSON_UNESCAPED_UNICODE) ?>;
+  const V = <?= json_encode(['labels' => $V['labels'], 'series' => array_map(fn ($x) => ['name' => $x['name'], 'values' => $x['values'], 'est' => $x['est'] ?? null, 'm' => $x['m'] ?? []], $V['series'])], JSON_UNESCAPED_UNICODE) ?>;
   const TITLE = { views: '📈 প্রতিদিনের ভিউ — কোন দিকে যাচ্ছে', sub: '👥 প্রতিদিন নতুন সাবস্ক্রাইবার (YouTube)', min: '⏱ প্রতিদিনের ওয়াচ টাইম, ঘণ্টায় (YouTube)', eng: '❤️ প্রতিদিনের লাইক + কমেন্ট' };
   const col = ['#3b82f6', '#f97316', '#10b981', '#eab308', '#ec4899', '#8b5cf6'], dash = [[], [2, 4], [10, 4], []];
   const ink = '#94a3b8', grid = 'rgba(148,163,184,.15)';
   const day = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const k = (v) => v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1000 ? (v / 1000).toFixed(v >= 1e4 ? 0 : 1) + 'K' : Math.round(v);
   // 📺 like YouTube Studio: the 4 boxes above are buttons — the graph shows the one you press (all channels together + each channel)
-  const sets = (m) => { const ss = V.series.map((s, i) => ({ s, i, d: (s.m && s.m[m]) || null })).filter((x) => x.d);
-    const total = V.labels.map((_, j) => { let t = 0; for (const x of ss) { if (x.d[j] === null || x.d[j] === undefined) return null; t += x.d[j]; } return t; });   // a day YouTube has not sent yet stays empty
-    return [{ label: 'সব মিলিয়ে', data: total, borderColor: '#e5e7eb', backgroundColor: 'rgba(59,130,246,.18)', fill: true, borderWidth: 2.5, pointRadius: 0, tension: .3, order: 9 }]
-      .concat(ss.length > 1 ? ss.map((x) => ({ label: x.s.name, data: x.d, borderColor: col[x.i % 6], backgroundColor: col[x.i % 6], borderWidth: 1.5, borderDash: dash[x.i % 4], pointRadius: 0, tension: .3, fill: false })) : []); };
+  // ⚡ views: the days YouTube has not sent yet come from the hourly snapshots — drawn dashed ("about")
+  const sets = (m) => { const ss = V.series.map((s, i) => { let d = (s.m && s.m[m]) || null, e = null;
+        if (m === 'views' && s.est) { d = (s.values || []).map((x, j) => x !== null && x !== undefined ? x : s.est[j]); e = (s.values || []).map((x, j) => (x === null || x === undefined) && s.est[j] !== null); }
+        return { s, i, d, e }; }).filter((x) => x.d);
+    const est = V.labels.map((_, j) => ss.some((x) => x.e && x.e[j]));
+    const total = V.labels.map((_, j) => { let t = 0; for (const x of ss) { if (x.d[j] === null || x.d[j] === undefined) return null; t += x.d[j]; } return t; });   // a day nobody has numbers for stays empty
+    const seg = (flags) => ({ borderDash: (c) => flags && flags[c.p1DataIndex] ? [5, 5] : undefined });
+    return [{ label: 'সব মিলিয়ে', data: total, borderColor: '#e5e7eb', backgroundColor: 'rgba(59,130,246,.18)', fill: true, borderWidth: 2.5, pointRadius: (c) => est[c.dataIndex] ? 3 : 0, tension: .3, order: 9, segment: seg(est), _est: est }]
+      .concat(ss.length > 1 ? ss.map((x) => ({ label: x.s.name, data: x.d, borderColor: col[x.i % 6], backgroundColor: col[x.i % 6], borderWidth: 1.5, borderDash: dash[x.i % 4], pointRadius: 0, tension: .3, fill: false, segment: x.e ? seg(x.e) : undefined, _est: x.e })) : []); };
   const line = new Chart(document.getElementById('gbLine'), { type: 'line', data: { labels: V.labels.map(day), datasets: sets('views') },
-    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + Math.round(c.parsed.y).toLocaleString() } } },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + Math.round(c.parsed.y).toLocaleString() + (c.dataset._est && c.dataset._est[c.dataIndex] ? ' (আনুমানিক)' : '') } } },
       scales: { x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: ink, callback: k } } } } });
   document.querySelectorAll('.gb-kpi button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.gb-kpi button').forEach((x) => x.classList.toggle('on', x === b));

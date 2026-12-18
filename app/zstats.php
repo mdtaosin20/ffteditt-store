@@ -28,6 +28,9 @@ function zs_pull(): array
             if ($code === 412) { $d['err'] = 'YouTube numbers need one more permission'; $d['reauth'] = (string) ($j['scopeStatus']['reauthorizeUrl'] ?? $j['details']['scopeStatus']['reauthorizeUrl'] ?? ''); }
             $log[] = '📈 ' . $ch['name'] . ': ' . $d['err'];
         }
+        $raw = []; $wk = date('Y-m-d', time() - 7 * 86400);
+        foreach ($d['days'] as $day => $x) if ($day >= $wk) foreach ($x as $k => $n) { $raw[$k]['sum'] = ($raw[$k]['sum'] ?? 0) + $n; $raw[$k]['min'] = min($raw[$k]['min'] ?? $n, $n); $raw[$k]['days'] = ($raw[$k]['days'] ?? 0) + 1; }
+        $d['raw'] = $raw;
         $daily[$ch['id']] = $d;
         // every video of the channel (also the ones not posted through Zernio)
         [$c2, $j2] = zn_api('GET', '/analytics?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&fromDate=' . $from . '&limit=100');
@@ -47,6 +50,46 @@ function zs_pull(): array
     return $log ?: ['📈 YouTube numbers updated'];
 }
 
+// ---------- ⚡ live: every pull saves each video's view count; two snapshots apart = the views gained in between ----------
+// (YouTube's own daily numbers come 2-3 days late; the view count of each video is fresh)
+function zs_snap(): void
+{
+    $S = zs_load('snaps'); $meta = (array) ($S['meta'] ?? []); $snaps = (array) ($S['snaps'] ?? []);
+    $ytZ = (bool) zs_load('posts'); $cur = [];
+    foreach (zs_load('posts') as $p) { $k = 'z' . substr(md5(($p['url'] ?: $p['acct'] . $p['at'] . $p['title'])), 0, 12); $cur[$k] = (int) $p['views']; $meta[$k] = [$p['acct'], (int) $p['at']]; }
+    foreach (gb_load('posts') as $p) {
+        if ($ytZ && $p['svc'] === 'youtube') continue;   // YouTube is counted from Zernio
+        $k = 'b' . substr(md5((string) $p['id']), 0, 12); $cur[$k] = (int) ($p['m']['views'] ?? 0); $meta[$k] = [$p['svc'], (int) $p['sent']];
+    }
+    if (!$cur) return;
+    $snaps[] = [time(), $cur];
+    $keep = []; $blocks = [];   // the last 48 h: every snapshot · older: one per 6 hours · nothing older than 10 days
+    foreach ($snaps as $x) {
+        if ($x[0] < time() - 10 * 86400) continue;
+        if ($x[0] < time() - 48 * 3600) { $b = intdiv($x[0], 21600); if (isset($blocks[$b])) continue; $blocks[$b] = 1; }
+        $keep[] = $x;
+    }
+    $alive = []; foreach ($keep as $x) foreach ($x[1] as $k => $_) $alive[$k] = 1;
+    zs_store('snaps', ['meta' => array_intersect_key($meta, $alive), 'snaps' => $keep]);
+}
+
+/** views gained between two moments, per channel key → [gain[], from-ts, to-ts] (null when there is not enough history yet) */
+function zs_gain(int $from, int $to, ?array $S = null): ?array
+{
+    $S = $S ?? zs_load('snaps'); $sn = (array) ($S['snaps'] ?? []); $meta = (array) ($S['meta'] ?? []);
+    if (count($sn) < 2) return null;
+    $A = null; $B = null;
+    foreach ($sn as $x) { if ($x[0] <= $from + 1800) $A = $x; if ($x[0] <= $to) $B = $x; }   // half an hour of slack: pulls are hourly
+    if (!$A || !$B || $B[0] - $A[0] < 3600) return null;
+    $g = [];
+    foreach ($B[1] as $k => $v) {
+        $c = $meta[$k][0] ?? '?';
+        if (isset($A[1][$k])) $g[$c] = ($g[$c] ?? 0) + max(0, $v - $A[1][$k]);
+        elseif (($meta[$k][1] ?? 0) >= $A[0] - 3600) $g[$c] = ($g[$c] ?? 0) + $v;   // a video that came out after the first snapshot: all its views are new
+    }
+    return [$g, $A[0], $B[0]];
+}
+
 /** everything the 📈 Overview needs for the last $days days (and the $days before, to compare) */
 function zs_view(int $days = 7, string $only = 'all'): array
 {
@@ -64,15 +107,16 @@ function zs_view(int $days = 7, string $only = 'all'): array
         while ($v && end($v) === 0 && count($v) > 1 && $labels[count($v) - 1] >= date('Y-m-d', time() - 2 * 86400)) { array_pop($v); }   // the newest days come in late as 0 → not real
         $v = array_pad($v, count($labels), null);
         $pick = function (callable $f) use ($d, $labels, $v) { $o = []; foreach ($labels as $i => $day) $o[] = $v[$i] === null ? null : round($f($d['days'][$day] ?? []), 1); return $o; };
+        $v = array_map(fn ($x) => $x === null ? null : max(0, $x), $v);
         $series[] = ['name' => $d['name'] . ' (YouTube)', 'key' => $id, 'values' => $v, 'err' => $d['err'], 'reauth' => $d['reauth'],
-                     'm' => ['views' => $v, 'min' => $pick(fn ($x) => ($x['min'] ?? 0) / 60), 'sub' => $pick(fn ($x) => ($x['sub_in'] ?? 0) - ($x['sub_out'] ?? 0)), 'eng' => $pick(fn ($x) => ($x['likes'] ?? 0) + ($x['comments'] ?? 0))]];
+                     'm' => ['views' => $v, 'min' => $pick(fn ($x) => ($x['min'] ?? 0) / 60), 'sub' => $pick(fn ($x) => ($x['sub_in'] ?? 0) - ($x['sub_out'] ?? 0)), 'eng' => $pick(fn ($x) => max(0, $x['likes'] ?? 0) + max(0, $x['comments'] ?? 0))], 'raw' => $d['raw'] ?? []];
         // fair ↑↓: the same number of finished days on both sides (YouTube sends the newest 1-2 days late)
         $have = count(array_filter($v, fn ($x) => $x !== null)); $cur = array_slice($labels, 0, max(1, $have));
         $pre = []; for ($i = 0; $i < count($cur); $i++) $pre[] = date('Y-m-d', strtotime($cur[$i]) - count($labels) * 86400);
         foreach ([[$cur, ''], [$pre, '_prev']] as [$set, $sfx]) foreach ($set as $day) {
             $x = $d['days'][$day] ?? [];
-            $tot['views' . $sfx] += (int) ($x['views'] ?? 0); $tot['min' . $sfx] += (int) ($x['min'] ?? 0);
-            $tot['sub' . $sfx] += (int) ($x['sub_in'] ?? 0) - (int) ($x['sub_out'] ?? 0); $tot['eng' . $sfx] += (int) ($x['likes'] ?? 0) + (int) ($x['comments'] ?? 0);
+            $tot['views' . $sfx] += max(0, (int) ($x['views'] ?? 0)); $tot['min' . $sfx] += max(0, (int) ($x['min'] ?? 0));
+            $tot['sub' . $sfx] += (int) ($x['sub_in'] ?? 0) - (int) ($x['sub_out'] ?? 0); $tot['eng' . $sfx] += max(0, (int) ($x['likes'] ?? 0)) + max(0, (int) ($x['comments'] ?? 0));
         }
     }
     // 📘📸 Buffer (by posting day) — YouTube from Buffer only when Zernio has no YouTube numbers
@@ -92,6 +136,28 @@ function zs_view(int $days = 7, string $only = 'all'): array
                 'm' => ['views' => $vv, 'min' => null, 'sub' => null, 'eng' => array_map(fn ($d) => (int) ($byE[$d] ?? 0), $labels)]];
         }
     }
+    // ⚡ fill the days YouTube has not sent yet (and Facebook / Instagram every day) from the snapshots — drawn dashed, "about"
+    $S = zs_load('snaps');
+    foreach ($series as &$se) {
+        $est = []; $any = false; $soc = in_array($se['key'], ['facebook', 'instagram', 'youtube'], true);
+        foreach ($labels as $i => $day) {
+            $e = null;
+            if ($se['values'][$i] === null || $soc) {
+                $st = strtotime($day . ' 00:00:00'); $r = zs_gain($st, min(time(), $st + 86400), $S);
+                if ($r && ($r[2] - $r[1] >= 6 * 3600 || $day === date('Y-m-d'))) { $e = (int) ($r[0][$se['key']] ?? 0); $any = true; }
+            }
+            $est[] = $e;
+        }
+        if ($any) { $se['est'] = $est; if ($soc) foreach ($est as $i => $e) if ($e !== null) $se['values'][$i] = null; }
+    }
+    unset($se);
+    $live = null; $r = zs_gain(time() - 86400, time(), $S);
+    if ($r) {
+        $nm = []; foreach ($daily as $id => $d) $nm[$id] = $d['name'] . ' (YouTube)'; $nm += ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'youtube' => 'YouTube (Buffer)'];
+        $by = []; foreach ($r[0] as $c => $g) if ($only === 'all' || $only === $c || ($only === 'social' && in_array($c, ['facebook', 'instagram'], true))) $by[$nm[$c] ?? $c] = $g;
+        arsort($by);
+        $live = ['total' => array_sum($by), 'by' => $by, 'from' => $r[1], 'to' => $r[2], 'hours' => round(($r[2] - $r[1]) / 3600)];
+    }
     // 🏆 best videos of the period + 🕒 best hours (90 days)
     $all = $zposts;
     foreach ($bposts as $p) if (!$ytZernio || $p['svc'] !== 'youtube') $all[] = ['chan' => ucfirst($p['svc']), 'acct' => $p['svc'], 'svc' => $p['svc'], 'title' => $p['title'], 'at' => (int) $p['sent'],
@@ -106,6 +172,7 @@ function zs_view(int $days = 7, string $only = 'all'): array
     $chg = fn ($a, $b) => $b > 0 ? round(($a - $b) / $b * 100) : null;
     return ['yt_daily' => $ytDaily, 'days' => $days, 'labels' => $labels, 'series' => $series, 'tot' => $tot,
             'chg' => ['views' => $chg($tot['views'], $tot['views_prev']), 'sub' => $chg($tot['sub'], $tot['sub_prev']), 'min' => $chg($tot['min'], $tot['min_prev']), 'eng' => $chg($tot['eng'], $tot['eng_prev'])],
+            'live' => $live, 'snaps' => count((array) ($S['snaps'] ?? [])),
             'best' => array_slice($best, 0, 5), 'hours' => array_slice($hourAvg, 0, 3, true), 'yt_zernio' => $ytZernio,
             'channels' => array_map(fn ($id, $d) => ['id' => $id, 'name' => $d['name']], array_keys($daily), $daily)];
 }
