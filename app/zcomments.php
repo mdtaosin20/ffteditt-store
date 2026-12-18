@@ -98,10 +98,17 @@ function zc_write_batch(): ?array
         . "- \"skip\": spam, scams, links, bots, hate, rude or adult comments, or comments that need no answer (only emojis are fine to answer with a short emoji reply).\n"
         . "- \"ask\": the owner should answer himself (personal questions, business offers, collaboration, complaints, copyright, anything you are not sure about).\n"
         . "Comments that are ONLY a number, a flag, a country name or emojis (answers to a question in the video): reply to at most a few of them with a short varied reaction, \"skip\" the rest — many tiny replies look like a bot.\n"
-        . "Make every reply different — never the same sentence twice.\n"
+        . "THE GOAL: the viewer feels seen and happy — like the creator really read THEIR comment and is glad they watched.\n"
+        . "- Pick up their exact words: their player, country, number or guess (\"Brazil! Bold pick 🇧🇷\"), agree or play along, praise a good guess, comfort a sad one, laugh with a funny one.\n"
+        . "- Sound like one real, friendly person — casual, not salesy, not over the top; sometimes very short (\"Haha true 😂\").\n"
+        . "- About half the replies end with an easy question that invites them to comment again (\"Who should be in the next one?\"); the rest just enjoy the moment.\n"
+        . "- Never claim that a real player, club or celebrity saw, liked or said anything; never invent facts about real people.\n"
+        . "- Make every reply different — never the same sentence twice, and never start like any of the recent replies listed (no repeated openings such as \"X fans always…\").\n"
         . 'Reply ONLY with JSON: [{"id":"…","kind":"reply|skip|ask","reply":"…","why":"(3-6 words)"}]';
     $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
-    $r = ag_text($sys, json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 1800);
+    $recent = [];   // 🔁 the AI does not remember earlier batches — show it the last replies so it never repeats them
+    foreach (array_reverse($l) as $x) if (in_array($x['st'], ['sent', 'draft'], true) && ($x['reply'] ?? '') !== '' && count($recent) < 25) $recent[] = mb_substr($x['reply'], 0, 90);
+    $r = ag_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 1800);
     if (isset($r['error'])) { setting_set('zc_err', $r['error']); return null; }
     setting_set('zc_err', '');
     $out = preg_match('/\[.*\]/s', (string) $r['text'], $m) ? json_decode($m[0], true) : null;

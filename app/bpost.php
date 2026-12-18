@@ -18,7 +18,7 @@ const BP_WRITE_BEFORE = 26 * 3600;   // the title is written this long before th
 function bp_cfg(): array
 {
     $c = json_decode((string) (setting_get('bp_cfg') ?? ''), true);
-    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka', 'zyt' => '', 'yt_zernio' => true], is_array($c) ? $c : []);
+    return array_merge(['on' => false, 'channels' => [], 'per_day' => 2, 'times' => ['10:00', '16:00', '21:00'], 'frames' => true, 'yt_type' => 'short', 'kids' => false, 'tz' => 'Asia/Dhaka', 'zyt' => '', 'yt_zernio' => true, 'pin' => true], is_array($c) ? $c : []);
 }
 function bp_cfg_save(array $c): void
 {
@@ -28,7 +28,8 @@ function bp_cfg_save(array $c): void
         'times' => $times ?: ['10:00', '16:00', '21:00'], 'frames' => !empty($c['frames']), 'yt_type' => ($c['yt_type'] ?? '') === 'regularVideo' ? 'regularVideo' : 'short',
         'kids' => !empty($c['kids']), 'tz' => 'Asia/Dhaka', 'per_day' => max(1, min(50, (int) ($c['per_day'] ?? 2))),
         'zyt' => preg_match('/^[A-Za-z0-9_-]{4,64}$/', (string) ($c['zyt'] ?? '')) ? (string) $c['zyt'] : '',
-        'yt_zernio' => !array_key_exists('yt_zernio', $c) || !empty($c['yt_zernio']),   // ▶️ YouTube only through Zernio (no Buffer daily limit)
+        'yt_zernio' => !array_key_exists('yt_zernio', $c) || !empty($c['yt_zernio']),
+        'pin' => !array_key_exists('pin', $c) || !empty($c['pin']),   // 📌 a pinned comment on each YouTube video   // ▶️ YouTube only through Zernio (no Buffer daily limit)
     ]));
 }
 
@@ -464,7 +465,8 @@ function bp_write(array &$v, array $jpgs = []): bool
             . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
             . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge — NO hashtags (5 are added for you; Instagram allows only 5). '
             . 'Never use real people\'s names (players, celebrities) in titles or hashtags unless they are really in the video. '
-            . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…"}.';
+            . 'Pinned comment (YouTube, posted by the creator and pinned on top): ONE short, friendly line (max 150 characters, 1-2 emojis) that asks viewers an easy question about THIS video they can answer in one word or emoji — e.g. their pick of country / player / number, or "did you see it coming?" — so they reply under it. Never reveal the ending, no links, no "subscribe" begging. '
+            . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…","pinned":"…"}.';
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
@@ -479,6 +481,7 @@ function bp_write(array &$v, array $jpgs = []): bool
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
+            $v['pin'] = mb_substr(trim(bp_cap_tags((string) ($r['pinned'] ?? ''), 0)), 0, 300) ?: bp_pin_default($v, $game);
             $ig = trim(bp_cap_tags(mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2000), 0));
             $v['ig'] = $ig !== '' ? $ig . "\n\n" . implode(' ', bp_ig_tags($v, $game)) : '';
             $v['src'] = ($jpgs && !$jpgsFailed || !empty($v['seen']) ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
@@ -498,6 +501,7 @@ function bp_write(array &$v, array $jpgs = []): bool
     $kw = ($cs ? implode(' vs ', array_slice($cs, 0, 8)) . " ⚽\n" : '') . ($words !== '' ? "{$words} 🎬" . ($game !== '' ? ' — ' . tg_games()[$game][1] . ' race to the prize. ' . tg_games()[$game][3] . ' wins?' : '') . "\n" : '');
     $v['desc'] = trim($kw . "Watch till the end — the last second is the best part! 👀\nWhat would you do? Tell us in the comments 👇\n\n🎮 gaming · ⚽ football · 😂 fun shorts · 🔥 viral challenge" . ($tags ? "\n\n" . implode(' ', $tags) : ''));
     $v['fb'] = $t . "\n" . ($words !== '' ? $words . ' — ' : '') . "who do you think wins? 👇\n" . implode(' ', array_slice($tags, 0, 3));
+    $v['pin'] = bp_pin_default($v, $game);
     $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', bp_ig_tags($v, $game));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
     return false;
@@ -520,6 +524,18 @@ function bp_hashtags(array $v, string $game, array $tg, array $ai = [], array $P
     $out = [];
     foreach ($all as $t) { $k = mb_strtolower($t); if (mb_strlen($t) < 3 || isset($out[$k]) || isset($drop[$k])) continue; $out[$k] = $t; }
     return array_slice(array_values($out), 0, 15);
+}
+
+/** 📌 the pinned comment when the AI did not write one: a question people answer in one word */
+function bp_pin_default(array $v, string $game): string
+{
+    $who = array_slice(array_merge((array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 3);
+    $q = [
+        $who ? 'Who are you cheering for — ' . implode(', ', $who) . '? 👇' : 'Who are you cheering for? Drop your pick below 👇',
+        'Did you guess the winner before the end? 👀 Tell me below!',
+        'Pause it now — who do you think gets it first? 👇',
+    ];
+    return $q[abs(crc32((string) $v['id'])) % count($q)];
 }
 
 /** which game a file name is about ('player kick' → 'playerkick'), '' when none */

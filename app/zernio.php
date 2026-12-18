@@ -54,7 +54,13 @@ function zn_create(array $v, string $acct): array
         'scheduledFor' => gmdate('Y-m-d\TH:i:s\Z', (int) $v['at']),
         'externalId' => 'ffteditt-' . $v['id'] . '-' . substr($acct, -6),   // the same video never twice on one channel
     ];
+    $pin = trim((string) ($v['pin'] ?? ''));
+    if ($pin !== '' && !empty($c['pin'])) $body['platforms'][0]['platformSpecificData']['youtube_pinned_comment'] = mb_substr($pin, 0, 500);   // 📌 a comment from the channel, pinned on top
     [$code, $j] = zn_api('POST', '/posts', $body);
+    if ($code === 400 && isset($body['platforms'][0]['platformSpecificData']['youtube_pinned_comment'])) {   // Zernio refused the pinned comment → the video still goes, without it
+        unset($body['platforms'][0]['platformSpecificData']['youtube_pinned_comment']);
+        [$code, $j] = zn_api('POST', '/posts', $body);
+    }
     $id = (string) ($j['post']['_id'] ?? $j['post']['id'] ?? '');
     if (in_array($code, [200, 201], true) && $id !== '') return [$id, null];
     if ($code === 409 && !empty($j['details']['existingPostId'])) return [(string) $j['details']['existingPostId'], null];   // already there → the same post, not a new one
