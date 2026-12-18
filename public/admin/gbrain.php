@@ -167,8 +167,8 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   <?php $raws = array_filter($V['series'], fn ($x) => !empty($x['raw'])); if ($raws): ?>
   <details class="card gb-fold gb-raw"><summary>🔍 YouTube নিজে যে সংখ্যা পাঠিয়েছে (শেষ ৭ দিন, যাচাইয়ের জন্য)</summary>
     <table class="small"><tr><th>চ্যানেল</th><th>ভিউ</th><th>নতুন সাব</th><th>সাব চলে গেছে</th><th>লাইক</th><th>কমেন্ট</th><th>দিন</th></tr>
-    <?php foreach ($raws as $x): $r = $x['raw']; $c = fn ($k) => isset($r[$k]) ? number_format($r[$k]['sum']) . ($r[$k]['min'] < 0 ? ' <span class="gb-dn">(সবচেয়ে কম ' . number_format($r[$k]['min']) . ')</span>' : '') : '—'; ?>
-    <tr><td><?= e($x['name']) ?></td><td><?= $c('views') ?></td><td><?= $c('sub_in') ?></td><td><?= $c('sub_out') ?></td><td><?= $c('likes') ?></td><td><?= $c('comments') ?></td><td><?= $bn(max(array_column($r, 'days') ?: [0])) ?></td></tr>
+    <?php foreach ($raws as $x): $rw = $x['raw']; $rc = fn ($k) => isset($rw[$k]) ? number_format($rw[$k]['sum']) . ($rw[$k]['min'] < 0 ? ' <span class="gb-dn">(সবচেয়ে কম ' . number_format($rw[$k]['min']) . ')</span>' : '') : '—'; ?>
+    <tr><td><?= e($x['name']) ?></td><td><?= $rc('views') ?></td><td><?= $rc('sub_in') ?></td><td><?= $rc('sub_out') ?></td><td><?= $rc('likes') ?></td><td><?= $rc('comments') ?></td><td><?= $bn(max(array_column($rw, 'days') ?: [0])) ?></td></tr>
     <?php endforeach; ?></table>
     <p class="muted small">লাইক, ভিউ বা কমেন্ট কখনো মাইনাস হয় না — মাইনাস এলে এই পেজ সেটা ০ ধরে। সাবস্ক্রাইবার = নতুন − চলে যাওয়া, তাই সেটা মাইনাস হতে পারে।</p>
   </details>
