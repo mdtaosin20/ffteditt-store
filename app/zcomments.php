@@ -113,8 +113,10 @@ function zc_write_batch(): ?array
     if (isset($r['error'])) { setting_set('zc_err', $r['error']); return null; }
     setting_set('zc_err', '');
     $out = preg_match('/\[.*\]/s', (string) $r['text'], $m) ? json_decode($m[0], true) : null;
+    if (!is_array($out) && function_exists('bp_json')) { $out = bp_json((string) $r['text']); if (is_array($out) && isset($out['id'])) $out = [$out]; }   // fences, trailing commas, raw newlines
     if (!is_array($out)) { setting_set('zc_err', 'The AI answer could not be read — it tries again in 30 minutes.'); return null; }
     $by = []; foreach ($out as $o) if (is_array($o) && isset($o['id'])) $by[(string) $o['id']] = $o;
+    if (!array_intersect_key($by, array_flip(array_map(fn ($x) => (string) $x['id'], $todo)))) { setting_set('zc_err', 'The AI answered, but not for these comments — it tries again in 30 minutes.'); return null; }
     $c = zc_cfg(); $sent = zc_sent_today($l); $log = [];
     foreach ($todo as $k => $x) {
         $o = $by[$x['id']] ?? null; if (!$o) continue;
