@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $json(['have' => $have]);
     }
-    if ($do === 'frames') {   // 🖼 frames taken in the browser → kept with the video; the AI looks at them when it writes the title (about a day before its time)
+    if ($do === 'frames') {   // 🖼 frames taken in the browser → kept with the video; the AI looks at them when it writes the title (5 hours before its time)
         $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
         $jpgs = [];
         foreach ((array) json_decode((string) ($_POST['f'] ?? '[]'), true) as $d) if (is_string($d) && preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $d, $mm) && strlen($mm[1]) < 400000) $jpgs[] = $mm[1];
@@ -405,7 +405,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
 
   // 📋 the list
-  const ST = { dup: '🛑 কপি — আবার যাবে না', new: '💤 রাখা আছে — টাইটেল লেখা হবে ১ দিন আগে', ask: '✍️ এজেন্ট টাইটেল লিখবে', ready: '✍️ টাইটেল তৈরি — সময়ের অপেক্ষা', sent: '📤 শিডিউল হয়ে গেছে', posted: '✅ পোস্ট হয়েছে', error: '⚠️ সমস্যা' };
+  const ST = { dup: '🛑 কপি — আবার যাবে না', new: '💤 রাখা আছে — টাইটেল লেখা হবে ৫ ঘণ্টা আগে', ask: '✍️ এজেন্ট টাইটেল লিখবে', ready: '✍️ টাইটেল তৈরি — সময়ের অপেক্ষা', sent: '📤 শিডিউল হয়ে গেছে', posted: '✅ পোস্ট হয়েছে', error: '⚠️ সমস্যা' };
   const STC = { dup: 'dg-c6', new: 'dg-c4', ready: 'dg-c3', sent: 'dg-c1', posted: 'dg-c3', error: 'dg-c6' };
   const ny = (ts) => ts ? new Date(ts * 1000).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   const bdDay = (ts) => new Date(ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });

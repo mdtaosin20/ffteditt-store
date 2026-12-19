@@ -12,7 +12,7 @@ function bp_dir(string $sub = ''): string
 }
 
 const BP_EXT = ['mp4', 'mov', 'm4v', 'webm'];
-const BP_WRITE_BEFORE = 26 * 3600;   // the title is written this long before the video's time
+const BP_WRITE_BEFORE = 5 * 3600;   // the title is written this long before the video's time (5 h: the newest numbers and trends)
 
 // ---------- settings ----------
 function bp_cfg(): array
@@ -716,11 +716,11 @@ function bp_tick(int $budget = 40): array
             $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] ? bp_server_frames($v) : []);
             if ($jp) { if (!is_file($ff)) file_put_contents($ff, json_encode($jp)); $v['seen_try'] = time(); if (bp_describe($v, $jp)) $log[] = "👀 {$v['name']}: " . mb_substr($v['seen'], 0, 60); }
         }
-        // 2) title + description — written only about a day before its time, so it uses the newest learning (what is going viral now)
-        //    ✍️ when the agent writes the titles: it gets 2 days before the time; if it has not written one 25 h before, Auto Upload writes it
+        // 2) title + description — written only 5 hours before its time, so it uses the newest learning (what is going viral now)
+        //    ✍️ when the agent writes the titles: it is asked 6 h before the time; if it has not written one 5 h before, Auto Upload writes it
         $byAgent = function_exists('ag_writes_titles') && ag_writes_titles();
-        if ($byAgent && $v['status'] === 'new' && $v['at'] && $v['at'] - time() < 2 * 86400 && empty($v['ask_agent'])) { $v['ask_agent'] = time(); $log[] = "✍️ waiting for the agent's title: {$v['about']}"; }
-        if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < ($byAgent ? 25 * 3600 : BP_WRITE_BEFORE)) {
+        if ($byAgent && $v['status'] === 'new' && $v['at'] && $v['at'] - time() < BP_WRITE_BEFORE + 3600 && empty($v['ask_agent'])) { $v['ask_agent'] = time(); $log[] = "✍️ waiting for the agent's title: {$v['about']}"; }
+        if ($v['status'] === 'new' && $v['at'] && $v['at'] - time() < BP_WRITE_BEFORE) {
             $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
             $jpgs = $v['frames'] ?: (is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && bp_ai_ok() ? bp_server_frames($v) : []));
             if (function_exists('gb_pull') && time() - (int) (setting_get('gb_pulled') ?? 0) > 3 * 3600) { gb_pull(); gb_learn(); }   // fresh numbers first
