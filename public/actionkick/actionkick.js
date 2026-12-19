@@ -82,7 +82,7 @@ function simulate(seed, n, o = PLAY) {
     const across = mess > 0 && rnd() < 0.35 + mess * 0.25;
     let tx = CUP.x + (across ? -Math.sign(sx || 1) * (0.3 + rnd() * aimX) : (rnd() * 2 - 1) * aimX); const tz = CUP.z + (rnd() * 2 - 1) * aimZ;
     const d = Math.hypot(tx - sx, tz - sz); let sp = (6.6 + rnd() * 2.0) * o.speed;
-    if (FAR()) sp = Math.max(sp, (0.22 * d * 1.45 + 2.2) * (0.92 + rnd() * 0.16) * Math.min(1, o.speed));   // a far trophy: a harder kick, so the ball still gets there (the grass slows it)
+    if (FAR() && !o.long) sp = Math.max(sp, (0.22 * d * 1.45 + 2.2) * (0.92 + rnd() * 0.16) * Math.min(1, o.speed));   // a far trophy: a harder kick, so the ball still gets there (the grass slows it)
     const curl = (rnd() * 2 - 1) * 0.9 * Math.min(mess, 2.5) * Math.min(1, o.speed);   // the ball bends left or right a little while it rolls
     balls.push({ team: i, t, x: sx, y: R, z: sz, vx: (tx - sx) / d * sp, vy: 0, vz: (tz - sz) / d * sp, curl, on: false, id: balls.length });
     kicks.push({ team: i, t });
@@ -102,7 +102,7 @@ function simulate(seed, n, o = PLAY) {
       if (v > 0.5) { const c = b.curl * DT / v; b.vx += -b.vz * c; b.vz += b.vx * c; b.curl *= Math.exp(-0.5 * DT); }
       b.x += b.vx * DT; b.z += b.vz * DT;
       b.y = R; b.vy = 0;   // always on the grass, never goes up
-      const f = Math.exp(-0.22 * DT); b.vx *= f; b.vz *= f;
+      const f = Math.exp(-(o.fr || 0.22) * DT); b.vx *= f; b.vz *= f;
       if (b.x < -W) { b.x = -W; b.vx = Math.abs(b.vx) * 0.6; } if (b.x > W) { b.x = W; b.vx = -Math.abs(b.vx) * 0.6; }
       // the cup: standing (round post), falling (still a post for a moment), or lying on the grass
       let px = CUP.x, pz = CUP.z, pr = CUP.r;
@@ -154,9 +154,10 @@ function findPlay(n, want, o = PLAY) {
   // 🎬 Video length (menu → CONTROL): the cup is hit about 4.8 s before the end of the video (3.5 s end + the recorder's lead / tail);
   // the players kick one by one and the balls roll slower, so they need that long to get there
   if (o.len > 0) {
-    const Tt = Math.max(4, o.len - 4.8), within = Math.min(8, Math.max(o.within, Tt * 0.35)), tr = Math.max(2, Tt - 0.8 - within * 0.5);
-    const v0 = 0.22 * dist / Math.max(0.05, 1 - Math.exp(-0.22 * tr));
-    o = { ...o, within, speed: Math.max(0.25, Math.min(o.speed, v0 / 7.6)), long: Tt };
+    // everyone still kicks within 1 second; the grass is smoother (fr) so the balls glide on slowly and evenly instead of stopping half-way
+    const Tt = Math.max(4, o.len - 4.8), within = 1, fr = 0.06, tr = Math.max(2, Tt - 0.8 - within * 0.5);
+    const v0 = fr * dist / Math.max(0.05, 1 - Math.exp(-fr * tr));
+    o = { ...o, within, fr, speed: Math.max(0.12, Math.min(o.speed, v0 / 7.6)), long: Tt };
   }
   // the big field kicks harder when the trophy is far (see simulate), and the grass slows the ball: the real time to get there
   const hv = far ? Math.max(7.6 * o.speed, (0.22 * dist * 1.45 + 2.2) * Math.min(1, o.speed)) : 0;
