@@ -16,9 +16,18 @@ function ig_generate(string $desc, int $n = 3): array
 {
     $key = ig_key(); if ($key === '') return ['error' => 'nokey'];
     $desc = trim(preg_replace('/\s+/', ' ', mb_substr($desc, 0, 300)));
+    $pick = fn (array $a) => $a[random_int(0, count($a) - 1)];   // 🎲 every photo a different person, look and light
+    $look = implode(', ', [
+        $pick(['short curly hair', 'buzz cut', 'slicked-back hair', 'messy wavy hair', 'braids tied back', 'a fade with a sharp line', 'shoulder-length hair in a bun', 'short bleached hair', 'long hair with a headband', 'a shaved head']),
+        $pick(['clean-shaven', 'light stubble', 'a short full beard', 'a thin moustache', 'a goatee', 'a well-trimmed beard']),
+        $pick(['a big smile', 'a calm confident look', 'a determined serious face', 'a playful grin', 'a focused stare']),
+        $pick(['looking straight at the camera', 'turned slightly to the left', 'turned slightly to the right', 'chin slightly raised', 'arms crossed']),
+        $pick(['warm golden-hour stadium light', 'bright floodlights at night', 'soft overcast daylight', 'dramatic side light', 'clean studio light with a coloured rim light']),
+    ]);
     $prompt = 'Photorealistic head-and-shoulders portrait photo of a FICTIONAL professional football (soccer) player — an invented person who must not resemble any real athlete, celebrity or public figure. '
-        . ($desc !== '' ? 'Details: ' . $desc . '. ' : '')
-        . 'Facing the camera, natural confident expression, wearing a plain football shirt in the given colours, soft studio light, blurred stadium background, sharp focus, true-to-life skin and hair. '
+        . ($desc !== '' ? 'Details (these come first): ' . $desc . '. ' : '')
+        . 'Anything not given above: ' . $look . '. '
+        . 'Wearing a plain football shirt in the given colours, blurred stadium background, sharp focus, true-to-life skin and hair. '
         . 'No text, no letters, no logos, no club or federation crests, no watermark.';
     $models = array_values(array_unique(array_filter(array_merge([(string) (setting_get('img_model') ?? '')], IG_MODELS))));
     $last = '';

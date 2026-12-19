@@ -139,7 +139,7 @@ const openGen = async (p) => {
   }
   GI.innerHTML = `<h3>✨ AI ছবি — ${esc(p.name)}</h3>
     <p class="muted small">কেমন দেখতে হবে (জার্সির রং, চুল, দাড়ি, বয়স…)। AI একজন কাল্পনিক খেলোয়াড় বানায় — কোনো আসল মানুষের মুখ নকল করে না।</p>
-    <textarea id="gDesc" rows="3">${esc(CN[p.c] || p.c)} national team shirt colours, number ${p.n} on the chest, short dark hair, about 25 years old</textarea>
+    <textarea id="gDesc" rows="3">${esc(CN[p.c] || p.c)} national team shirt colours, number ${p.n} on the chest</textarea>
     <div id="gImg"></div>
     <div class="pk-row"><button type="button" data-g="close">বাতিল</button><button type="button" class="ok" data-g="gen">✨ ছবি বানাও</button></div>
     <div class="pk-msg" id="gMsg">💰 একটা ছবি ≈ $0.02–0.05 (তোমার OpenAI key থেকে)${st.spent ? ' · এ পর্যন্ত ≈ $' + st.spent.toFixed(2) : ''}</div>`;

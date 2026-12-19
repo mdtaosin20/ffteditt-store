@@ -1146,7 +1146,7 @@ async function main() {
     }
     gen.innerHTML = `<h4>✨ AI photo — ${esc(p.name)}</h4>
       <small>How he looks (shirt colours, hair, beard, age…). The AI makes an invented player — a real person's face is never copied.</small>
-      <textarea id="pgDesc" rows="3">${esc(CNAME(p.c))} national team shirt colours, number ${p.n} on the chest, short dark hair, about 25 years old</textarea>
+      <textarea id="pgDesc" rows="3">${esc(CNAME(p.c))} national team shirt colours, number ${p.n} on the chest</textarea>
       <div class="pg-row"><button type="button" data-g="close">Cancel</button><button type="button" class="ok" data-g="gen">✨ Make a photo</button></div>
       <div class="pg-res" id="pgRes"></div><div class="pg-msg" id="pgMsg">💰 ${st.spent ? 'spent so far ≈ $' + st.spent.toFixed(2) + ' · ' : ''}about $0.02–0.05 a photo, from your OpenAI key</div>`;
   };
