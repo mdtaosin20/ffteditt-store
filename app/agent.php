@@ -365,14 +365,23 @@ function ag_err(int $code, $j, string $raw): string
 }
 function ag_cost(array $c, int $in, int $out): void
 {
-    $pr = AG_PROVIDERS[$c['provider']]['models'][ag_model($c)] ?? array_values(AG_PROVIDERS[$c['provider']]['models'])[0];
-    $u = ag_use(); $u['usd'] += ($in * $pr[0] + $out * $pr[1]) / 1e6; $u['calls']++;
+    $m = ag_model($c);
+    $pr = AG_PROVIDERS[$c['provider']]['models'][$m] ?? array_values(AG_PROVIDERS[$c['provider']]['models'])[0];
+    $usd = ($in * $pr[0] + $out * $pr[1]) / 1e6;
+    $u = ag_use(); $u['usd'] += $usd; $u['calls']++;
+    $t = (string) ($GLOBALS['ag_tag'] ?? 'other');   // 💵 which job spent it
+    $b = $u['by'][$t] ?? ['usd' => 0.0, 'calls' => 0, 'in' => 0, 'out' => 0, 'model' => ''];
+    $b['usd'] += $usd; $b['calls']++; $b['in'] += $in; $b['out'] += $out; $b['model'] = $m; $u['by'][$t] = $b;
     setting_set('ag_use', json_encode($u));
+    $h = ag_load('costs'); $d = date('Y-m-d');   // the last 14 days, per job
+    $h[$d][$t] = round(($h[$d][$t] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -14, null, true));
 }
+function ag_tag(string $t): void { $GLOBALS['ag_tag'] = $t; }
 
 /** runs the conversation until the AI stops calling tools. Actions it may do run at once; others become cards. */
 function ag_loop(array &$msgs, bool $watch): ?string
 {
+    ag_tag($watch ? 'agent_check' : 'agent_chat');
     $c = ag_cfg(); $sys = ag_system($watch);
     $looked = [];   // 📊 the data it has read in this check — decisions only after reading it
     for ($i = 0; $i < 10; $i++) {

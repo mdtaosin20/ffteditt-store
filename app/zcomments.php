@@ -88,6 +88,7 @@ function zc_write(int $batches = 4): array
 /** one batch of up to 15 → null when nothing was left to write */
 function zc_write_batch(): ?array
 {
+    if (function_exists('ag_tag')) ag_tag('comments');
     $l = zc_items(); $todo = [];
     foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 15) $todo[$k] = $x;
     if (!$todo) return null;

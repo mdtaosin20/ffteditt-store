@@ -105,6 +105,7 @@ function vi_tick(int $budget = 25): array
 /** 🧠 a short note per video: why people leave where they leave, how it compares, is the title fine (Bangla) */
 function vi_notes(int $max = 3): array
 {
+    ag_tag('video_notes');
     if (!function_exists('ag_text') || !bp_ai_ok()) return [];
     $d = vi_load(); $ours = vi_ours(); $posts = []; foreach (zs_load('posts') as $p) if (!empty($p['vid'])) $posts['yt:' . $p['vid']] = $p;
     $avg = array_filter(array_column($d, 'avgPct')); $chAvg = $avg ? round(array_sum($avg) / count($avg), 1) : null;
@@ -138,6 +139,7 @@ function vi_notes(int $max = 3): array
 /** 🧠 what the last 20 videos teach (Bangla bullets) — on the Videos tab and for the agent */
 function vi_lessons(): array
 {
+    ag_tag('lessons');
     if (!function_exists('ag_text') || !bp_ai_ok()) return [];
     $d = vi_load(); $posts = []; foreach (zs_load('posts') as $p) if (!empty($p['vid'])) $posts['yt:' . $p['vid']] = $p;
     $rows = [];

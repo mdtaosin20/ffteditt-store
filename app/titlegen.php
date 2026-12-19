@@ -136,6 +136,7 @@ function tg_offline(string $game, int $n, array $skip, array $styles): array
 function tg_ai_ready(): bool { return ai_key() !== '' || (function_exists('ag_key') && ag_key(ag_cfg()['provider']) !== ''); }
 function tg_ai(string $system, string $user, int $max, int $timeout): ?string
 {
+    if (function_exists('ag_tag')) ag_tag('title_generator');
     if (ai_key() !== '') return ai_call($system, $user, $max, $timeout);
     $r = ag_text($system, $user, $max); return $r['text'] ?? null;
 }

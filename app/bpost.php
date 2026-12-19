@@ -387,6 +387,7 @@ function bp_ai_errtxt(int $code, $j, string $raw = ''): string
 /** 👀 what is really in the video: the AI looks at its frames once, soon after it arrives → $v['seen'] (titles + your agent use it) */
 function bp_describe(array &$v, array $jpgs): bool
 {
+    if (function_exists('ag_tag')) ag_tag('frames');
     if (!$jpgs || !empty($v['seen'])) return false;
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
         . 'the game type, which countries / flags / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
@@ -470,6 +471,7 @@ function bp_used(): array
 /** writes the title + description (+ hashtags) of a video: AI with frames → AI with the name → the built-in hook mix */
 function bp_write(array &$v, array $jpgs = []): bool
 {
+    if (function_exists('ag_tag')) ag_tag('titles');
     $GLOBALS['bp_ai_err'] = '';
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';

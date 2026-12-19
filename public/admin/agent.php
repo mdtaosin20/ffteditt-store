@@ -82,6 +82,26 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
   <div class="dg-kpi"><small>🧠 মনে রাখা কথা</small><b><?= count($notes) ?>টা</b><span class="dg-muted"><?= $c['full'] ? '🔓 পুরো স্বাধীনতা চালু' : 'কিছু কাজে অনুমতি লাগে' ?></span></div>
 </div>
 
+<?php
+  // 💵 where the money goes — today per job, and the last 7 days
+  $JOB = ['agent_check' => ['🔁', 'এজেন্টের নিয়মিত চেক (প্রতি ৩০ মিনিট)'], 'agent_chat' => ['💬', 'তোমার সাথে চ্যাট'], 'titles' => ['✍️', 'টাইটেল · ডিসক্রিপশন · ক্যাপশন · পিন কমেন্ট'],
+          'frames' => ['👀', 'ভিডিওর ফ্রেম দেখা'], 'comments' => ['💭', 'কমেন্টের রিপ্লাই'], 'video_notes' => ['🎬', 'প্রতিটা ভিডিওর ব্যাখ্যা'], 'lessons' => ['🧠', 'প্রতিদিনের শিক্ষা'],
+          'title_generator' => ['🏷', 'টাইটেল জেনারেটর পেজ'], 'other' => ['•', 'অন্যান্য (আগের হিসাব)']];
+  $by = (array) ($u['by'] ?? []); uasort($by, fn ($a, $b) => $b['usd'] <=> $a['usd']); $mx = max(0.000001, ...array_values(array_map(fn ($x) => $x["usd"], $by ?: [["usd" => 0]])));
+  $hist = ag_load('costs'); $week = []; foreach (array_slice($hist, -7, null, true) as $dd) foreach ($dd as $t => $v2) $week[$t] = ($week[$t] ?? 0) + $v2; arsort($week);
+?>
+<details class="card ag-cost"<?= $by ? '' : '' ?>><summary>💵 কোন কাজে কত খরচ হচ্ছে <span class="dg-muted">(আজ $<?= number_format((float) $u['usd'], 3) ?>)</span></summary>
+  <?php if (!$by): ?><p class="dg-muted small">আজ থেকে হিসাব রাখা শুরু হলো — কিছুক্ষণ পর এখানে কাজ অনুযায়ী খরচ দেখাবে।</p><?php endif; ?>
+  <?php foreach ($by as $t => $x): $j = $JOB[$t] ?? ['•', $t]; ?>
+  <div class="ag-cr"><div class="ag-ct"><span><?= $j[0] ?> <?= e($j[1]) ?></span><b>$<?= number_format($x['usd'], 3) ?></b></div>
+    <div class="dg-bar"><i style="width:<?= round($x['usd'] / $mx * 100) ?>%"></i></div>
+    <div class="dg-muted small"><?= (int) $x['calls'] ?> বার · <?= number_format((int) $x['in']) ?> টোকেন পড়েছে · <?= number_format((int) $x['out']) ?> টোকেন লিখেছে · <?= e(str_replace('claude-', '', (string) $x['model'])) ?></div></div>
+  <?php endforeach; ?>
+  <?php if ($week): ?><div class="dg-muted small" style="margin-top:10px">📅 শেষ ৭ দিন: <?= implode(' · ', array_map(fn ($t, $v2) => ($JOB[$t][0] ?? '•') . ' $' . number_format($v2, 2), array_keys($week), $week)) ?> · মোট $<?= number_format(array_sum($week), 2) ?></div><?php endif; ?>
+  <?php if (($img = (float) (setting_get('img_spend') ?? 0)) > 0): ?><div class="dg-muted small">🎨 আলাদা: Player Kick-এর ✨ AI ছবি (OpenAI) এ পর্যন্ত $<?= number_format($img, 2) ?></div><?php endif; ?>
+</details>
+<style>.ag-cost summary{cursor:pointer;font-weight:700}.ag-cr{margin-top:10px}.ag-ct{display:flex;justify-content:space-between;gap:8px;font-size:14px}.ag-cr .dg-bar{margin:4px 0}</style>
+
 <?php if ($cards): ?>
 <section class="card ag-cards"><h2>✋ তোমার “হ্যাঁ” লাগবে</h2>
   <?php foreach ($cards as $id => $k): ?><div class="ag-card"><div><b><?= e($k['t']) ?></b><?= $k['why'] ? '<div class="muted small">' . e($k['why']) . '</div>' : '' ?></div>
