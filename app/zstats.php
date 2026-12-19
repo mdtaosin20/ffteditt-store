@@ -46,7 +46,8 @@ function zs_pull(): array
             $title = trim(strtok(zc_plain((string) ($p['content'] ?? '')), "\n") ?: '');
             $at = strtotime((string) ($p['publishedAt'] ?? '')) ?: 0; if (!$at) continue;
             $posts[] = ['chan' => $ch['name'], 'acct' => $ch['id'], 'svc' => 'youtube', 'title' => mb_substr($title ?: 'YouTube video', 0, 90), 'at' => $at,
-                        'views' => (int) ($a['views'] ?? 0), 'likes' => (int) ($a['likes'] ?? 0), 'comments' => (int) ($a['comments'] ?? 0), 'url' => (string) ($pa['platformPostUrl'] ?? '')];
+                        'views' => (int) ($a['views'] ?? 0), 'likes' => (int) ($a['likes'] ?? 0), 'comments' => (int) ($a['comments'] ?? 0), 'url' => (string) ($pa['platformPostUrl'] ?? ''),
+                        'shares' => (int) ($a['shares'] ?? 0), 'vid' => vi_ytid((string) ($pa['platformPostUrl'] ?? ''), (string) ($pa['platformPostId'] ?? '')), 'desc' => mb_substr(zc_plain((string) ($p['content'] ?? '')), 0, 1500)];
         }
     }
     foreach ($daily as $id => $d) foreach (array_keys($d['days']) as $day) if ($day < date('Y-m-d', time() - 120 * 86400)) unset($daily[$id]['days'][$day]);

@@ -803,7 +803,7 @@ function bp_tick(int $budget = 40): array
                 $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit', 'zernio'], true));
                 $v['status'] = $bad ? 'error' : 'posted';
                 if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer / Zernio)';
-                if (!$bad || time() > $v['at'] + 3 * 86400) { @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one keeps its file 3 days — it can still be sent again
+                if (!$bad || time() > $v['at'] + 3 * 86400) { if (function_exists('vi_keep_frames')) vi_keep_frames($v); @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one keeps its file 3 days — it can still be sent again · 🖼 8 small frames stay for the insights
                 $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
             }
         }

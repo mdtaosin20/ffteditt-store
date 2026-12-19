@@ -54,6 +54,21 @@ page_start('Growth Brain', 'gbrain', $admin);
 .gb-fold>summary:after{content:'▾';margin-left:auto;opacity:.6;transition:transform .2s}.gb-fold[open]>summary:after{transform:rotate(180deg)}
 details.card.gb-fold{padding:14px 16px}details.card.gb-fold[open]>summary{margin-bottom:10px}.gb-perf .gb-fold,.gb-note{margin-top:8px;font-size:14px}.gb-note>summary{font-weight:500;opacity:.8;font-size:13px}
 .gb-fold .gb-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.gb-fold .gb-two{grid-template-columns:1fr}}
+.gb-les{border-left:3px solid #7c3aed}.gb-les-t{font-size:14px;line-height:1.7}
+.gb-vl{display:flex;flex-direction:column;gap:8px}.gb-vi{display:flex;gap:10px;align-items:center;text-align:left;background:#0d1530;border:1px solid #1e2a4f;border-radius:12px;padding:8px;color:inherit;cursor:pointer;width:100%;font:inherit}.gb-vi:hover{border-color:#7c3aed}
+.gb-vt{width:44px;height:64px;border-radius:7px;object-fit:cover;flex:none;background:#1e293b}.gb-noimg{display:flex;align-items:center;justify-content:center;font-size:20px}
+.gb-vn{flex:1;min-width:0}.gb-vn b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gb-vn small{opacity:.7;font-size:12px}.gb-vv{text-align:right;flex:none}.gb-vv b{display:block;font-size:15px}.gb-vv small{font-size:12px}
+.gb-mid{color:#fbbf24}
+.gb-vd{position:fixed;inset:0;background:#000b;z-index:1000;display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:14px}.gb-vd[hidden]{display:none}
+.gb-vd-in{background:#111a3a;border:1px solid #2a3a6a;border-radius:16px;padding:14px;max-width:560px;width:100%;position:relative;margin:auto 0}
+.gb-vx{position:absolute;top:8px;right:8px;background:#16203f;border:1px solid #2a3a6a;color:#fff;border-radius:8px;width:34px;height:34px;cursor:pointer}
+.gb-vh{display:flex;gap:12px;align-items:center;padding-right:30px}.gb-vh h3{margin:4px 0 2px;font-size:17px}.gb-vbig{width:78px;height:118px;border-radius:10px;object-fit:cover;flex:none;background:#1e293b}
+.gb-pl{font-size:11px;border-radius:6px;padding:2px 7px;color:#fff;background:#334155}.gb-pl-youtube{background:#ef4444}.gb-pl-facebook{background:#2563eb}.gb-pl-instagram{background:#c026d3}
+.gb-desc{font-size:13px;line-height:1.55;background:#0d1530;border-radius:10px;padding:9px;margin-top:10px;word-break:break-word}
+.gb-g6{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px}.gb-g6>div{background:#0d1530;border:1px solid #1e2a4f;border-radius:10px;padding:8px}.gb-g6 small{display:block;font-size:11px;opacity:.75}.gb-g6 b{font-size:19px}
+.gb-st{font-weight:700;font-size:14px;margin:14px 0 4px}.gb-svg{width:100%;height:auto;display:block;background:#0d1530;border-radius:10px}
+.gb-fr{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:8px}.gb-fr div{position:relative}.gb-fr img{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:5px;display:block}.gb-fr .bad img{outline:2px solid #f87171}.gb-fr span{position:absolute;bottom:2px;left:3px;font-size:9px;text-shadow:0 0 3px #000}
+.gb-ai{margin-top:12px;background:#1a1440;border:1px solid #7c3aed;border-radius:10px;padding:10px;font-size:13px;line-height:1.6}
 .gb-live{border-left:3px solid #f59e0b}.gb-live-h{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}.gb-live-h small{display:block;opacity:.8}.gb-live-h b{font-size:28px;color:#fbbf24}
 .gb-live-by{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gb-live-by span{background:rgba(255,255,255,.05);border:1px solid #2a3a6a;border-radius:8px;padding:4px 9px;font-size:13px}.gb-live-by b{color:#4ade80}
 .gb-raw summary{cursor:pointer}.gb-raw table{width:100%;border-collapse:collapse;margin-top:8px}.gb-raw td,.gb-raw th{padding:5px 6px;border-bottom:1px solid #22305a;text-align:left}
@@ -213,19 +228,39 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
 </div>
 
 <div class="gb-pane" id="t-videos" hidden>
-  <section class="card">
-    <h2>🎬 Your posts</h2>
-    <div class="gb-table"><table>
-      <tr><th>Title</th><th>Where</th><th>Views</th><th>Likes</th><th>Comm.</th><th>Posted</th></tr>
-      <?php $ps = array_values($posts); usort($ps, fn ($a, $b) => $b['sent'] <=> $a['sent']);
-      foreach (array_slice($ps, 0, 150) as $p): ?>
-      <tr><td><?= $p['link'] ? '<a href="' . e($p['link']) . '" target="_blank" rel="noopener">' . e($p['title'] ?: '(no title)') . '</a>' : e($p['title'] ?: '(no title)') ?></td>
-        <td><?= $SV[$p['svc']] ?? e($p['svc']) ?></td><td><b><?= $nb($p['m']['views'] ?? 0) ?></b></td><td><?= $nb($p['m']['likes'] ?? 0) ?></td><td><?= $nb($p['m']['comments'] ?? 0) ?></td><td class="muted"><?= date('d M g:i A', $p['sent']) ?></td></tr>
-      <?php endforeach; if (!$ps): ?><tr><td colspan="6" class="muted">No sent posts yet — press “🔄 Update numbers”.</td></tr><?php endif; ?>
-    </table></div>
-    <p class="muted small">Numbers Buffer gives: <?= e((string) (setting_get('gb_metric_names') ?? '—')) ?></p>
-    <p class="muted small">Last check: <?= e((string) (setting_get('gb_debug') ?? '—')) ?></p>
+<?php
+  // 🎬 every video: YouTube (Zernio, with retention) + Facebook / Instagram (Buffer) — tap one for the full story
+  $VD = vi_load(); $OURS = vi_ours(); $VL = [];
+  $zp = zs_load('posts');
+  foreach ($zp as $p) {
+      $k = 'yt:' . ($p['vid'] ?? ''); $o = $OURS[$k] ?? null; $x = $VD[$k] ?? [];
+      $VL[] = ['k' => $k, 'svc' => 'youtube', 'chan' => $p['chan'], 'title' => $p['title'], 'at' => (int) $p['at'], 'views' => (int) $p['views'], 'likes' => (int) $p['likes'], 'comments' => (int) $p['comments'], 'shares' => (int) ($p['shares'] ?? 0),
+               'url' => $p['url'], 'thumb' => !empty($p['vid']) ? 'https://i.ytimg.com/vi/' . $p['vid'] . '/hqdefault.jpg' : '', 'desc' => $o['desc'] ?? ($p['desc'] ?? ''), 'pin' => $o['pin'] ?? '',
+               'frames' => $o && !empty($o['kept']) ? $o['id'] : '', 'x' => array_intersect_key($x, array_flip(['avgPct', 'avgDur', 'dur', 'daily', 'ret', 'drop', 'perf', 'ai', 'pulled']))];
+  }
+  foreach (gb_load('posts') as $p) {
+      if ($zp && $p['svc'] === 'youtube') continue;
+      $o = $OURS['b:' . $p['id']] ?? null;
+      $VL[] = ['k' => 'b:' . $p['id'], 'svc' => $p['svc'], 'chan' => ['facebook' => 'Facebook', 'instagram' => 'Instagram', 'youtube' => 'YouTube'][$p['svc']] ?? $p['svc'], 'title' => $p['title'] ?: ($o['title'] ?? '(no title)'), 'at' => (int) $p['sent'], 'views' => (int) ($p['m']['views'] ?? 0), 'likes' => (int) ($p['m']['likes'] ?? 0),
+               'comments' => (int) ($p['m']['comments'] ?? 0), 'shares' => (int) ($p['m']['shares'] ?? 0), 'url' => $p['link'], 'thumb' => '', 'desc' => $o ? (string) ($p['svc'] === 'facebook' ? ($o['fb'] ?? '') : ($o['ig'] ?? '')) : '', 'pin' => '',
+               'frames' => $o && !empty($o['kept']) ? $o['id'] : '', 'x' => []];
+  }
+  usort($VL, fn ($a, $b) => $b['at'] <=> $a['at']); $VL = array_slice($VL, 0, 80);
+  $les = (string) (setting_get('vi_lessons') ?? ''); $verr = (string) (setting_get('vi_err') ?? '');
+?>
+  <section class="card gb-les"><h2 style="margin-top:0">🧠 এজেন্ট যা শিখেছে <span class="muted small">(শেষ ২০টা YouTube ভিডিও থেকে · দিনে একবার)</span></h2>
+    <?php if ($les !== ''): ?><div class="gb-les-t"><?= nl2br(e($les)) ?></div>
+    <?php else: ?><p class="muted small" style="margin:0">⏳ এখনো জমা হচ্ছে — YouTube প্রতিটা ভিডিওর গভীর হিসাব ২–৩ দিন পরে দেয়। কয়েকটা ভিডিওর হিসাব এলে এখানে শিক্ষা দেখাবে।</p><?php endif; ?>
+    <?php if ($verr !== ''): ?><p class="gb-dn small" style="margin:6px 0 0">⚠️ <?= e($verr) ?></p><?php endif; ?>
   </section>
+  <section class="card">
+    <h2 style="margin-top:0">🎬 ভিডিওগুলো <span class="muted small">(চাপলে পুরো হিসাব খোলে)</span></h2>
+    <div class="gb-vl" id="gbVl"></div>
+    <?php if (!$VL): ?><p class="muted">এখনো কোনো ভিডিও নেই — “🔄 Update numbers” চাপো।</p><?php endif; ?>
+    <p class="muted small" style="margin-top:10px">Buffer-এর সংখ্যা: <?= e((string) (setting_get('gb_metric_names') ?? '—')) ?> · শেষ চেক: <?= e((string) (setting_get('gb_debug') ?? '—')) ?></p>
+  </section>
+  <div class="gb-vd" id="gbVd" hidden><div class="gb-vd-in" id="gbVdIn"></div></div>
+  <script>window.GB_VIDEOS = <?= json_encode($VL, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
 </div>
 
 <div class="gb-pane" id="t-learned" hidden>
@@ -333,6 +368,49 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   }));
   const saveMode = async () => { const j = await post({ do: 'cfg', mode: document.querySelector('input[name=mode]:checked').value, times: $('gbTimes').checked ? 1 : '', explore: $('gbExplore').value }); if (j.error) alert(j.error); };
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', saveMode)); $('gbTimes').addEventListener('change', saveMode); $('gbExplore').addEventListener('change', saveMode);
+  // 🎬 Videos tab: the list + the full story of one video (like Zernio's Post details) — charts drawn as small SVGs
+  (() => {
+    const L = window.GB_VIDEOS || [], box = document.getElementById('gbVl'); if (!box) return;
+    const E = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const K = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n || 0);
+    const IC = { youtube: '▶️', facebook: '📘', instagram: '📸' };
+    const pc = (p) => p == null ? '' : `<small class="${p >= 70 ? 'gb-up' : p >= 50 ? 'gb-mid' : 'gb-dn'}">👀 ${Math.round(p)}%</small>`;
+    const day = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const when = (t) => new Date(t * 1000).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const fb = (v) => v.frames ? `this.onerror=null;this.src='/admin/gb_frame.php?id=${E(v.frames)}&i=1'` : `this.outerHTML='<div class=&quot;'+this.className+' gb-noimg&quot;>${IC[v.svc] || '🎬'}</div>'`;
+    const th = (v, cls) => v.thumb ? `<img class="${cls}" src="${E(v.thumb)}" alt="" loading="lazy" onerror="${fb(v)}">` : v.frames ? `<img class="${cls}" src="/admin/gb_frame.php?id=${E(v.frames)}&i=1" alt="" loading="lazy">` : `<div class="${cls} gb-noimg">${IC[v.svc] || '🎬'}</div>`;
+    box.innerHTML = L.map((v, i) => `<button type="button" class="gb-vi" data-i="${i}">${th(v, 'gb-vt')}<span class="gb-vn"><b>${E(v.title)}</b><small>${IC[v.svc] || ''} ${E(v.chan)} · ${day(v.at)}</small></span><span class="gb-vv"><b>${K(v.views)}</b>${pc(v.x && v.x.avgPct)}</span></button>`).join('');
+    const bars = (rows) => { if (!rows || !rows.length) return ''; const r = rows.slice(0, 14), mx = Math.max(1, ...r.map((x) => x.v)), w = 380 / r.length;
+      return `<svg viewBox="0 0 400 110" class="gb-svg">${r.map((x, i) => { const h = Math.round(x.v / mx * 80); return `<rect x="${10 + i * w + 2}" y="${88 - h}" width="${Math.max(4, w - 6)}" height="${h}" rx="3" fill="#c8b08a"><title>${E(x.d)}: ${x.v}</title></rect>${r.length <= 8 || i % 2 === 0 ? `<text x="${10 + i * w + 2}" y="102" font-size="9" fill="#94a3b8">দিন ${i + 1}</text>` : ''}`; }).join('')}</svg>`; };
+    const curve = (x) => { const r = x.ret; if (!r || r.length < 3) return ''; const mx = Math.max(1, ...r.map((p) => p.y)), X = (p) => 10 + p.x * 380, Y = (p) => 10 + (1 - p.y / mx) * 75;
+      const d = x.drop, dp = d ? r.reduce((b, p) => Math.abs(p.x - d.x) < Math.abs(b.x - d.x) ? p : b, r[0]) : null;
+      return `<svg viewBox="0 0 400 110" class="gb-svg"><line x1="10" y1="85" x2="390" y2="85" stroke="#2a3a6a"/><polyline fill="none" stroke="#60a5fa" stroke-width="2.5" points="${r.map((p) => X(p).toFixed(1) + ',' + Y(p).toFixed(1)).join(' ')}"/>`
+        + (dp ? `<circle cx="${X(dp)}" cy="${Y(dp)}" r="5" fill="#f87171"/><text x="${Math.min(X(dp) + 8, 250)}" y="${Math.max(Y(dp) - 6, 18)}" fill="#f87171" font-size="11">${d.sec} সে: ${d.lost}% চলে গেছে</text>` : '')
+        + `<text x="10" y="100" font-size="9" fill="#94a3b8">০ সে</text><text x="350" y="100" font-size="9" fill="#94a3b8">${x.dur ? Math.round(x.dur) + ' সে' : 'শেষ'}</text></svg>`; };
+    const frames = (v) => { if (!v.frames) return ''; const dur = (v.x && v.x.dur) || 0, R = [0.02, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.97], bad = v.x && v.x.drop ? R.reduce((b, r, i) => Math.abs(r - v.x.drop.x) < Math.abs(R[b] - v.x.drop.x) ? i : b, 0) : -1;
+      return `<div class="gb-fr">${R.map((r, i) => `<div class="${i === bad ? 'bad' : ''}"><img src="/admin/gb_frame.php?id=${E(v.frames)}&i=${i}" alt="" loading="lazy"><span>${dur ? Math.round(r * dur) + 'সে' : ''}</span></div>`).join('')}</div>`; };
+    const vd = document.getElementById('gbVd'), vin = document.getElementById('gbVdIn');
+    const open = (v) => {
+      const x = v.x || {}, eng = v.views ? ((v.likes + v.comments + (v.shares || 0)) / v.views * 100).toFixed(2) + '%' : '—';
+      const desc = String(v.desc || ''), short = desc.length > 220 ? desc.slice(0, 220) + '…' : desc;
+      vin.innerHTML = `<button type="button" class="gb-vx" data-close>✕</button>
+        <div class="gb-vh">${th(v, 'gb-vbig')}<div><span class="gb-pl gb-pl-${v.svc}">${IC[v.svc] || ''} ${E(v.svc)}</span><h3>${E(v.title)}</h3><div class="muted small">${E(v.chan)} · ${when(v.at)}${x.dur ? ' · ' + Math.round(x.dur) + ' সেকেন্ড' : ''}</div>${v.url ? `<a class="small" href="${E(v.url)}" target="_blank" rel="noopener">ভিডিও খোলো ↗</a>` : ''}</div></div>
+        ${desc || v.pin ? `<div class="gb-desc">${E(short).replace(/\n/g, '<br>')}${desc.length > 220 ? ` <a href="#" data-more>আরও ▾</a>` : ''}${v.pin ? `<div style="margin-top:6px">📌 ${E(v.pin)}</div>` : ''}</div>` : ''}
+        <div class="gb-g6"><div><small>👁 ভিউ</small><b>${K(v.views)}</b></div><div><small>❤️ লাইক</small><b>${K(v.likes)}</b></div><div><small>💬 কমেন্ট</small><b>${K(v.comments)}</b></div>
+          <div><small>👀 গড়ে দেখে</small><b class="${x.avgPct >= 70 ? 'gb-up' : x.avgPct >= 50 ? 'gb-mid' : x.avgPct ? 'gb-dn' : ''}">${x.avgPct != null ? Math.round(x.avgPct) + '%' : '—'}</b></div>
+          <div><small>⏱ গড় সময়</small><b>${x.avgDur != null ? x.avgDur + 's' : '—'}</b></div><div><small>📈 এনগেজমেন্ট</small><b>${eng}</b></div></div>
+        ${x.daily && x.daily.length ? `<div class="gb-st">📊 দিনে দিনে</div>${bars(x.daily)}` : ''}
+        ${x.ret && x.ret.length ? `<div class="gb-st">📉 কোথায় মানুষ চলে যাচ্ছে${x.perf != null ? ` <span class="muted small">· একই রকম Shorts-এর তুলনায় ${Math.round(x.perf * 100)}/100</span>` : ''}</div>${curve(x)}` : ''}
+        ${frames(v)}
+        ${x.ai ? `<div class="gb-ai">🧠 <b>এজেন্ট বলছে:</b> ${E(x.ai).replace(/\n/g, '<br>')}</div>` : v.svc === 'youtube' ? `<p class="muted small">⏳ ${x.pulled ? 'এজেন্টের ব্যাখ্যা আসছে…' : 'YouTube-এর গভীর হিসাব (কতটা দেখে, কোথায় চলে যায়) পোস্টের ২–৩ দিন পরে আসবে।'}</p>` : `<p class="muted small">Facebook / Instagram-এ "কোথায় চলে যায়" হিসাব পাওয়া যায় না — শুধু ভিউ, লাইক, কমেন্ট।</p>`}`;
+      vin.querySelector('[data-more]') && vin.querySelector('[data-more]').addEventListener('click', (e) => { e.preventDefault(); e.target.closest('.gb-desc').firstChild.textContent = ''; e.target.closest('.gb-desc').innerHTML = E(desc).replace(/\n/g, '<br>') + (v.pin ? `<div style="margin-top:6px">📌 ${E(v.pin)}</div>` : ''); });
+      vd.hidden = false; document.body.style.overflow = 'hidden';
+    };
+    const close = () => { vd.hidden = true; document.body.style.overflow = ''; };
+    box.addEventListener('click', (e) => { const b = e.target.closest('.gb-vi'); if (b) open(L[+b.dataset.i]); });
+    vd.addEventListener('click', (e) => { if (e.target === vd || e.target.closest('[data-close]')) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !vd.hidden) close(); });
+  })();
   document.querySelectorAll('details.gb-fold').forEach((d) => d.addEventListener('toggle', () => { if (d.open && window.Chart) Object.values(Chart.instances).forEach((c) => c.resize()); }));
   // 🔄 numbers older than 20 minutes → fetch fresh ones by itself when the page opens (once per visit, never in a loop)
   (async () => { const at = Math.min(<?= (int) $PV['zernio_at'] ?: 0 ?> || 1e12, <?= (int) $PV['buffer_at'] ?: 0 ?> || 1e12), el = document.getElementById('gbFresh');
