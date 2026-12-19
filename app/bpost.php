@@ -177,7 +177,10 @@ function bp_scan_inbox(): int
         if (!in_array($ext, BP_EXT, true)) continue;
         clearstatcache(true, $f);
         $nm = basename($f); $sz = (int) filesize($f);
-        if (isset($known[$nm]) && (int) $known[$nm] === $sz) continue;   // our placeholder of a video already taken
+        if (isset($known[$nm]) && (int) $known[$nm] === $sz) {   // our placeholder of a video already taken
+            if (time() - filectime($f) > 2 * 86400) { @unlink($f); unset($known[$nm]); }   // 🧹 after 2 days it goes (FolderSync moves files now; a resend is still caught as a copy)
+            continue;
+        }
         // still arriving? — wait until it is 5 minutes old AND has the same size as at the last check
         $nextSeen[$nm] = $sz;
         if (time() - filemtime($f) < 300 || $sz < 50000 || ($seen[$nm] ?? -1) !== $sz) continue;
