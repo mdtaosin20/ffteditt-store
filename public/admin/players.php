@@ -45,9 +45,10 @@ page_start('Players & photos', 'players', $admin);
   </section>
 
   <section class="card"><h2 style="margin-top:0">📁 একসাথে অনেক ছবি</h2>
-    <p class="muted small" style="margin:0 0 8px">ফাইলের নাম প্লেয়ারের নামে রাখো (যেমন <code>messi.jpg</code>, <code>neymar.png</code>) — ছবিগুলো নিজে থেকেই ঠিক প্লেয়ারের ঘরে যাবে। না মিললে নিচে বেছে দিও।</p>
-    <button class="pk-btn" id="pkBulkBtn" type="button">📁 ছবি বেছে নাও</button>
+    <p class="muted small" style="margin:0 0 8px">ফাইলের নাম প্লেয়ারের নামে রাখো (যেমন <code>messi.jpg</code>, <code>neymar.png</code>) — ছবি বেছে নাও, অথবা সব ছবি একটা <b>ZIP</b> ফাইলে দাও। ছবিগুলো নিজে থেকেই ঠিক প্লেয়ারের ঘরে যাবে; না মিললে নিচে বেছে দিও।</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pk-btn" id="pkBulkBtn" type="button">📁 ছবি বেছে নাও</button><button class="pk-btn" id="pkZipBtn" type="button" style="background:#7c3aed">🗜️ ZIP ফাইল দাও</button></div>
     <input type="file" id="pkBulk" accept="image/*" multiple hidden>
+    <input type="file" id="pkZip" accept=".zip,application/zip,application/x-zip-compressed" hidden>
     <div id="pkBulkList"></div>
   </section>
 
@@ -154,11 +155,46 @@ const drawBulk = () => {
     <div class="pk-row"><button type="button" id="pkBulkClear">বাতিল</button><button type="button" class="ok" id="pkBulkGo" ${ready ? '' : 'disabled'}>✅ ${ready}টা ছবি বসাও</button></div>
     <div class="pk-msg" id="pkBulkMsg">${bulk.filter((x) => !x.id && !x.done).length ? '🟡 হলুদগুলোর নাম মেলেনি — নিচে প্লেয়ার বেছে দাও (না দিলে বাদ যাবে)।' : ''}</div>`;
 };
-$('pkBulkBtn').addEventListener('click', () => $('pkBulk').click());
-$('pkBulk').addEventListener('change', () => {
+const takeFiles = (files) => {
   bulk.forEach((x) => URL.revokeObjectURL(x.url));
-  bulk = [...$('pkBulk').files].slice(0, 120).map((f) => ({ file: f, url: URL.createObjectURL(f), id: guess(f.name), done: false }));
-  $('pkBulk').value = ''; drawBulk();
+  bulk = files.slice(0, 300).map((f) => ({ file: f, url: URL.createObjectURL(f), id: guess(f.name), done: false }));
+  drawBulk();
+};
+$('pkBulkBtn').addEventListener('click', () => $('pkBulk').click());
+$('pkBulk').addEventListener('change', () => { takeFiles([...$('pkBulk').files]); $('pkBulk').value = ''; });
+
+// 🗜️ a ZIP of photos: opened right here in the browser (nothing extra on the server), then the same name matching
+const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
+const unzip = async (file) => {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer);
+  let e = -1; for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65600); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('This is not a ZIP file.');
+  let n = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true); const out = [], dec = new TextDecoder();
+  for (let k = 0; k < n && out.length < 300; k++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true);
+    const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lh = dv.getUint32(off + 42, true);
+    const path = dec.decode(buf.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
+    const name = path.split('/').pop(), ext = (name.split('.').pop() || '').toLowerCase();
+    if (!name || path.includes('__MACOSX') || name.startsWith('.') || !IMG[ext] || usize > 15 * 1048576) continue;   // folders, Mac leftovers, non-pictures, huge files
+    const start = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true), raw = buf.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else continue;
+    out.push(new File([data], name, { type: IMG[ext] }));
+  }
+  return out;
+};
+$('pkZipBtn').addEventListener('click', () => $('pkZip').click());
+$('pkZip').addEventListener('change', async () => {
+  const f = $('pkZip').files[0]; $('pkZip').value = ''; if (!f) return;
+  $('pkBulkList').innerHTML = '<div class="pk-msg">⏳ ZIP খুলছে…</div>';
+  try {
+    const files = await unzip(f);
+    if (!files.length) { $('pkBulkList').innerHTML = '<div class="pk-msg">⚠️ ZIP-এর ভেতরে কোনো ছবি (jpg / png / webp) পাওয়া যায়নি।</div>'; return; }
+    takeFiles(files);
+  } catch (err) { $('pkBulkList').innerHTML = `<div class="pk-msg">⚠️ ZIP খোলা গেল না: ${esc(err.message || err)}</div>`; }
 });
 $('pkBulkList').addEventListener('change', (e) => { const sel = e.target.closest('.pk-bs-sel'); if (!sel) return; bulk[+sel.closest('.pk-bi').dataset.i].id = sel.value; drawBulk(); });
 $('pkBulkList').addEventListener('click', async (e) => {
