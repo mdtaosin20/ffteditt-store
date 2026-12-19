@@ -496,7 +496,8 @@ function bp_write(array &$v, array $jpgs = []): bool
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
             . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
-            . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
+            . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '')
+            . (($les = (string) (setting_get('vi_lessons') ?? '')) !== '' ? "Lessons from this channel's own videos (retention + views) — follow them:\n{$les}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
         $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400) : null;
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
         $jpgsFailed = !$txt;

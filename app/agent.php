@@ -324,10 +324,10 @@ function ag_call(array $c, string $system, array $msgs): array
     return ['content' => $out];
 }
 /** one plain answer from the agent's AI (no tools) — for small jobs like comment replies. Claude → the cheap Haiku. */
-function ag_text(string $system, string $user, int $max = 1200): array
+function ag_text(string $system, string $user, int $max = 1200, bool $smart = false): array
 {
     $c = ag_cfg();
-    if ($c['provider'] === 'anthropic') { $c['model'] = 'claude-haiku-5-5'; $c['custom_model'] = ''; }
+    if ($c['provider'] === 'anthropic' && !$smart) { $c['model'] = 'claude-haiku-5-5'; $c['custom_model'] = ''; }   // small jobs: the cheapest · $smart: the agent's own model (once-a-day thinking)
     $u = ag_use(); if ($u['usd'] >= $c['daily']) return ['error' => 'The agent\'s daily cost limit ($' . $c['daily'] . ') is reached — it continues tomorrow.'];
     if ((int) (setting_get('ag_pause_until') ?? 0) > time()) return ['error' => 'The AI\'s free daily limit is used up — it continues after 6 AM (Bangladesh).'];
     $p = $c['provider']; $P = AG_PROVIDERS[$p]; $model = ag_model($c); $key = ag_key($p);
@@ -374,7 +374,8 @@ function ag_cost(array $c, int $in, int $out): void
 function ag_loop(array &$msgs, bool $watch): ?string
 {
     $c = ag_cfg(); $sys = ag_system($watch);
-    for ($i = 0; $i < 8; $i++) {
+    $looked = [];   // 📊 the data it has read in this check — decisions only after reading it
+    for ($i = 0; $i < 10; $i++) {
         if (ag_use()['usd'] >= $c['daily']) return 'আজকের খরচের সীমা ($' . $c['daily'] . ') শেষ — কাল আবার চলবে, বা Settings-এ সীমা বাড়াও।';
         $r = ag_call($c, $sys, $msgs);
         if (isset($r['error'])) return $r['error'];
@@ -382,10 +383,15 @@ function ag_loop(array &$msgs, bool $watch): ?string
         $msgs[] = ['role' => 'assistant', 'content' => $content];
         $uses = array_values(array_filter($content, fn ($b) => $b['type'] === 'tool_use'));
         if (!$uses) return null;
-        $res = [];
+        $res = []; $before = $looked;   // only what it read in an EARLIER step counts (it must have seen the answer)
         foreach ($uses as $u) {
             $in = (array) ($u['input'] ?? []); $name = $u['name'];
-            if ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -60)); $out = 'Saved.'; }
+            $looked[$name] = true;
+            $miss = array_diff(['growth_report', 'video_insights'], array_keys($before));
+            if (in_array($name, ['edit_video', 'new_title', 'set_posting_times'], true) && $miss) {   // 🛑 no decision without looking at the numbers first
+                $out = 'NOT DONE: first read ' . implode(' and ', $miss) . ' (what worked, which titles were weak, where viewers leave), then decide again and say in "why" which numbers you used.';
+            }
+            elseif ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -60)); $out = 'Saved.'; }
             elseif (isset(AG_ACTIONS[$name])) {
                 $txt = ag_action_text($name, $in);
                 if ($c[AG_ACTIONS[$name]]) { [$ok, $words] = ag_do($name, $in); ag_log($ok ? 'did' : 'fail', $txt . ($ok ? ' ✓' : ' — ' . $words), ['why' => (string) ($in['why'] ?? '')]); $out = ($ok ? 'DONE. ' : 'NOT DONE. ') . $words; }

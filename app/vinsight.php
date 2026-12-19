@@ -149,7 +149,7 @@ function vi_lessons(): array
     $prev = array_slice($hist, -3);
     $r = ag_text('You coach a YouTube Shorts creator (football / gaming challenge animations). From the table of his last videos, write 3-5 short Bangla bullet lines (start each with an emoji: ✅ works, ⚠️ problem, 🏆 best title style, 👉 advice). Use only what the numbers show; name titles or times when useful; no invented numbers. '
         . 'You also get your lessons from earlier days: keep what the new numbers still show, change what they no longer show, and say when something changed (e.g. "আগে ছিল…, এখন…").',
-        $txt . ($prev ? "\n\nYOUR EARLIER LESSONS:\n" . implode("\n---\n", array_map(fn ($h) => date('j M', $h['at']) . ":\n" . $h['text'], $prev)) : ''), 600);
+        $txt . ($prev ? "\n\nYOUR EARLIER LESSONS:\n" . implode("\n---\n", array_map(fn ($h) => date('j M', $h['at']) . ":\n" . $h['text'], $prev)) : ''), 600, true);
     if (empty($r['text'])) return [];
     $t = mb_substr(trim($r['text']), 0, 1200);
     setting_set('vi_lessons', $t); setting_set('vi_lessons_at', (string) time());
