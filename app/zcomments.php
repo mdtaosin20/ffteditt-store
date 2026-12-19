@@ -85,12 +85,27 @@ function zc_write(int $batches = 4): array
     return $log;
 }
 
-/** one batch of up to 15 → null when nothing was left to write */
+/** the AI's answer → list of {id, kind, reply, why}; every complete {…} is read on its own, so code fences, extra words
+ *  or an answer that was cut off at the end still give all the finished replies */
+function zc_parse(string $t): array
+{
+    $j = preg_match('/\[.*\]/s', $t, $m) ? json_decode($m[0], true) : null;
+    if (is_array($j) && array_is_list($j)) return array_values(array_filter($j, 'is_array'));
+    $out = [];
+    if (preg_match_all('/\{(?:[^{}"]|"(?:[^"\\\\]|\\\\.)*")*\}/s', $t, $mm)) foreach ($mm[0] as $o) {
+        $x = json_decode($o, true);
+        if (!is_array($x)) $x = json_decode(preg_replace('/,\s*\}/', '}', str_replace(["\r", "\n", "\t"], ['', '\\n', ' '], $o)), true);
+        if (is_array($x) && isset($x['id'])) $out[] = $x;
+    }
+    return $out;
+}
+
+/** one batch of up to 10 → null when nothing was left to write */
 function zc_write_batch(): ?array
 {
     if (function_exists('ag_tag')) ag_tag('comments');
     $l = zc_items(); $todo = [];
-    foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 15) $todo[$k] = $x;
+    foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 10) $todo[$k] = $x;
     if (!$todo) return null;
     $aud = AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide audience';
     $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
@@ -109,12 +124,11 @@ function zc_write_batch(): ?array
     $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
     $recent = [];   // 🔁 the AI does not remember earlier batches — show it the last replies so it never repeats them
     foreach (array_reverse($l) as $x) if (in_array($x['st'], ['sent', 'draft'], true) && ($x['reply'] ?? '') !== '' && count($recent) < 25) $recent[] = mb_substr($x['reply'], 0, 90);
-    $r = ag_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 1800);
+    $r = ag_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 3000);
     if (isset($r['error'])) { setting_set('zc_err', $r['error']); return null; }
     setting_set('zc_err', '');
-    $out = preg_match('/\[.*\]/s', (string) $r['text'], $m) ? json_decode($m[0], true) : null;
-    if (!is_array($out) && function_exists('bp_json')) { $out = bp_json((string) $r['text']); if (is_array($out) && isset($out['id'])) $out = [$out]; }   // fences, trailing commas, raw newlines
-    if (!is_array($out)) { setting_set('zc_err', 'The AI answer could not be read — it tries again in 30 minutes.'); return null; }
+    $out = zc_parse((string) $r['text']);
+    if (!$out) { setting_set('zc_err', 'The AI answer could not be read — it tries again in 30 minutes. (It said: ' . mb_substr(trim((string) $r['text']), 0, 160) . ')'); return null; }
     $by = []; foreach ($out as $o) if (is_array($o) && isset($o['id'])) $by[(string) $o['id']] = $o;
     if (!array_intersect_key($by, array_flip(array_map(fn ($x) => (string) $x['id'], $todo)))) { setting_set('zc_err', 'The AI answered, but not for these comments — it tries again in 30 minutes.'); return null; }
     $c = zc_cfg(); $sent = zc_sent_today($l); $log = [];
