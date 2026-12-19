@@ -320,23 +320,23 @@ function bp_server_frames(array $v): array
 
 /** 🧠 an AI is there for titles: the AI Replies key, or else your 🤖 agent's key */
 function bp_ai_ok(): bool { return ai_ready() || (function_exists('ag_key') && ag_key(ag_cfg()['provider']) !== ''); }
-function bp_text(string $system, string $user, int $max = 600, int $timeout = 30): ?string
+function bp_text(string $system, string $user, int $max = 600, int $timeout = 30, bool $smart = false): ?string
 {
     if (ai_ready()) { $t = ai_call($system, $user, $max, $timeout); if (!$t) $GLOBALS['bp_ai_err'] = 'AI Replies key: no answer'; return $t; }
     if (!function_exists('ag_text')) return null;
-    $r = ag_text($system, $user, $max);
+    $r = ag_text($system, $user, $max, $smart);
     if (empty($r['text'])) $GLOBALS['bp_ai_err'] = (string) ($r['error'] ?? 'empty answer');
     return $r['text'] ?? null;
 }
 
 /** the AI with pictures (OpenAI or Claude, whichever key is saved — or your agent's) */
-function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens = 700): ?string
+function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens = 700, bool $smart = false): ?string
 {
     if (!bp_ai_ok() || !$jpgs) return null;
     if (ai_ready()) { $c = ai_cfg(); $model = ai_model($c); $key = ai_key(); $url = ai_url($c); }
-    else {   // 🤖 the agent's AI (Claude → the cheap Haiku, it can see pictures)
+    else {   // 🤖 the agent's AI — light jobs: the cheap Haiku · $smart (titles): the agent's own model
         $a = ag_cfg(); $c = ['provider' => $a['provider']]; $key = ag_key($a['provider']);
-        $model = $a['provider'] === 'anthropic' ? 'claude-haiku-5-5' : ag_model($a);
+        $model = $a['provider'] === 'anthropic' && !$smart ? 'claude-haiku-5-5' : ag_model($a);
         $url = $a['provider'] === 'custom' ? (str_ends_with($a['custom_url'], '/chat/completions') ? $a['custom_url'] : $a['custom_url'] . '/chat/completions') : AG_PROVIDERS[$a['provider']]['url'];
         if (ag_use()['usd'] >= $a['daily']) { $GLOBALS['bp_ai_err'] = 'the agent\'s daily cost limit ($' . $a['daily'] . ') is reached'; return null; }
     }
@@ -498,13 +498,13 @@ function bp_write(array &$v, array $jpgs = []): bool
             . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
             . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '')
             . (($les = (string) (setting_get('vi_lessons') ?? '')) !== '' ? "Lessons from this channel's own videos (retention + views) — follow them:\n{$les}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
-        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400) : null;
+        $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400, true) : null;
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
         $jpgsFailed = !$txt;
-        if (!$txt) $txt = bp_text($sys, $user, 1400, 45);   // no pictures, or the model cannot see pictures → from the name
+        if (!$txt) $txt = bp_text($sys, $user, 1400, 45, true);   // no pictures, or the model cannot see pictures → from the name
         $r = $txt ? bp_json($txt) : null;
         if (is_array($r) && trim((string) ($r['title'] ?? '')) !== '' && isset($used[tg_key((string) $r['title'])])) {   // a title used before → ask once more for a new one
-            $t2 = bp_text($sys, $user . "\nDo NOT use this title (already used): " . $r['title'] . " — write a different one.", 1400, 45);
+            $t2 = bp_text($sys, $user . "\nDo NOT use this title (already used): " . $r['title'] . " — write a different one.", 1400, 45, true);
             $r2 = $t2 ? bp_json($t2) : null;
             $r = is_array($r2) && trim((string) ($r2['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r2['title'])]) ? $r2 : ['used' => (string) $r['title']];
         }

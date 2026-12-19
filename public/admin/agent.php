@@ -124,6 +124,7 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
   <div class="ag-set">
     <label class="field"><span>AI company</span><select id="sProv"><?php foreach (AG_PROVIDERS as $k => $p): ?><option value="<?= $k ?>" <?= $c['provider'] === $k ? 'selected' : '' ?>><?= e($p['label']) ?><?= ag_key($k) !== '' ? ' — key ✓' : '' ?></option><?php endforeach; ?></select></label>
     <label class="field"><span>Model</span><select id="sModel"></select></label>
+    <p class="small muted" style="margin:4px 0 10px">🧠 <b>ভারী কাজে এই মডেল:</b> টাইটেল, ডিসক্রিপশন, ক্যাপশন, পিন কমেন্ট, পোস্টের সময়, প্রতিদিনের শিক্ষা — এখানে <b>claude-sonnet-5-5</b> রাখো।<br>⚡ <b>হালকা কাজ সবসময় সস্তা Haiku-তে:</b> কমেন্টের রিপ্লাই, ভিডিওর ফ্রেম দেখা, প্রতিটা ভিডিওর ছোট ব্যাখ্যা।</p>
     <label class="field"><span>Other model name (optional; needed for “Other LLM API”)</span><input id="sCustom" value="<?= e($c['custom_model']) ?>" placeholder="leave empty"></label>
     <label class="field" id="sUrlBox"><span>API address (URL) — from your LLM API service, e.g. https://api.example.com/v1</span><input id="sUrl" value="<?= e($c['custom_url']) ?>" placeholder="https://…/v1"></label>
     <label class="field"><span>API key for this company (paste here only — never in a chat)</span><input id="sKey" type="password" autocomplete="off" placeholder=""></label>
