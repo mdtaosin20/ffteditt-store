@@ -399,7 +399,7 @@ function ag_loop(array &$msgs, bool $watch): ?string
             $in = (array) ($u['input'] ?? []); $name = $u['name'];
             $looked[$name] = true;
             $miss = array_diff(['growth_report', 'video_insights'], array_keys($before));
-            if ($light && isset(AG_ACTIONS[$name])) { $GLOBALS['ag_escalate'] = true; $out = 'NOT DONE: quick check — stop here and write one line about what needs a decision; the stronger check will decide.'; }
+            if ($light && isset(AG_ACTIONS[$name])) { $GLOBALS['ag_escalate'] = true; $GLOBALS['ag_handoff'][] = $name . ' ' . mb_substr(json_encode($in, JSON_UNESCAPED_UNICODE), 0, 400); $out = 'NOT DONE: quick check — stop here and write one line about what needs a decision; the stronger check will decide.'; }
             elseif (in_array($name, ['edit_video', 'new_title', 'set_posting_times'], true) && $miss) {   // 🛑 no decision without looking at the numbers first
                 $out = 'NOT DONE: first read ' . implode(' and ', $miss) . ' (what worked, which titles were weak, where viewers leave), then decide again and say in "why" which numbers you used.';
             }
@@ -453,13 +453,16 @@ function ag_watch(bool $force = false): array
     $strong = $force || $fullDue || $F['big'] || $newVid;
     if ($strong) setting_set('ag_full_at', (string) time());
     setting_set('ag_fp', json_encode(['fp' => $F['fp'], 'vids' => $F['vids']]));
-    $GLOBALS['ag_light'] = !$strong && ($c['provider'] === 'anthropic'); $GLOBALS['ag_escalate'] = false;
+    $GLOBALS['ag_light'] = !$strong && ($c['provider'] === 'anthropic'); $GLOBALS['ag_escalate'] = false; $GLOBALS['ag_handoff'] = [];
     $need = ag_writes_titles() ? count(ag_titles_waiting()) : 0;
     $msgs = [['role' => 'user', 'content' => 'Scheduled check now. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for YOUR title + description + hashtags (WRITE_ITS_TITLE_NOW)." : '')]];
     $err = ag_loop($msgs, true);
     if (!$err && !empty($GLOBALS['ag_escalate'])) {   // the cheap check found something to decide → the strong model decides
         $GLOBALS['ag_light'] = false; setting_set('ag_full_at', (string) time());
-        $msgs = [['role' => 'user', 'content' => 'A quick check found something that may need a decision. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for titles." : '')]];
+        $seen = ''; $l = end($msgs); foreach ((array) ($l['content'] ?? []) as $b) if (($b['type'] ?? '') === 'text') $seen .= $b['text'];
+        $msgs = [['role' => 'user', 'content' => "HANDOFF from the quick check (small model). It saw:\n" . mb_substr(trim($seen), 0, 1200)
+            . "\nIt wanted to do (NOT done): " . implode(' | ', (array) ($GLOBALS['ag_handoff'] ?? []))
+            . "\nYou are the strong model: check this yourself (read growth_report, video_insights and the past titles first), then do the right action within your permissions, and give the short Bangla summary." . ($need ? " FIRST: {$need} video(s) wait for titles." : '')]];
         $err = ag_loop($msgs, true);
     }
     $GLOBALS['ag_light'] = false;
