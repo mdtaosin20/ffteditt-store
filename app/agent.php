@@ -381,8 +381,10 @@ function ag_tag(string $t): void { $GLOBALS['ag_tag'] = $t; }
 /** runs the conversation until the AI stops calling tools. Actions it may do run at once; others become cards. */
 function ag_loop(array &$msgs, bool $watch): ?string
 {
-    ag_tag($watch ? 'agent_check' : 'agent_chat');
+    $light = $watch && !empty($GLOBALS['ag_light']);
+    ag_tag($watch ? ($light ? 'agent_check_light' : 'agent_check') : 'agent_chat');
     $c = ag_cfg(); $sys = ag_system($watch);
+    if ($light) { $c['model'] = 'claude-haiku-5-5'; $c['custom_model'] = ''; $sys .= "\nTHIS IS A QUICK CHECK on a small model: only look and report briefly. If anything needs a change (title, time, retry, skip), do NOT do it — call the action anyway and it will be handed to the stronger check.\n"; }
     $looked = [];   // 📊 the data it has read in this check — decisions only after reading it
     for ($i = 0; $i < 10; $i++) {
         if (ag_use()['usd'] >= $c['daily']) return 'আজকের খরচের সীমা ($' . $c['daily'] . ') শেষ — কাল আবার চলবে, বা Settings-এ সীমা বাড়াও।';
@@ -397,7 +399,8 @@ function ag_loop(array &$msgs, bool $watch): ?string
             $in = (array) ($u['input'] ?? []); $name = $u['name'];
             $looked[$name] = true;
             $miss = array_diff(['growth_report', 'video_insights'], array_keys($before));
-            if (in_array($name, ['edit_video', 'new_title', 'set_posting_times'], true) && $miss) {   // 🛑 no decision without looking at the numbers first
+            if ($light && isset(AG_ACTIONS[$name])) { $GLOBALS['ag_escalate'] = true; $out = 'NOT DONE: quick check — stop here and write one line about what needs a decision; the stronger check will decide.'; }
+            elseif (in_array($name, ['edit_video', 'new_title', 'set_posting_times'], true) && $miss) {   // 🛑 no decision without looking at the numbers first
                 $out = 'NOT DONE: first read ' . implode(' and ', $miss) . ' (what worked, which titles were weak, where viewers leave), then decide again and say in "why" which numbers you used.';
             }
             elseif ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -60)); $out = 'Saved.'; }
@@ -419,15 +422,47 @@ function ag_loop(array &$msgs, bool $watch): ?string
 }
 
 /** the scheduled check (from the cron) */
+/** 🧾 a fingerprint of what the agent cares about — same as last time = nothing new to look at */
+function ag_fp(): array
+{
+    $vids = []; $big = false;
+    foreach (bp_list() as $v) {
+        if (in_array($v['status'], ['posted', 'dup'], true) || !empty($v['gone'])) continue;
+        $vids[] = $v['id'] . ':' . $v['status'] . ':' . (int) ($v['at'] / 600) . ':' . ($v['title'] !== '' ? 1 : 0);
+        if ($v['status'] === 'error' || !empty($v['ask_agent'])) $big = true;   // a failed upload or a title to write → the strong model
+    }
+    $ask = 0; if (function_exists('zc_items')) foreach (zc_items() as $x) if (($x['st'] ?? '') === 'ask') $ask++;
+    $rep = array_key_last(gb_load('reports')) ?? '';
+    return ['fp' => md5(json_encode([$vids, $ask, count(ag_load('cards')), $rep, (string) (setting_get('vi_lessons_at') ?? ''), json_encode(bp_cfg()['times'] ?? [])])), 'big' => $big, 'vids' => $vids];
+}
+
 function ag_watch(bool $force = false): array
 {
     $c = ag_cfg();
     if (!$force && !ag_due($c)) return [];
     if (!ag_active($c) && !$force) return [];
     setting_set('ag_last_run', (string) time());
+    // 💡 smart check: nothing new → no AI at all · small change → cheap Haiku · new / failed video, titles, once a day → the strong model
+    $F = ag_fp(); $prev = json_decode((string) (setting_get('ag_fp') ?? ''), true) ?: [];
+    $newVid = (bool) array_diff($F['vids'], (array) ($prev['vids'] ?? []));
+    $fullDue = time() - (int) (setting_get('ag_full_at') ?? 0) > 20 * 3600;
+    if (!$force && !$fullDue && ($prev['fp'] ?? '') === $F['fp']) {
+        $u = ag_use(); $u['skipped'] = (int) ($u['skipped'] ?? 0) + 1; setting_set('ag_use', json_encode($u));
+        return ['🤖 nothing new — check skipped (no cost)'];
+    }
+    $strong = $force || $fullDue || $F['big'] || $newVid;
+    if ($strong) setting_set('ag_full_at', (string) time());
+    setting_set('ag_fp', json_encode(['fp' => $F['fp'], 'vids' => $F['vids']]));
+    $GLOBALS['ag_light'] = !$strong && ($c['provider'] === 'anthropic'); $GLOBALS['ag_escalate'] = false;
     $need = ag_writes_titles() ? count(ag_titles_waiting()) : 0;
     $msgs = [['role' => 'user', 'content' => 'Scheduled check now. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for YOUR title + description + hashtags (WRITE_ITS_TITLE_NOW)." : '')]];
     $err = ag_loop($msgs, true);
+    if (!$err && !empty($GLOBALS['ag_escalate'])) {   // the cheap check found something to decide → the strong model decides
+        $GLOBALS['ag_light'] = false; setting_set('ag_full_at', (string) time());
+        $msgs = [['role' => 'user', 'content' => 'A quick check found something that may need a decision. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for titles." : '')]];
+        $err = ag_loop($msgs, true);
+    }
+    $GLOBALS['ag_light'] = false;
     $u = ag_use(); $u['runs']++; setting_set('ag_use', json_encode($u));
     if ($err) { ag_log('error', $err); return ['🤖 ' . $err]; }
     $last = end($msgs); $txt = '';

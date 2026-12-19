@@ -77,14 +77,14 @@ $modeTxt = ['off' => 'বন্ধ — শুধু চ্যাটে উত্
 </section>
 <div class="dg-kpis">
   <div class="dg-kpi"><small>💵 আজকের খরচ</small><b>$<?= number_format((float) $u['usd'], 3) ?></b><div class="dg-bar"><i class="<?= $costPct >= 100 ? 'full' : ($costPct >= 80 ? 'warn' : 'blue') ?>" style="width:<?= max(2, $costPct) ?>%"></i></div><span class="dg-muted">সীমা $<?= number_format((float) $c['daily'], 2) ?></span></div>
-  <div class="dg-kpi"><small>✅ আজ যা করেছে</small><b><?= count($doneToday) ?>টা কাজ</b><span class="dg-muted"><?= (int) $u['runs'] ?> বার চেক করেছে</span></div>
+  <div class="dg-kpi"><small>✅ আজ যা করেছে</small><b><?= count($doneToday) ?>টা কাজ</b><span class="dg-muted"><?= (int) $u['runs'] ?> বার চেক করেছে<?= !empty($u['skipped']) ? ' · ' . (int) $u['skipped'] . ' বার নতুন কিছু না থাকায় AI ডাকেনি (খরচ $0)' : '' ?></span></div>
   <div class="dg-kpi"><small>✋ তোমার উত্তরের অপেক্ষায়</small><b><?= count($cards) ?>টা</b><span class="dg-muted"><?= $cards ? 'নিচে হলুদ বাক্সে' : 'কিছু বাকি নেই' ?></span></div>
   <div class="dg-kpi"><small>🧠 মনে রাখা কথা</small><b><?= count($notes) ?>টা</b><span class="dg-muted"><?= $c['full'] ? '🔓 পুরো স্বাধীনতা চালু' : 'কিছু কাজে অনুমতি লাগে' ?></span></div>
 </div>
 
 <?php
   // 💵 where the money goes — today per job, and the last 7 days
-  $JOB = ['agent_check' => ['🔁', 'এজেন্টের নিয়মিত চেক (প্রতি ৩০ মিনিট)'], 'agent_chat' => ['💬', 'তোমার সাথে চ্যাট'], 'titles' => ['✍️', 'টাইটেল · ডিসক্রিপশন · ক্যাপশন · পিন কমেন্ট'],
+  $JOB = ['agent_check' => ['🔁', 'এজেন্টের পুরো চেক (Sonnet — নতুন / ব্যর্থ ভিডিও, দিনে একবার)'], 'agent_check_light' => ['⚡', 'এজেন্টের ছোট চেক (Haiku)'], 'agent_chat' => ['💬', 'তোমার সাথে চ্যাট'], 'titles' => ['✍️', 'টাইটেল · ডিসক্রিপশন · ক্যাপশন · পিন কমেন্ট'],
           'frames' => ['👀', 'ভিডিওর ফ্রেম দেখা'], 'comments' => ['💭', 'কমেন্টের রিপ্লাই'], 'video_notes' => ['🎬', 'প্রতিটা ভিডিওর ব্যাখ্যা'], 'lessons' => ['🧠', 'প্রতিদিনের শিক্ষা'],
           'title_generator' => ['🏷', 'টাইটেল জেনারেটর পেজ'], 'other' => ['•', 'অন্যান্য (আগের হিসাব)']];
   $by = (array) ($u['by'] ?? []); uasort($by, fn ($a, $b) => $b['usd'] <=> $a['usd']); $mx = max(0.000001, ...array_values(array_map(fn ($x) => $x["usd"], $by ?: [["usd" => 0]])));
