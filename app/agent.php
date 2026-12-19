@@ -29,7 +29,7 @@ function ag_clock(string $aud): string
     foreach (AG_AUDIENCE[$aud]['zones'] as $tz => $name) {
         $t = new DateTime('now', new DateTimeZone($tz));
         $diff = ($bd->getOffset() - $t->getOffset()) / 3600;
-        $out[] = "{$name}: " . $t->format('D H:i') . ($diff ? ' (Bangladesh = ' . ($diff > 0 ? '+' : '') . $diff . ' h)' : '');
+        $out[] = "{$name}: " . $t->format('D g:i A') . ($diff ? ' (Bangladesh = ' . ($diff > 0 ? '+' : '') . $diff . ' h)' : '');
     }
     return implode(' · ', $out);
 }
