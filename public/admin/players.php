@@ -28,6 +28,10 @@ page_start('Players & photos', 'players', $admin);
 .pk-gen img{display:block;width:200px;height:300px;object-fit:cover;border-radius:12px;margin:10px auto}
 .pk-row{display:flex;gap:8px;margin-top:10px}.pk-row button{flex:1;padding:10px;border-radius:10px;border:1px solid #2a3a6a;background:#16203f;color:#fff;font-weight:600;cursor:pointer}.pk-row .ok{background:#16a34a;border:none}
 .pk-msg{font-size:13px;margin-top:8px;color:#fbbf24}
+.pk-bl{display:flex;flex-direction:column;gap:8px;margin-top:10px}.pk-bi{display:flex;gap:10px;align-items:center;background:#0d1530;border:1px solid #1e2a4f;border-radius:10px;padding:7px}
+.pk-bi.ok{border-color:#1f5a3a}.pk-bi.no{border-color:#6b5a1a}.pk-bi.done{opacity:.55}.pk-bi img{width:48px;height:60px;object-fit:cover;border-radius:6px;flex:none}
+.pk-bi .t{flex:1;min-width:0}.pk-bi .t div{font-size:12px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pk-bi select{width:100%;margin-top:4px;background:#0b1024;color:#e5e7eb;border:1px solid #2a3a6a;border-radius:6px;padding:5px;font-size:13px}
+.pk-bi .s{font-size:18px;flex:none}
 </style>
 
 <div class="dg">
@@ -38,6 +42,13 @@ page_start('Players & photos', 'players', $admin);
 
   <section class="card"><h2 style="margin-top:0">➕ নতুন প্লেয়ার</h2>
     <div class="pk-add"><input id="pkName" maxlength="20" placeholder="নাম"><select id="pkC"></select><input id="pkNum" type="number" min="1" max="99" value="10"><button class="pk-btn" id="pkAdd" type="button">➕ যোগ</button></div>
+  </section>
+
+  <section class="card"><h2 style="margin-top:0">📁 একসাথে অনেক ছবি</h2>
+    <p class="muted small" style="margin:0 0 8px">ফাইলের নাম প্লেয়ারের নামে রাখো (যেমন <code>messi.jpg</code>, <code>neymar.png</code>) — ছবিগুলো নিজে থেকেই ঠিক প্লেয়ারের ঘরে যাবে। না মিললে নিচে বেছে দিও।</p>
+    <button class="pk-btn" id="pkBulkBtn" type="button">📁 ছবি বেছে নাও</button>
+    <input type="file" id="pkBulk" accept="image/*" multiple hidden>
+    <div id="pkBulkList"></div>
   </section>
 
   <div class="pk-f"><input id="pkFind" placeholder="🔎 খোঁজো…"><button class="pk-chip on" data-f="all" type="button">সব</button><button class="pk-chip" data-f="none" type="button">ছবি নেই</button></div>
@@ -121,6 +132,47 @@ $('pkGrid').addEventListener('click', async (e) => {
 $('pkFile').addEventListener('change', async () => {
   const f = $('pkFile').files[0], id = fileFor; $('pkFile').value = ''; if (!f || !id) return;
   try { await putPhoto(id, f, false); } catch (err) { alert('এটা ছবি না।'); }
+});
+
+// 📁 many photos at once: the file name says who it is (messi.jpg → MESSI)
+const norm = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]/g, '');
+const guess = (file) => {
+  const k = norm(file).replace(/\d+$/, ''); if (k.length < 3) return '';
+  const exact = roster.filter((p) => norm(p.id) === k || norm(p.name) === k);
+  if (exact.length === 1) return exact[0].id;
+  const part = roster.filter((p) => { const n = norm(p.name); return (n.length >= 4 && k.includes(n)) || (k.length >= 4 && n.includes(k)) || (norm(p.id).length >= 4 && k.includes(norm(p.id))); });
+  return part.length === 1 ? part[0].id : '';
+};
+let bulk = [];
+const opts = (sel) => '<option value="">— কোন প্লেয়ার? —</option>' + [...roster].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)}${photos[p.id] ? ' (ছবি আছে → বদলাবে)' : ''}</option>`).join('');
+const drawBulk = () => {
+  if (!bulk.length) { $('pkBulkList').innerHTML = ''; return; }
+  const ready = bulk.filter((x) => x.id && !x.done).length, dup = {}; bulk.forEach((x) => { if (x.id && !x.done) dup[x.id] = (dup[x.id] || 0) + 1; });
+  $('pkBulkList').innerHTML = `<div class="pk-bl">${bulk.map((x, i) => `<div class="pk-bi ${x.done ? 'done' : x.id ? 'ok' : 'no'}" data-i="${i}"><img src="${x.url}" alt="">
+      <div class="t"><div>${esc(x.file.name)}</div>${x.done ? `<b>✅ ${esc((roster.find((p) => p.id === x.id) || {}).name || '')}</b>` : `<select class="pk-bs-sel">${opts(x.id)}</select>${x.id && dup[x.id] > 1 ? '<div style="color:#fbbf24">⚠️ একই প্লেয়ারে একাধিক ছবি — শেষেরটা থাকবে</div>' : ''}`}</div>
+      <span class="s">${x.done ? '✅' : x.err ? '⚠️' : x.id ? '🟢' : '🟡'}</span></div>`).join('')}</div>
+    <div class="pk-row"><button type="button" id="pkBulkClear">বাতিল</button><button type="button" class="ok" id="pkBulkGo" ${ready ? '' : 'disabled'}>✅ ${ready}টা ছবি বসাও</button></div>
+    <div class="pk-msg" id="pkBulkMsg">${bulk.filter((x) => !x.id && !x.done).length ? '🟡 হলুদগুলোর নাম মেলেনি — নিচে প্লেয়ার বেছে দাও (না দিলে বাদ যাবে)।' : ''}</div>`;
+};
+$('pkBulkBtn').addEventListener('click', () => $('pkBulk').click());
+$('pkBulk').addEventListener('change', () => {
+  bulk.forEach((x) => URL.revokeObjectURL(x.url));
+  bulk = [...$('pkBulk').files].slice(0, 120).map((f) => ({ file: f, url: URL.createObjectURL(f), id: guess(f.name), done: false }));
+  $('pkBulk').value = ''; drawBulk();
+});
+$('pkBulkList').addEventListener('change', (e) => { const sel = e.target.closest('.pk-bs-sel'); if (!sel) return; bulk[+sel.closest('.pk-bi').dataset.i].id = sel.value; drawBulk(); });
+$('pkBulkList').addEventListener('click', async (e) => {
+  if (e.target.id === 'pkBulkClear') { bulk.forEach((x) => URL.revokeObjectURL(x.url)); bulk = []; drawBulk(); return; }
+  if (e.target.id !== 'pkBulkGo') return;
+  const todo = bulk.filter((x) => x.id && !x.done); let n = 0, bad = 0;
+  e.target.disabled = true;
+  for (const x of todo) {
+    $('pkBulkMsg').textContent = `⏳ বসাচ্ছে… ${n + 1} / ${todo.length}`;
+    try { const r = await pk({ do: 'photo', id: x.id, data: await toJpeg(x.file), ai: false }); if (r.error) { x.err = r.error; bad++; } else { photos[x.id] = { v: r.v, ai: false }; x.done = true; } } catch (err) { x.err = 'ছবি না'; bad++; }
+    n++;
+  }
+  draw(); drawBulk();
+  $('pkBulkMsg').textContent = `✅ ${n - bad}টা ছবি বসেছে` + (bad ? ` · ⚠️ ${bad}টা হয়নি (ছবি না বা অনেক বড়)` : '') + ' — সব ফোনে দেখাবে।';
 });
 
 // ✨ one photo at a time (cheaper)
