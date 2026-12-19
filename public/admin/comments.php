@@ -73,6 +73,7 @@ page_start('Comments', 'comments', $admin);
       <?php elseif ($x['st'] === 'sent'): ?><div class="dg-bub rep">↩️ <?= e($x['reply']) ?> <span class="muted small">· <?= date('d M g:i A', (int) ($x['sent_at'] ?? 0)) ?></span></div>
       <?php elseif (in_array($x['st'], ['draft', 'ask'], true)): ?>
         <?php if ($x['st'] === 'ask'): ?><div class="muted small">✋ <?= e($x['why'] ?: 'better you answer this one') ?></div><?php endif; ?>
+        <?php if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err'])): ?><div class="muted small">⏳ একটু পরে নিজে যাবে (একটা একটা করে, ১ মিনিটের মতো ফাঁকে)</div><?php endif; ?>
         <textarea class="zc-tx dg-bub rep" rows="2" placeholder="রিপ্লাই লেখো…"><?= e($x['reply']) ?></textarea>
         <div class="zc-acts"><button class="btn btn-green btn-sm" data-a="send" type="button">✅ পাঠাও</button><button class="btn btn-ghost btn-sm" data-a="redo" type="button">✨ নতুন রিপ্লাই</button><button class="btn btn-ghost btn-sm" data-a="skip" type="button">❌ বাদ</button></div>
       <?php else: ?><div class="muted small">🚫 <?= e($x['why'] ?: 'skipped') ?></div><?php endif; ?>

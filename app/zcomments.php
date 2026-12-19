@@ -141,11 +141,31 @@ function zc_write_batch(): ?array
         $l[$k]['reply'] = mb_substr(trim((string) ($o['reply'] ?? '')), 0, 500);
         if ($l[$k]['reply'] === '') { $l[$k]['st'] = 'ask'; continue; }
         $l[$k]['st'] = 'draft';
-        if ($c['mode'] === 'auto' && $sent < $c['per_day']) {   // 🤖 auto: send it now
-            $e = zc_send($l[$k]); if ($e === null) { $sent++; $log[] = "↩️ {$x['chan']}: " . mb_substr($l[$k]['reply'], 0, 60); }
-        }
+        if ($c['mode'] === 'auto') $l[$k]['auto'] = 1;   // 🤖 auto: queued — zc_drip sends them one by one, a minute or so apart
     }
     zc_save($l);
+    return $log;
+}
+
+/** 💧 auto mode: sends the queued replies ONE BY ONE with a random 45–100 s pause, so they never all arrive at the same moment
+ *  (runs after every cron call, for at most $budget seconds; the next call goes on) */
+function zc_drip(int $budget = 150): array
+{
+    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || zn_key() === '') return [];
+    if ((int) (setting_get('zc_drip_until') ?? 0) > time()) return [];   // another call is already sending
+    $end = time() + $budget; setting_set('zc_drip_until', (string) ($end + 30));
+    $log = []; $first = true;
+    while (time() < $end) {
+        $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) break;
+        $k = null; foreach ($l as $i => $x) if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH) { $k = $i; break; }
+        if ($k === null) break;
+        if (!$first) { $w = random_int(45, 100); if (time() + $w > $end) break; sleep($w); $l = zc_items(); if (($l[$k]['st'] ?? '') !== 'draft') continue; }
+        $first = false;
+        $e = zc_send($l[$k]); if ($e === null) unset($l[$k]['auto']);
+        zc_save($l);
+        $log[] = $e === null ? '↩️ ' . $l[$k]['chan'] . ': ' . mb_substr($l[$k]['reply'], 0, 60) : '⚠️ reply not sent: ' . $e;
+    }
+    setting_set('zc_drip_until', '0');
     return $log;
 }
 

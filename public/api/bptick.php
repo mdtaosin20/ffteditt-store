@@ -9,3 +9,7 @@ $log = array_merge($log, gb_tick(50));
 $log = array_merge($log, ag_watch());
 $log = array_merge($log, zc_tick());
 echo implode("\n", $log) ?: 'ok';
+// 💧 then the comment replies, one by one a minute or so apart (the cron already has its answer)
+ignore_user_abort(true); @set_time_limit(420);
+if (function_exists('litespeed_finish_request')) litespeed_finish_request(); elseif (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else flush();
+zc_drip(150);
