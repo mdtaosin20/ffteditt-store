@@ -552,7 +552,8 @@ async function main() {
   let roster = PLAYERS.map((p) => ({ ...p }));
   try { const r = JSON.parse(localStorage.getItem('fft_pk_roster') || 'null'); if (Array.isArray(r) && r.length) roster = r.filter((p) => p && p.id && p.name && idx.has(p.c)); } catch (e) { /* ignore */ }
   roster.forEach((p) => { if (!(p.n >= 1 && p.n <= 99)) p.n = (PLAYERS.find((q) => q.id === p.id) || {}).n || 10; });
-  const saveRoster = () => { try { localStorage.setItem('fft_pk_roster', JSON.stringify(roster)); } catch (e) { /* ignore */ } };
+  let pushHook = null;   // set once the website link is ready (below)
+  const saveRoster = (up) => { try { localStorage.setItem('fft_pk_roster', JSON.stringify(roster)); } catch (e) { /* ignore */ } if (up !== false && pushHook) pushHook(); };
   const PL = (id) => roster.find((p) => p.id === id) || { id, name: '?', c: 'fr' };
   const NAME = (id) => PL(id).name;
   const photoDb = () => new Promise((res, rej) => { const r = indexedDB.open('fft_pk_photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -565,6 +566,34 @@ async function main() {
     const keys = await photoTx('readonly', (st) => st.getAllKeys());
     await Promise.all((keys || []).map(async (k) => { const b = await photoTx('readonly', (st) => st.get(k)); if (b) await loadPhoto(k, b); }));
   } catch (e) { /* no photos yet */ }
+  /* ---------- 🌐 the website keeps the players and photos (admin → 👥 Players & photos): every phone shows the same ---------- */
+  const pkApi = async (body) => { try { const r = await fetch('/admin/pk_api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); } catch (e) { return { error: 'offline' }; } };
+  const b64 = (blob) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(blob); });
+  let pv = {}; try { pv = JSON.parse(localStorage.getItem('fft_pk_pv') || '{}') || {}; } catch (e) { pv = {}; }
+  const savePv = () => { try { localStorage.setItem('fft_pk_pv', JSON.stringify(pv)); } catch (e) { /* ignore */ } };
+  let canSave = false;   // logged in to the admin panel on this phone → changes go to the website too
+  try {
+    const [srv, me] = await Promise.all([fetch('/api/pkplayers.php', { cache: 'no-store' }).then((r) => r.json()), pkApi({ do: 'ping' })]);
+    canSave = !!(me && me.ok);
+    if (srv && Array.isArray(srv.roster) && srv.roster.length >= 6) {   // the website has the list → it wins
+      roster = srv.roster.filter((p) => p && p.id && p.name && idx.has(p.c)); saveRoster(false);
+      const sp = srv.photos || {};
+      await Promise.all(Object.keys(sp).map(async (id) => {
+        if (pv[id] === sp[id].v && photos.has(id)) return;
+        try { const b = await (await fetch(`/api/pkphoto.php?id=${encodeURIComponent(id)}&v=${sp[id].v}`)).blob(); await photoTx('readwrite', (st) => st.put(b, id)); await loadPhoto(id, b); pv[id] = sp[id].v; } catch (e) { /* next time */ }
+      }));
+      for (const id of [...photos.keys()]) if (!sp[id]) { photos.delete(id); delete pv[id]; try { await photoTx('readwrite', (st) => st.delete(id)); } catch (e) { /* ignore */ } }   // deleted on the website
+      savePv();
+    } else if (canSave) {   // first time: this phone's players and photos go up to the website
+      const r = await pkApi({ do: 'roster', roster });
+      if (r.ok) for (const id of photos.keys()) { try { const b = await photoTx('readonly', (st) => st.get(id)); if (b) { const u = await pkApi({ do: 'photo', id, data: await b64(b) }); if (u.ok) pv[id] = u.v; } } catch (e) { /* ignore */ } }
+      savePv();
+    }
+  } catch (e) { /* offline: this phone's copy */ }
+  let rosterT = 0;
+  const pushRoster = () => { if (!canSave) return; clearTimeout(rosterT); rosterT = setTimeout(() => pkApi({ do: 'roster', roster }), 700); };
+  pushHook = pushRoster;
+  const pushPhoto = async (id, blob, ai) => { if (!canSave) return; const u = await pkApi({ do: 'photo', id, data: await b64(blob), ai: !!ai }); if (u.ok) { pv[id] = u.v; savePv(); } };
   // the board above a player: his photo — or, without a photo, our own 3D-style player in his national shirt with his
   // number — and his name under it
   const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = (v) => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
@@ -1035,6 +1064,7 @@ async function main() {
   const pm = document.createElement('div'); pm.className = 'pm';
   pm.innerHTML = `<button type="button" class="pm-h" id="pmOpen">👥 Players &amp; photos <span id="pmCount"></span><b>▾</b></button>
   <div class="pm-b" hidden><p class="small muted">Tap 📷 to add a photo from your phone (it stays on this phone) — or ✨ to make a realistic photo of an invented player with AI. Only players with a photo are picked by 🎲 Random (when there are 6 or more).</p>
+  <p class="small" id="pmSync"></p>
   <input id="pmFind" placeholder="🔎 Find a player…">
   <div class="pm-list" id="pmList"></div>
   <div class="pm-add"><input id="pmName" maxlength="20" placeholder="New player name"><select id="pmC"></select><button type="button" id="pmAdd">➕ Add</button></div>
@@ -1052,6 +1082,7 @@ async function main() {
       <input class="pm-n" maxlength="20" value="${esc(p.name)}"><input class="pm-num" type="number" min="1" max="99" value="${p.n}" title="Shirt number"><span class="pm-c">${esc(p.c.toUpperCase())}</span>
       <button type="button" data-a="photo">📷</button><button type="button" data-a="ai" class="pm-ai" title="Make a photo with AI">✨</button><button type="button" data-a="del" class="pm-x">🗑</button></div>`).join('');
   };
+  pm.querySelector('#pmSync').textContent = canSave ? '🌐 Saved on your website — every phone shows the same players and photos.' : '🔒 Not logged in to the admin panel on this phone: changes here stay on this phone only.';
   pm.querySelector('#pmOpen').addEventListener('click', () => { const b = pm.querySelector('.pm-b'); b.hidden = !b.hidden; if (!b.hidden) drawList(); });
   pm.querySelector('#pmFind').addEventListener('input', drawList);
   pm.querySelector('#pmList').addEventListener('click', async (e) => {
@@ -1085,14 +1116,14 @@ async function main() {
       blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88)) || f;
     } catch (err) { alert('This file is not a picture.'); return; }
     try { await photoTx('readwrite', (st) => st.put(blob, id)); } catch (err) { alert('Could not keep the photo on this phone (storage full?).'); return; }
-    await loadPhoto(id, blob); drawList(); refreshPicks();
+    await loadPhoto(id, blob); drawList(); refreshPicks(); pushPhoto(id, blob, false);
   });
   /* ---------- ✨ a realistic photo of an INVENTED player, made with the owner's OpenAI key (it stays on the server) ---------- */
   const keepPhoto = async (id, src) => {   // a picture (blob or data url) → this phone → the board
     const im = await createImageBitmap(src instanceof Blob ? src : await (await fetch(src)).blob()), s = Math.min(1, 640 / Math.max(im.width, im.height));
     const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
-    await photoTx('readwrite', (st) => st.put(blob, id)); await loadPhoto(id, blob); drawList(); refreshPicks();
+    await photoTx('readwrite', (st) => st.put(blob, id)); await loadPhoto(id, blob); drawList(); refreshPicks(); pushPhoto(id, blob, true);
   };
   const ig = async (body) => { try { const r = await fetch('/admin/imggen.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); } catch (e) { return { error: 'No connection to the website.' }; } };
   const gen = document.createElement('div'); gen.className = 'pg'; gen.hidden = true; pm.querySelector('.pm-b').appendChild(gen);
@@ -1116,8 +1147,8 @@ async function main() {
     gen.innerHTML = `<h4>✨ AI photo — ${esc(p.name)}</h4>
       <small>How he looks (shirt colours, hair, beard, age…). The AI makes an invented player — a real person's face is never copied.</small>
       <textarea id="pgDesc" rows="3">${esc(CNAME(p.c))} national team shirt colours, number ${p.n} on the chest, short dark hair, about 25 years old</textarea>
-      <div class="pg-row"><button type="button" data-g="close">Cancel</button><button type="button" class="ok" data-g="gen">✨ Make 3 photos</button></div>
-      <div class="pg-res" id="pgRes"></div><div class="pg-msg" id="pgMsg">💰 ${st.spent ? 'spent so far ≈ $' + st.spent.toFixed(2) + ' · ' : ''}about $0.05–0.15 for 3 photos, from your OpenAI key</div>`;
+      <div class="pg-row"><button type="button" data-g="close">Cancel</button><button type="button" class="ok" data-g="gen">✨ Make a photo</button></div>
+      <div class="pg-res" id="pgRes"></div><div class="pg-msg" id="pgMsg">💰 ${st.spent ? 'spent so far ≈ $' + st.spent.toFixed(2) + ' · ' : ''}about $0.02–0.05 a photo, from your OpenAI key</div>`;
   };
   gen.addEventListener('click', async (e) => {
     const im = e.target.closest('.pg-res img');
@@ -1132,13 +1163,13 @@ async function main() {
       openGen(genFor); return;
     }
     if (g === 'gen') {
-      b.disabled = true; b.textContent = '⏳ Making… (30–90 s)'; gen.querySelector('#pgRes').innerHTML = '';
-      const r = await ig({ do: 'gen', desc: gen.querySelector('#pgDesc').value, n: 3 });
-      b.disabled = false; b.textContent = '🔁 Make 3 more';
+      b.disabled = true; b.textContent = '⏳ Making… (20–60 s)'; gen.querySelector('#pgRes').innerHTML = '';
+      const r = await ig({ do: 'gen', desc: gen.querySelector('#pgDesc').value, n: 1 });
+      b.disabled = false; b.textContent = '🔁 Make another';
       if (r.error) { msg.textContent = '⚠️ ' + r.error; if (r.badkey) setTimeout(() => openGen(genFor), 2500); return; }
       gen.querySelector('#pgRes').innerHTML = (r.images || []).map((u) => `<img src="${u}" alt="">`).join('');
-      msg.textContent = `Tap the one you like, then ✅ Keep · this time ≈ $${(r.usd || 0).toFixed(3)}`;
-      if (!gen.querySelector('[data-g="keep"]')) gen.querySelector('.pg-row').insertAdjacentHTML('beforeend', '<button type="button" class="ok" data-g="keep" disabled>✅ Keep</button>');
+      msg.textContent = `Like it? ✅ Keep · this photo ≈ $${(r.usd || 0).toFixed(3)}`; const im1 = gen.querySelector('.pg-res img'); if (im1) { im1.classList.add('on'); genPick = im1.src; }
+      if (!gen.querySelector('[data-g="keep"]')) gen.querySelector('.pg-row').insertAdjacentHTML('beforeend', '<button type="button" class="ok" data-g="keep">✅ Keep</button>');
       return;
     }
     if (g === 'keep' && genPick && genFor) {
