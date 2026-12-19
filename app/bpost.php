@@ -396,6 +396,28 @@ function bp_describe(array &$v, array $jpgs): bool
     return true;
 }
 
+/** an AI answer → JSON, forgiving the usual slips: ```json fences, text around it, real line breaks inside the texts, a comma before } */
+function bp_json(string $t): ?array
+{
+    $a = strpos($t, '{'); $b = strrpos($t, '}'); if ($a === false || $b === false || $b < $a) return null;
+    $j = substr($t, $a, $b - $a + 1);
+    $r = json_decode($j, true); if (is_array($r)) return $r;
+    $o = ''; $in = false; $esc = false;   // line breaks / tabs inside "…" → \n / \t
+    for ($i = 0, $n = strlen($j); $i < $n; $i++) {
+        $c = $j[$i];
+        if ($in) {
+            if ($esc) { $esc = false; $o .= $c; continue; }
+            if ($c === '\\') { $esc = true; $o .= $c; continue; }
+            if ($c === '"') { $in = false; $o .= $c; continue; }
+            if ($c === "\n") { $o .= '\\n'; continue; } if ($c === "\r") continue; if ($c === "\t") { $o .= '\\t'; continue; }
+            $o .= $c;
+        } else { if ($c === '"') $in = true; $o .= $c; }
+    }
+    $o = preg_replace('/,\s*([}\]])/', '$1', $o);
+    $r = json_decode($o, true);
+    return is_array($r) ? $r : null;
+}
+
 /** the frames answer → what / countries / names / winner (also mends an answer with ```json fences or one that was cut off) */
 function bp_seen_fix(array &$v): void
 {
@@ -476,7 +498,13 @@ function bp_write(array &$v, array $jpgs = []): bool
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
         $jpgsFailed = !$txt;
         if (!$txt) $txt = bp_text($sys, $user, 1400, 45);   // no pictures, or the model cannot see pictures → from the name
-        if ($txt && preg_match('/\{.*\}/s', $txt, $m) && is_array($r = json_decode($m[0], true)) && trim((string) ($r['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r['title'])])) {
+        $r = $txt ? bp_json($txt) : null;
+        if (is_array($r) && trim((string) ($r['title'] ?? '')) !== '' && isset($used[tg_key((string) $r['title'])])) {   // a title used before → ask once more for a new one
+            $t2 = bp_text($sys, $user . "\nDo NOT use this title (already used): " . $r['title'] . " — write a different one.", 1400, 45);
+            $r2 = $t2 ? bp_json($t2) : null;
+            $r = is_array($r2) && trim((string) ($r2['title'] ?? '')) !== '' && !isset($used[tg_key((string) $r2['title'])]) ? $r2 : ['used' => (string) $r['title']];
+        }
+        if (is_array($r) && trim((string) ($r['title'] ?? '')) !== '') {
             $all = bp_hashtags($v, $game, $tg, (array) ($r['hashtags'] ?? []), $P);
             $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
@@ -489,7 +517,9 @@ function bp_write(array &$v, array $jpgs = []): bool
             return true;
         }
     }
-    if (bp_ai_ok()) $v['ai_err'] = ($GLOBALS['bp_ai_err'] ?? '') !== '' ? $GLOBALS['bp_ai_err'] : ($txt ? 'the AI answer was not in the right shape (or the title was used before)' : 'no answer');
+    if (bp_ai_ok()) $v['ai_err'] = ($GLOBALS['bp_ai_err'] ?? '') !== '' ? $GLOBALS['bp_ai_err']
+        : (isset($r['used']) ? 'the AI twice gave a title used before (' . mb_substr($r['used'], 0, 60) . ')'
+        : ($txt ? 'the AI answer could not be read: ' . mb_substr(preg_replace('/\s+/', ' ', $txt), 0, 120) : 'no answer'));
     // no AI: a hook from the built-in mix + a description built from the name
     $skip = $used;
     $cands = tg_short('video', $P ? 6 : 1, $skip);
