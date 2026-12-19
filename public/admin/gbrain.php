@@ -252,6 +252,11 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
     <?php if ($les !== ''): ?><div class="gb-les-t"><?= nl2br(e($les)) ?></div>
     <?php else: ?><p class="muted small" style="margin:0">⏳ এখনো জমা হচ্ছে — YouTube প্রতিটা ভিডিওর গভীর হিসাব ২–৩ দিন পরে দেয়। কয়েকটা ভিডিওর হিসাব এলে এখানে শিক্ষা দেখাবে।</p><?php endif; ?>
     <?php if ($verr !== ''): ?><p class="gb-dn small" style="margin:6px 0 0">⚠️ <?= e($verr) ?></p><?php endif; ?>
+    <?php $LH = array_reverse(array_slice(gb_load('lessons_hist'), 0, -1)); if ($LH): ?>
+    <details class="gb-fold gb-note"><summary>📜 আগের দিনের শিক্ষা (<?= count($LH) ?>) — এজেন্ট এগুলো মনে রেখে নতুনটা লেখে</summary>
+      <?php foreach (array_slice($LH, 0, 30) as $h): ?><div class="small" style="border-top:1px dashed #22305a;padding:6px 0"><b><?= date('j M', $h['at']) ?></b><br><?= nl2br(e($h['text'])) ?></div><?php endforeach; ?>
+    </details>
+    <?php endif; ?>
   </section>
   <section class="card">
     <h2 style="margin-top:0">🎬 ভিডিওগুলো <span class="muted small">(চাপলে পুরো হিসাব খোলে)</span></h2>

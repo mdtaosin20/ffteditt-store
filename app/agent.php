@@ -275,7 +275,8 @@ function ag_system(bool $watch): string
         . "- You cannot see keys/passwords, cannot change code or Buffer connections.\n"
         . "- Answer the owner in simple Bangla (Bengali), short. Titles/descriptions you write for videos stay in English.\n"
         . ($watch ? "THIS IS A SCHEDULED CHECK — the owner is not watching. Look, act within your permissions, then finish with a 2-5 line Bangla summary of what you saw and did (no greeting).\n" : '')
-        . ($notes ? "YOUR NOTES FROM EARLIER CHECKS:\n- " . implode("\n- ", array_slice($notes, -15)) . "\n" : '')
+        . ($notes ? "YOUR NOTES FROM EARLIER CHECKS:\n- " . implode("\n- ", array_slice($notes, -25)) . "\n" : '')
+        . (($les = (string) (setting_get('vi_lessons') ?? '')) !== '' ? "WHAT THE OWNER'S VIDEOS HAVE TAUGHT YOU (long-term memory, from retention + views — follow it when you write titles or give advice):\n" . $les . "\n" : '')
         . ($log ? "RECENT ACTIVITY:\n" . implode("\n", array_map(fn ($x) => date('m-d H:i', $x['ts']) . ' ' . $x['k'] . ': ' . mb_substr($x['t'], 0, 160), $log)) . "\n" : '')
         . 'Now: ' . date('Y-m-d H:i') . ' Bangladesh time.';
 }
@@ -384,7 +385,7 @@ function ag_loop(array &$msgs, bool $watch): ?string
         $res = [];
         foreach ($uses as $u) {
             $in = (array) ($u['input'] ?? []); $name = $u['name'];
-            if ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -30)); $out = 'Saved.'; }
+            if ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -60)); $out = 'Saved.'; }
             elseif (isset(AG_ACTIONS[$name])) {
                 $txt = ag_action_text($name, $in);
                 if ($c[AG_ACTIONS[$name]]) { [$ok, $words] = ag_do($name, $in); ag_log($ok ? 'did' : 'fail', $txt . ($ok ? ' ✓' : ' — ' . $words), ['why' => (string) ($in['why'] ?? '')]); $out = ($ok ? 'DONE. ' : 'NOT DONE. ') . $words; }
