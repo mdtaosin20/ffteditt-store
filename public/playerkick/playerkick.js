@@ -1034,7 +1034,7 @@ async function main() {
   /* ---------- 👥 Players & photos: add a photo, rename, delete, add a new player ---------- */
   const pm = document.createElement('div'); pm.className = 'pm';
   pm.innerHTML = `<button type="button" class="pm-h" id="pmOpen">👥 Players &amp; photos <span id="pmCount"></span><b>▾</b></button>
-  <div class="pm-b" hidden><p class="small muted">Tap 📷 to add a photo from your phone (it stays on this phone). Only players with a photo are picked by 🎲 Random (when there are 6 or more).</p>
+  <div class="pm-b" hidden><p class="small muted">Tap 📷 to add a photo from your phone (it stays on this phone) — or ✨ to make a realistic photo of an invented player with AI. Only players with a photo are picked by 🎲 Random (when there are 6 or more).</p>
   <input id="pmFind" placeholder="🔎 Find a player…">
   <div class="pm-list" id="pmList"></div>
   <div class="pm-add"><input id="pmName" maxlength="20" placeholder="New player name"><select id="pmC"></select><button type="button" id="pmAdd">➕ Add</button></div>
@@ -1050,7 +1050,7 @@ async function main() {
     pm.querySelector('#pmList').innerHTML = roster.filter((p) => !q || p.name.toLowerCase().includes(q)).map((p) => `<div class="pm-r" data-id="${esc(p.id)}">
       <span class="pm-t" style='${thumbCss(p.id)}'>${photos.has(p.id) ? '' : '?'}</span>
       <input class="pm-n" maxlength="20" value="${esc(p.name)}"><input class="pm-num" type="number" min="1" max="99" value="${p.n}" title="Shirt number"><span class="pm-c">${esc(p.c.toUpperCase())}</span>
-      <button type="button" data-a="photo">📷</button><button type="button" data-a="del" class="pm-x">🗑</button></div>`).join('');
+      <button type="button" data-a="photo">📷</button><button type="button" data-a="ai" class="pm-ai" title="Make a photo with AI">✨</button><button type="button" data-a="del" class="pm-x">🗑</button></div>`).join('');
   };
   pm.querySelector('#pmOpen').addEventListener('click', () => { const b = pm.querySelector('.pm-b'); b.hidden = !b.hidden; if (!b.hidden) drawList(); });
   pm.querySelector('#pmFind').addEventListener('input', drawList);
@@ -1058,6 +1058,7 @@ async function main() {
     const b = e.target.closest('button'); if (!b) return;
     const id = b.closest('.pm-r').dataset.id;
     if (b.dataset.a === 'photo') { fileFor = id; pm.querySelector('#pmFile').click(); }
+    if (b.dataset.a === 'ai') openGen(id);
     if (b.dataset.a === 'del') {
       if (roster.length <= 6) { alert('Keep at least 6 players.'); return; }
       if (!confirm(`Delete ${NAME(id)}?`)) return;
@@ -1085,6 +1086,65 @@ async function main() {
     } catch (err) { alert('This file is not a picture.'); return; }
     try { await photoTx('readwrite', (st) => st.put(blob, id)); } catch (err) { alert('Could not keep the photo on this phone (storage full?).'); return; }
     await loadPhoto(id, blob); drawList(); refreshPicks();
+  });
+  /* ---------- ✨ a realistic photo of an INVENTED player, made with the owner's OpenAI key (it stays on the server) ---------- */
+  const keepPhoto = async (id, src) => {   // a picture (blob or data url) → this phone → the board
+    const im = await createImageBitmap(src instanceof Blob ? src : await (await fetch(src)).blob()), s = Math.min(1, 640 / Math.max(im.width, im.height));
+    const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+    await photoTx('readwrite', (st) => st.put(blob, id)); await loadPhoto(id, blob); drawList(); refreshPicks();
+  };
+  const ig = async (body) => { try { const r = await fetch('/admin/imggen.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json(); } catch (e) { return { error: 'No connection to the website.' }; } };
+  const gen = document.createElement('div'); gen.className = 'pg'; gen.hidden = true; pm.querySelector('.pm-b').appendChild(gen);
+  if (!document.getElementById('pgCss')) { const st = document.createElement('style'); st.id = 'pgCss'; st.textContent = `.pm-ai{background:linear-gradient(135deg,#7c3aed,#2563eb)!important;color:#fff!important;border:none!important}
+.pg{margin-top:10px;background:#151f45;border:2px solid #7c3aed;border-radius:14px;padding:12px;color:#e5e7eb}.pg h4{margin:0 0 6px;font-size:15px}.pg small{color:#94a3b8;display:block;margin:6px 0 4px}
+.pg textarea,.pg input{width:100%;box-sizing:border-box;background:#0b1024;color:#fff;border:1px solid #2a3a6a;border-radius:8px;padding:8px;font-size:13px}
+.pg-res{display:flex;gap:8px;margin-top:10px;overflow-x:auto}.pg-res img{width:96px;height:144px;object-fit:cover;border-radius:10px;border:3px solid transparent;cursor:pointer;flex:none}.pg-res img.on{border-color:#facc15}
+.pg-row{display:flex;gap:8px;margin-top:10px}.pg-row button{flex:1;padding:9px;border-radius:10px;border:1px solid #2a3a6a;background:#16203f;color:#fff;font-weight:600}.pg-row .ok{background:#16a34a;border:none}.pg-msg{font-size:12px;margin-top:8px;color:#fbbf24}`; document.head.appendChild(st); }
+  let genFor = null, genPick = null;
+  const openGen = async (id) => {
+    genFor = id; genPick = null; const p = PL(id);
+    gen.hidden = false;
+    gen.innerHTML = `<h4>✨ AI photo — ${esc(p.name)}</h4><div class="pg-msg">⏳ …</div>`;
+    const st = await ig({ do: 'status' });
+    if (st.error) { gen.innerHTML = `<h4>✨ AI photo</h4><div class="pg-msg">⚠️ ${esc(st.error)}</div><div class="pg-row"><button type="button" data-g="close">Close</button></div>`; return; }
+    if (!st.key) {
+      gen.innerHTML = `<h4>✨ AI photo — your OpenAI (ChatGPT) key</h4><small>platform.openai.com → API keys → Create → paste it here once. It is kept on your website, never on this phone and never in a chat.</small>
+        <input id="pgKey" type="password" placeholder="sk-…" autocomplete="off"><div class="pg-row"><button type="button" data-g="close">Cancel</button><button type="button" class="ok" data-g="key">💾 Save key</button></div><div class="pg-msg"></div>`;
+      return;
+    }
+    gen.innerHTML = `<h4>✨ AI photo — ${esc(p.name)}</h4>
+      <small>How he looks (shirt colours, hair, beard, age…). The AI makes an invented player — a real person's face is never copied.</small>
+      <textarea id="pgDesc" rows="3">${esc(CNAME(p.c))} national team shirt colours, number ${p.n} on the chest, short dark hair, about 25 years old</textarea>
+      <div class="pg-row"><button type="button" data-g="close">Cancel</button><button type="button" class="ok" data-g="gen">✨ Make 3 photos</button></div>
+      <div class="pg-res" id="pgRes"></div><div class="pg-msg" id="pgMsg">💰 ${st.spent ? 'spent so far ≈ $' + st.spent.toFixed(2) + ' · ' : ''}about $0.05–0.15 for 3 photos, from your OpenAI key</div>`;
+  };
+  gen.addEventListener('click', async (e) => {
+    const im = e.target.closest('.pg-res img');
+    if (im) { gen.querySelectorAll('.pg-res img').forEach((x) => x.classList.toggle('on', x === im)); genPick = im.src; const k = gen.querySelector('[data-g="keep"]'); if (k) k.disabled = false; return; }
+    const b = e.target.closest('button[data-g]'); if (!b) return;
+    const g = b.dataset.g, msg = gen.querySelector('.pg-msg');
+    if (g === 'close') { gen.hidden = true; gen.innerHTML = ''; return; }
+    if (g === 'key') {
+      const k = gen.querySelector('#pgKey').value.trim(); if (!k) return;
+      b.disabled = true; const r = await ig({ do: 'key', key: k }); b.disabled = false;
+      if (r.error) { msg.textContent = '⚠️ ' + r.error; return; }
+      openGen(genFor); return;
+    }
+    if (g === 'gen') {
+      b.disabled = true; b.textContent = '⏳ Making… (30–90 s)'; gen.querySelector('#pgRes').innerHTML = '';
+      const r = await ig({ do: 'gen', desc: gen.querySelector('#pgDesc').value, n: 3 });
+      b.disabled = false; b.textContent = '🔁 Make 3 more';
+      if (r.error) { msg.textContent = '⚠️ ' + r.error; if (r.badkey) setTimeout(() => openGen(genFor), 2500); return; }
+      gen.querySelector('#pgRes').innerHTML = (r.images || []).map((u) => `<img src="${u}" alt="">`).join('');
+      msg.textContent = `Tap the one you like, then ✅ Keep · this time ≈ $${(r.usd || 0).toFixed(3)}`;
+      if (!gen.querySelector('[data-g="keep"]')) gen.querySelector('.pg-row').insertAdjacentHTML('beforeend', '<button type="button" class="ok" data-g="keep" disabled>✅ Keep</button>');
+      return;
+    }
+    if (g === 'keep' && genPick && genFor) {
+      b.disabled = true;
+      try { await keepPhoto(genFor, genPick); gen.hidden = true; gen.innerHTML = ''; } catch (err) { msg.textContent = '⚠️ Could not keep the photo on this phone (storage full?).'; b.disabled = false; }
+    }
   });
   pm.querySelector('#pmAdd').addEventListener('click', () => {
     const name = pm.querySelector('#pmName').value.trim().toUpperCase().slice(0, 20); if (!name) return;
