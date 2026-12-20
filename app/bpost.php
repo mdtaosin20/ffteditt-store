@@ -109,6 +109,34 @@ function bp_host(): string
 // ---------- the list of videos ----------
 function bp_list(): array { $j = json_decode((string) @file_get_contents(bp_dir() . '/list.json'), true); return is_array($j) ? $j : []; }
 function bp_save(array $l): void { file_put_contents(bp_dir() . '/list.json', json_encode(array_values($l), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX); }
+/** 🔒 every read-change-save of the list goes through one lock, always on the newest list (never an old copy) */
+function bp_mutate(callable $fn): void
+{
+    $h = fopen(bp_dir() . '/.save.lock', 'c'); if ($h) flock($h, LOCK_EX);
+    try { $l = bp_list(); $r = $fn($l); bp_save(is_array($r) ? $r : $l); } finally { if ($h) { flock($h, LOCK_UN); fclose($h); } }
+}
+/** puts ONE changed video into the newest list (after a long AI call): other videos stay exactly as they are now */
+function bp_put(array $v): void
+{
+    bp_mutate(function (array $l) use ($v) { foreach ($l as $i => $x) if ($x['id'] === $v['id']) { $l[$i] = $v; return $l; } return $l; });
+}
+
+/** 📒 the "already sent" ledger — its own file, written the moment a post is made. Before any post: is this video
+ *  (same id, or the same bytes under another name) already on this channel? Then it is NEVER sent again. */
+function bp_ledger_file(): string { return bp_dir() . '/sent_ledger.json'; }
+function bp_ledger(): array { $j = json_decode((string) @file_get_contents(bp_ledger_file()), true); return is_array($j) ? $j : []; }
+function bp_ledger_edit(callable $fn): void
+{
+    $h = fopen(bp_dir() . '/.ledger.lock', 'c'); if ($h) flock($h, LOCK_EX);
+    $L = $fn(bp_ledger()); foreach ($L as $k => $e) if ((int) ($e['t'] ?? 0) < time() - 45 * 86400) unset($L[$k]);
+    file_put_contents(bp_ledger_file(), json_encode($L, JSON_UNESCAPED_UNICODE), LOCK_EX);
+    if ($h) { flock($h, LOCK_UN); fclose($h); }
+}
+function bp_ledger_keys(array $v, string $ch): array { return array_values(array_filter([$ch . '|id:' . $v['id'], ($v['fp'] ?? '') !== '' ? $ch . '|fp:' . $v['fp'] : ''])); }
+function bp_ledger_hit(array $v, string $ch): ?array { $L = bp_ledger(); foreach (bp_ledger_keys($v, $ch) as $k) if (isset($L[$k])) return $L[$k] + ['key' => $k]; return null; }
+function bp_ledger_add(array $v, string $ch, string $pid): void { bp_ledger_edit(function (array $L) use ($v, $ch, $pid) { foreach (bp_ledger_keys($v, $ch) as $k) $L[$k] = ['pid' => $pid, 'vid' => $v['id'], 't' => time(), 'title' => mb_substr((string) $v['title'], 0, 80)]; return $L; }); }
+function bp_ledger_del(array $v, string $ch): void { bp_ledger_edit(function (array $L) use ($v, $ch) { foreach (bp_ledger_keys($v, $ch) as $k) unset($L[$k]); return $L; }); }
+
 function bp_file(array $v): string { return bp_dir('videos') . '/' . $v['id'] . '.' . $v['ext']; }
 function bp_sig(string $id): string { return substr(hash_hmac('sha256', 'bpost:' . $id, app_secret()), 0, 32); }
 function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']; }
@@ -157,11 +185,12 @@ function bp_twin(array $l, array $v): ?array
 function bp_add(string $id, string $ext, string $name, int $size, int $phoneTime = 0): void
 {
     if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
-    $l = bp_list();
+    bp_mutate(function (array $l) use ($id, $ext, $name, $size, $phoneTime) {
     $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(), 'route' => bp_route_tag($name),
             'fp' => bp_fp(bp_dir('videos') . "/{$id}.{$ext}"), 'phone_time' => $phoneTime,
             'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
-    bp_save($l);
+    return $l;
+    });
 }
 
 /** 📥 files the phone put into inbox/ (only when they stopped growing: still uploading otherwise) */
@@ -691,7 +720,11 @@ function bp_tick(int $budget = 40): array
     $t0 = time(); $log = [];
     $lock = fopen(bp_dir() . '/.lock', 'c'); if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return ['busy'];
     $got = bp_scan_inbox(); if ($got) $log[] = "📥 {$got} new video(s)";
-    $c = bp_cfg(); $l = bp_list();
+    $c = bp_cfg(); $l = bp_list(); $orig = []; foreach ($l as $x) $orig[$x['id']] = json_encode($x);
+    if (!is_file(bp_ledger_file())) bp_ledger_edit(function (array $L) use ($l) {   // 📒 first run: everything already sent goes into the ledger
+        foreach ($l as $x) foreach ((array) ($x['posts'] ?? []) as $ck => $p) if (!empty($p['id'])) foreach (bp_ledger_keys($x, (string) $ck) as $k) $L[$k] = ['pid' => (string) $p['id'], 'vid' => $x['id'], 't' => time(), 'title' => mb_substr((string) $x['title'], 0, 80)];
+        return $L;
+    });
     $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
     $taken = bp_taken($l);
     $zOk = function_exists('zn_key') && zn_key() !== '';
@@ -760,14 +793,24 @@ function bp_tick(int $budget = 40): array
                     $log[] = "⛔ {$ch['name']}: daily limit ({$lim[$ch['id']]['limit']}) reached — skipped";
                     continue;
                 }
+                if ($hit = bp_ledger_hit($v, $ch['id'])) {   // 📒 already on this channel → never twice
+                    $v['posts'][$ch['id']] = ['id' => (string) $hit['pid'], 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
+                    $log[] = "🛑 {$ch['name']}: “{$v['title']}” was already sent there" . ($hit['vid'] !== $v['id'] ? ' (as “' . $hit['title'] . '”)' : '') . ' — not sent again';
+                    continue;
+                }
                 [$pid, $err] = bp_create($v, $ch);
-                if ($pid) $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
+                if ($pid) { $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled']; bp_ledger_add($v, $ch['id'], $pid); }
                 else $errs[] = "{$ch['name']}: {$err}";
             }
             if ($toZ && empty($v['posts']['zn:' . $zyt]['id'])) {   // ▶️ YouTube through Zernio (once per video and channel)
-                [$pid, $err] = zn_create($v, $zyt);
-                if ($pid) $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio'];
-                else $errs[] = zn_chan_name($zyt) . ": {$err}";
+                if ($hit = bp_ledger_hit($v, 'zn:' . $zyt)) {
+                    $v['posts']['zn:' . $zyt] = ['id' => (string) $hit['pid'], 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio'];
+                    $log[] = '🛑 ' . zn_chan_name($zyt) . ": “{$v['title']}” was already sent there — not sent again";
+                } else {
+                    [$pid, $err] = zn_create($v, $zyt);
+                    if ($pid) { $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio']; bp_ledger_add($v, 'zn:' . $zyt, $pid); }
+                    else $errs[] = zn_chan_name($zyt) . ": {$err}";
+                }
             }
             if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
             else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
@@ -782,7 +825,9 @@ function bp_tick(int $budget = 40): array
                 $del = bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
                 if (isset($del['error'])) { $log[] = "⚠️ {$v['title']}: could not take the YouTube post back from Buffer — left there"; continue; }
                 $w = $v; $w['at'] = max((int) $v['at'], time() + 3 * 60);   // its time has passed → in 3 minutes
-                [$pid, $err] = zn_create($w, $zyt);
+                $hit = bp_ledger_hit($v, 'zn:' . $zyt);
+                [$pid, $err] = $hit ? [(string) $hit['pid'], null] : zn_create($w, $zyt);
+                if ($pid && !$hit) bp_ledger_add($v, 'zn:' . $zyt, $pid);
                 $v['posts'][$cid] = ['id' => '', 'svc' => 'youtube', 'name' => $p['name'], 'st' => 'zernio'];
                 if ($pid) {
                     $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio'];
@@ -833,8 +878,23 @@ function bp_tick(int $budget = 40): array
     unset($v);
     // the list keeps the last 200 finished videos
     $done = array_filter($l, fn ($v) => in_array($v['status'], ['posted'], true));
-    if (count($done) > 200) { $drop = array_slice(array_keys($done), 0, count($done) - 200); foreach ($drop as $k) unset($l[$k]); }
-    bp_save($l);
+    $pruned = [];
+    if (count($done) > 200) { $drop = array_slice(array_keys($done), 0, count($done) - 200); foreach ($drop as $k) { $pruned[$l[$k]['id']] = 1; unset($l[$k]); } }
+    // 🔒 save on the NEWEST list: only the videos this check really changed are written; a video added, edited or removed
+    //    meanwhile (phone upload, agent, admin page) stays as it is now, and a post id is never lost
+    $mine = []; foreach ($l as $x) if (($orig[$x['id']] ?? '') !== json_encode($x)) $mine[$x['id']] = $x;
+    bp_mutate(function (array $fresh) use ($mine, $pruned, $orig) {
+        $out = [];
+        foreach ($fresh as $f) {
+            if (isset($pruned[$f['id']])) continue;
+            if (!isset($mine[$f['id']])) { $out[] = $f; continue; }
+            $t = $mine[$f['id']]; $o = (array) (json_decode($orig[$f['id']] ?? '[]', true)['posts'] ?? []);
+            foreach ((array) ($f['posts'] ?? []) as $ck => $p)   // a post someone else made meanwhile is kept (one this check took back is not)
+                if (!empty($p['id']) && empty($t['posts'][$ck]['id']) && ($o[$ck]['id'] ?? '') !== $p['id']) $t['posts'][$ck] = $p;
+            $out[] = $t;
+        }
+        return $out;
+    });
     setting_set('bp_last_tick', (string) time());
     flock($lock, LOCK_UN);
     return $log;

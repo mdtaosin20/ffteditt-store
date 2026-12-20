@@ -217,9 +217,9 @@ function ag_do(string $name, array $in): array
                 $l[$k]['at'] = $ts;
             }
             if ($l[$k]['status'] === 'new' && $l[$k]['title'] !== '') $l[$k]['status'] = 'ready';
-            $l[$k]['src'] = $l[$k]['src'] === '' ? 'agent' : $l[$k]['src'] . '+agent'; unset($l[$k]['ask_agent']); bp_save($l); return [true, 'Saved.'];
+            $l[$k]['src'] = $l[$k]['src'] === '' ? 'agent' : $l[$k]['src'] . '+agent'; unset($l[$k]['ask_agent']); bp_put($l[$k]); return [true, 'Saved.'];
         case 'new_title':
-            bp_write($l[$k], []); if ($l[$k]['status'] === 'new') $l[$k]['status'] = 'ready'; bp_save($l); return [true, 'New title: ' . $l[$k]['title']];
+            bp_write($l[$k], []); if ($l[$k]['status'] === 'new') $l[$k]['status'] = 'ready'; bp_put($l[$k]); return [true, 'New title: ' . $l[$k]['title']];
         case 'set_posting_times':
             $tag = strtolower(trim((string) ($in['channel_tag'] ?? ''), '@ ')); $new = bp_times((array) ($in['times'] ?? []));
             if (!$new) return [false, 'No valid times (use HH:MM).'];
@@ -234,11 +234,11 @@ function ag_do(string $name, array $in): array
             $routes[$idx]['times'] = $new; bp_routes_save($routes); return [true, bp_route($tag)['name'] . ' times now: ' . implode(', ', bp_route($tag)['times'])];
         case 'retry_video':
             if ($d = bp_twin($l, $l[$k])) return [false, "NOT retried: this is a COPY of {$d['id']} (\"" . ($d['title'] ?: $d['name']) . "\", status {$d['status']}). That one is the real video. Skip this copy — never ask the owner to upload it again."];
-            $l[$k]['status'] = $l[$k]['title'] !== '' ? 'ready' : 'new'; $l[$k]['tries'] = 0; $l[$k]['err'] = ''; if ($l[$k]['at'] < time() + 600) $l[$k]['at'] = 0; bp_save($l); return [true, 'It will be sent again at its next time.'];
+            $l[$k]['status'] = $l[$k]['title'] !== '' ? 'ready' : 'new'; $l[$k]['tries'] = 0; $l[$k]['err'] = ''; if ($l[$k]['at'] < time() + 600) $l[$k]['at'] = 0; bp_put($l[$k]); return [true, 'It will be sent again at its next time.'];
         case 'skip_video':
             foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
             foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation D($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
-            @unlink(bp_file($l[$k])); unset($l[$k]); bp_save($l); return [true, 'Removed.'];
+            @unlink(bp_file($l[$k])); $gone = $l[$k]['id']; bp_mutate(fn (array $L) => array_values(array_filter($L, fn ($x) => $x['id'] !== $gone))); return [true, 'Removed.'];
         case 'set_brain_mode':
             gb_cfg_save(['mode' => ($in['mode'] ?? '') === 'suggest' ? 'suggest' : 'auto']); return [true, 'Done.'];
         case 'set_comment_replies':

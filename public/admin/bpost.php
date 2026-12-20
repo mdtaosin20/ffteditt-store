@@ -99,9 +99,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (($p['st'] ?? '') !== 'scheduled' || empty($p['id'])) continue;
             $ok = ($p['via'] ?? '') === 'zernio' ? zn_delete($p['id']) : !isset(bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]])['error']);
             if (!$ok) { $keep[$pk] = $p; $notBack[] = $p['name'] ?? $pk; }   // could not take it back → it stays (old text), never sent twice
+            else bp_ledger_del($v, (string) $pk);   // really taken back → it may go once more, with the new text
         }
         $w['posts'] = $keep; $w['status'] = 'ready'; $w['err'] = ''; $w['tries'] = 0; $w['ai_tries'] = 0; @unlink($ff);
-        $l[$k] = $w; bp_save($l);
+        bp_put($w);   // into the NEWEST list — the AI took a while, other videos may have changed meanwhile
         $json(['ok' => true, 'title' => $w['title'], 'note' => $notBack ? 'Could not take back the old post on: ' . implode(', ', $notBack) . ' — that one keeps the old text.' : '']);
     }
     if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now'], true)) {
@@ -125,7 +126,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
             @unlink(bp_file($v)); @unlink(bp_dir('frames') . '/' . $v['id'] . '.json'); unset($l[$k]);
         }
-        unset($v); bp_save($l);
+        unset($v);
+        if ($do === 'del') bp_mutate(fn (array $L) => array_values(array_filter($L, fn ($x) => $x['id'] !== $id)));
+        else bp_put($l[$k]);   // only this video, into the newest list
         $json(['ok' => true]);
     }
     if ($do === 'tick') { @set_time_limit(90); $log = bp_tick(35); $json(['log' => $log, 'list' => array_map(fn ($v) => $v + ['url' => '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']], array_map(fn ($v) => array_diff_key($v, ['frames' => 1]) + ['hf' => is_file(bp_dir('frames') . '/' . $v['id'] . '.json')], bp_list()))]); }
