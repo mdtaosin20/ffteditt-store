@@ -812,9 +812,12 @@ function bp_tick(int $budget = 40): array
         }
     }
     unset($v);
+    foreach ($l as &$v) if (($v['title'] ?? '') !== '' && trim((string) ($v['pin'] ?? '')) === '' && !in_array($v['status'], ['posted', 'dup'], true) && (int) $v['at'] > time()) $v['pin'] = bp_pin_default($v, bp_game((string) ($v['about'] ?? '')));
+    unset($v);
     // 5) 📌 the channel's own comment, once the video is live on YouTube (also for videos of the last 3 days that never got one)
     if (!empty(bp_cfg()['pin'])) foreach ($l as &$v) {
-        if (trim((string) ($v['pin'] ?? '')) === '' || (int) $v['at'] > time() - 60 || (int) $v['at'] < time() - 3 * 86400) continue;
+        if ((int) $v['at'] > time() - 60 || (int) $v['at'] < time() - 3 * 86400 || ($v['title'] ?? '') === '') continue;
+        if (trim((string) ($v['pin'] ?? '')) === '') $v['pin'] = bp_pin_default($v, bp_game((string) ($v['about'] ?? '')));   // the agent wrote the title but no comment → the default question
         foreach ($v['posts'] as $cid => &$p) {
             if (($p['via'] ?? '') !== 'zernio' || !empty($p['pin_done']) || (int) ($p['pin_try'] ?? 0) >= 4) continue;
             if (($p['st'] ?? '') !== 'sent') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; } }
