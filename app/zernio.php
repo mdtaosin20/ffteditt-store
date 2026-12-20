@@ -54,13 +54,8 @@ function zn_create(array $v, string $acct): array
         'scheduledFor' => gmdate('Y-m-d\TH:i:s\Z', (int) $v['at']),
         'externalId' => 'ffteditt-' . $v['id'] . '-' . substr($acct, -6),   // the same video never twice on one channel
     ];
-    $pin = trim((string) ($v['pin'] ?? ''));
-    if ($pin !== '' && !empty($c['pin'])) $body['platforms'][0]['platformSpecificData']['youtube_pinned_comment'] = mb_substr($pin, 0, 500);   // 📌 a comment from the channel, pinned on top
+    // 📌 the channel's own comment is NOT sent here (Zernio ignored it) — zn_first_comment() posts it once the video is live
     [$code, $j] = zn_api('POST', '/posts', $body);
-    if ($code === 400 && isset($body['platforms'][0]['platformSpecificData']['youtube_pinned_comment'])) {   // Zernio refused the pinned comment → the video still goes, without it
-        unset($body['platforms'][0]['platformSpecificData']['youtube_pinned_comment']);
-        [$code, $j] = zn_api('POST', '/posts', $body);
-    }
     $id = (string) ($j['post']['_id'] ?? $j['post']['id'] ?? '');
     if (in_array($code, [200, 201], true) && $id !== '') return [$id, null];
     if ($code === 409 && !empty($j['details']['existingPostId'])) return [(string) $j['details']['existingPostId'], null];   // already there → the same post, not a new one
@@ -77,6 +72,21 @@ function zn_status(string $id): ?array
     $s = strtolower((string) ($pl['status'] ?? $p['status'] ?? ''));
     $st = in_array($s, ['published', 'sent', 'posted', 'completed'], true) ? 'sent' : (in_array($s, ['failed', 'error', 'cancelled'], true) ? 'error' : 'scheduled');
     return ['st' => $st, 'url' => (string) ($pl['platformPostUrl'] ?? ''), 'err' => (string) ($pl['errorMessage'] ?? '')];
+}
+
+/** 📌 posts the channel's own comment on a live YouTube video (Zernio: a reply without commentId = a new comment on the post).
+ *  YouTube's video id is tried first, then Zernio's post id. Pinning has no API on YouTube — the card shows a link to pin it by hand. */
+function zn_first_comment(string $acct, string $ytid, string $zid, string $text): ?string
+{
+    $key = zn_key(); if ($key === '') return 'No Zernio key saved.';
+    $err = 'no video id';
+    foreach (array_unique(array_filter([$ytid, $zid])) as $pid) {
+        [$code, $j] = yt_http('POST', 'https://zernio.com/api/v1/inbox/comments/' . rawurlencode($pid), ['Authorization: Bearer ' . $key, 'Content-Type: application/json', 'Idempotency-Key: fc-' . md5($acct . '|' . $zid)],
+            json_encode(['accountId' => $acct, 'message' => mb_substr($text, 0, 500)], JSON_UNESCAPED_UNICODE), 30);
+        if (in_array($code, [200, 201], true) && (!is_array($j) || !isset($j['success']) || $j['success'])) return null;
+        $err = zn_err($code, is_array($j) ? $j : []);
+    }
+    return $err;
 }
 
 function zn_delete(string $id): bool { [$code] = zn_api('DELETE', '/posts/' . rawurlencode($id)); return ($code >= 200 && $code < 300) || $code === 404; }

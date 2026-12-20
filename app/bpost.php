@@ -812,6 +812,22 @@ function bp_tick(int $budget = 40): array
         }
     }
     unset($v);
+    // 5) 📌 the channel's own comment, once the video is live on YouTube (also for videos of the last 3 days that never got one)
+    if (!empty(bp_cfg()['pin'])) foreach ($l as &$v) {
+        if (trim((string) ($v['pin'] ?? '')) === '' || (int) $v['at'] > time() - 60 || (int) $v['at'] < time() - 3 * 86400) continue;
+        foreach ($v['posts'] as $cid => &$p) {
+            if (($p['via'] ?? '') !== 'zernio' || !empty($p['pin_done']) || (int) ($p['pin_try'] ?? 0) >= 4) continue;
+            if (($p['st'] ?? '') !== 'sent') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; } }
+            if (($p['st'] ?? '') !== 'sent') continue;
+            $yt = function_exists('vi_ytid') ? vi_ytid((string) ($p['url'] ?? '')) : '';
+            $e = zn_first_comment(substr((string) $cid, 3), $yt, (string) $p['id'], (string) $v['pin']);
+            $p['pin_try'] = (int) ($p['pin_try'] ?? 0) + 1;
+            if ($e === null) { $p['pin_done'] = time(); unset($p['pin_err']); $log[] = '📌 comment posted: ' . $v['title']; }
+            else { $p['pin_err'] = $e; $log[] = '⚠️ comment not posted: ' . $e; }
+        }
+        unset($p);
+    }
+    unset($v);
     // the list keeps the last 200 finished videos
     $done = array_filter($l, fn ($v) => in_array($v['status'], ['posted'], true));
     if (count($done) > 200) { $drop = array_slice(array_keys($done), 0, count($done) - 200); foreach ($drop as $k) unset($l[$k]); }

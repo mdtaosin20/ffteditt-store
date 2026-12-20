@@ -443,7 +443,9 @@ page_start('Auto Upload', 'bpost', $admin);
           <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
           <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
         ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
-        ${v.pin ? `<div class="small" style="margin:4px 0">📌 পিন কমেন্ট: <b>${esc(v.pin)}</b></div>` : ''}
+        ${v.pin ? `<div class="small" style="margin:4px 0">📌 পিন কমেন্ট: <b>${esc(v.pin)}</b>${Object.values(v.posts || {}).filter((p) => p.via === 'zernio').map((p) => p.pin_done
+          ? ` <span style="color:#4ade80">· ✅ ${esc(p.name)}-এ কমেন্ট গেছে${p.url ? ` — <a href="${esc(p.url)}" target="_blank" rel="noopener">খুলে হাতে পিন করো ↗</a>` : ''}</span>`
+          : (p.pin_err ? ` <span style="color:#f87171">· ⚠️ ${esc(p.name)}: ${esc(p.pin_err)}</span>` : ` <span class="muted">· ⏳ ${esc(p.name)}: ভিডিও লাইভ হলে কমেন্ট যাবে</span>`)).join('')}</div>` : ''}
         ${v.seen ? `<div class="muted small" style="margin:4px 0">👀 AI ভিডিওতে দেখেছে: ${esc(seenTxt(v.seen))}${(v.seen_countries || []).length ? `<br>🏳️ দেশ: <b>${esc(v.seen_countries.join(', '))}</b>` : ''}${(v.seen_names || []).length ? `<br>🔤 নাম: <b>${esc(v.seen_names.join(', '))}</b>` : ''}</div>` : ''}
         ${v.ai_err ? `<div class="err">🧠 AI লিখতে পারেনি${v.ai_tries && v.status === 'new' ? ` (আবার চেষ্টা করবে · ${v.ai_tries}/8)` : ''}: ${esc(v.ai_err)}</div>` : ''}
         ${!v.seen && v.seen_err ? `<div class="err">👀 ফ্রেম দেখতে পারেনি: ${esc(v.seen_err)}</div>` : ''}
