@@ -55,7 +55,7 @@ page_start('Comments', 'comments', $admin);
 <?php if ($err): ?><div class="card" style="border-color:#f87171"><span class="zc-err">⚠️ <?= e($err) ?></span></div><?php endif; ?>
 <div class="dg-kpis">
   <div class="dg-kpi"><small>🆕 আজ নতুন কমেন্ট</small><b><?= $newToday ?></b><span class="dg-muted">সব চ্যানেল মিলিয়ে</span></div>
-  <div class="dg-kpi"><small>↩️ আজ রিপ্লাই গেছে</small><b><?= $sentT ?> / <?= (int) $c['per_day'] ?></b><div class="dg-bar"><i class="<?= $pctS >= 100 ? 'warn' : '' ?>" style="width:<?= max(2, $pctS) ?>%"></i></div></div>
+  <div class="dg-kpi"><small>↩️ আজ রিপ্লাই গেছে</small><b><?= $sentT ?> / <span id="zcPdTop"><?= (int) $c['per_day'] ?></span></b><div class="dg-bar"><i class="<?= $pctS >= 100 ? 'warn' : '' ?>" style="width:<?= max(2, $pctS) ?>%"></i></div></div>
   <div class="dg-kpi"><small>✍️ দেখার বাকি</small><b><?= $cnt['wait'] ?></b><span class="dg-muted">রিপ্লাই তৈরি, তোমার ✅ লাগবে</span></div>
   <div class="dg-kpi"><small>✋ তোমার জন্য</small><b><?= $cnt['ask'] ?></b><span class="dg-muted">এগুলো তুমি নিজে উত্তর দিও</span></div>
 </div>
@@ -88,7 +88,7 @@ page_start('Comments', 'comments', $admin);
     <label><input type="radio" name="zcMode" value="review" <?= $c['mode'] === 'review' ? 'checked' : '' ?>> 👀 আমি দেখে পাঠাব</label>
     <label><input type="radio" name="zcMode" value="auto" <?= $c['mode'] === 'auto' ? 'checked' : '' ?>> 🤖 নিজে পাঠাবে</label>
   </div>
-  <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই <input type="number" id="zcPd" min="1" max="300" value="<?= (int) $c['per_day'] ?>"></label>
+  <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই <input type="number" id="zcPd" min="1" max="300" inputmode="numeric" value="<?= (int) $c['per_day'] ?>"> <button class="btn btn-green btn-sm" id="zcPdSave" type="button">💾 সেভ</button> <span id="zcPdOk" class="muted small"></span></label>
   <?php if ($chans): ?><div class="zc-chans"><?php foreach ($chans as $ch): ?><label><input type="checkbox" class="zcCh" value="<?= e($ch['id']) ?>" <?= in_array($ch['id'], $c['skip'], true) ? '' : 'checked' ?>> ▶️ <?= e($ch['name']) ?></label><?php endforeach; ?></div><?php endif; ?>
   <div class="dg-muted">শুধু গত ৩ দিনের কমেন্টে রিপ্লাই হয়। একই কমেন্টে কখনো দুইবার না।</div>
 </section></div></details>
@@ -117,7 +117,11 @@ page_start('Comments', 'comments', $admin);
     const j = await post({ do: 'cfg', on: $('zcOn').checked ? 1 : '', mode: document.querySelector('[name=zcMode]:checked').value, per_day: $('zcPd').value,
       skip: JSON.stringify([...document.querySelectorAll('.zcCh')].filter((c) => !c.checked).map((c) => c.value)) });
     if (j.error) return alert(j.error); $('zcOnTxt').textContent = $('zcOn').checked ? 'চালু' : 'বন্ধ';
+    const n = Math.max(1, Math.min(300, parseInt($('zcPd').value, 10) || 50)); $('zcPd').value = n; $('zcPdTop').textContent = n;
+    $('zcPdOk').textContent = '✓ সেভ হয়েছে — দিনে ' + n + 'টা'; setTimeout(() => { $('zcPdOk').textContent = ''; }, 4000);
   };
+  $('zcPdSave').addEventListener('click', save);
+  $('zcPd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
   document.querySelectorAll('#zcOn,[name=zcMode],#zcPd,.zcCh').forEach((el) => el.addEventListener('change', () => {
     if (el.value === 'auto' && el.checked && !confirm('The replies will go to YouTube without you checking them. OK?')) { document.querySelector('[name=zcMode][value=review]').checked = true; return; }
     save();
