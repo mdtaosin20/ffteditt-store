@@ -137,6 +137,16 @@ function bp_ledger_hit(array $v, string $ch): ?array { $L = bp_ledger(); foreach
 function bp_ledger_add(array $v, string $ch, string $pid): void { bp_ledger_edit(function (array $L) use ($v, $ch, $pid) { foreach (bp_ledger_keys($v, $ch) as $k) $L[$k] = ['pid' => $pid, 'vid' => $v['id'], 't' => time(), 'title' => mb_substr((string) $v['title'], 0, 80)]; return $L; }); }
 function bp_ledger_del(array $v, string $ch): void { bp_ledger_edit(function (array $L) use ($v, $ch) { foreach (bp_ledger_keys($v, $ch) as $k) unset($L[$k]); return $L; }); }
 
+/** 🗑 the video is gone for good: the file, a half-arrived copy and the AI's frames — then it checks the file is really not there */
+function bp_wipe(array &$v): bool
+{
+    $f = bp_file($v);
+    foreach ([$f, $f . '.part', bp_dir('frames') . '/' . $v['id'] . '.json'] as $x) if (is_file($x)) @unlink($x);
+    clearstatcache(true, $f);
+    if (is_file($f)) { $v['wipe_err'] = 'could not delete the file — tries again at the next check'; return false; }
+    unset($v['wipe_err']); $v['gone'] = true; $v['gone_at'] = time(); return true;
+}
+
 function bp_file(array $v): string { return bp_dir('videos') . '/' . $v['id'] . '.' . $v['ext']; }
 function bp_sig(string $id): string { return substr(hash_hmac('sha256', 'bpost:' . $id, app_secret()), 0, 32); }
 function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']; }
@@ -815,7 +825,8 @@ function bp_tick(int $budget = 40): array
             if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
             else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
         }
-        if ($v['status'] === 'error' && empty($v['gone']) && time() > $v['at'] + 3 * 86400) { @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one: file kept 3 days, then gone
+        if ($v['status'] === 'error' && empty($v['gone']) && time() > $v['at'] + 3 * 86400) bp_wipe($v);
+        if ($v['status'] === 'posted' && empty($v['gone'])) bp_wipe($v);   // posted everywhere but the file is still here → delete it now   // a failed one: file kept 3 days, then gone
         // 3b) ▶️ "only Zernio": a YouTube post still waiting in Buffer — or failed there (daily limit) — moves to Zernio, once
         if ($c['yt_zernio'] && $R['fallback'] && $zyt !== '' && in_array($v['status'], ['sent', 'error'], true) && empty($v['gone']) && is_file(bp_file($v)) && empty($v['posts']['zn:' . $zyt]['id']) && time() - $t0 < $budget - 10) {
             foreach ($v['posts'] as $cid => $p) {
@@ -838,7 +849,7 @@ function bp_tick(int $budget = 40): array
             }
         }
         // 4) after its time: did every platform post it? then delete the file
-        if ($v['status'] === 'sent' && time() > $v['at'] + 10 * 60) {
+        if ($v['status'] === 'sent' && time() > $v['at'] + 60) {   // from 1 minute after its time, every check (so the file goes within ~10 minutes of posting)
             $all = true;
             foreach ($v['posts'] as $cid => &$p) {
                 if (in_array($p['st'], ['sent', 'error', 'limit', 'zernio'], true)) continue;
@@ -851,7 +862,7 @@ function bp_tick(int $budget = 40): array
                 $bad = array_filter($v['posts'], fn ($p) => !in_array($p['st'], ['sent', 'limit', 'zernio'], true));
                 $v['status'] = $bad ? 'error' : 'posted';
                 if ($bad) $v['err'] = 'Not posted on: ' . implode(', ', array_map(fn ($p) => $p['name'], $bad)) . ' (see Buffer / Zernio)';
-                if (!$bad || time() > $v['at'] + 3 * 86400) { if (function_exists('vi_keep_frames')) vi_keep_frames($v); @unlink(bp_file($v)); $v['gone'] = true; }   // a failed one keeps its file 3 days — it can still be sent again · 🖼 8 small frames stay for the insights
+                if (!$bad || time() > $v['at'] + 3 * 86400) { if (function_exists('vi_keep_frames')) vi_keep_frames($v); bp_wipe($v); }   // a failed one keeps its file 3 days — it can still be sent again · 🖼 8 small frames stay for the insights
                 $log[] = ($bad ? '⚠️ ' : '✅ posted: ') . $v['title'];
             }
         }
