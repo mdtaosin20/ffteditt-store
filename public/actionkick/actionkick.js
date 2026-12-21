@@ -375,16 +375,26 @@ async function main() {
   pvBar.innerHTML = '<span>👁 Live preview</span><button type="button" id="pvSize" style="padding:2px 8px;border-radius:8px;border:1px solid #33406a;background:#16204a;color:#fff;font-weight:700">Bigger</button><button type="button" id="pvHide" style="padding:2px 8px;border-radius:8px;border:1px solid #33406a;background:#16204a;color:#fff;font-weight:700">Hide</button>';
   pvBox.append(pvCv, pvBar);
   const pvCard = document.querySelector('#menu .card'); if (pvCard) pvCard.prepend(pvBox);
+  // 📌 wide screen (tablet / desktop): the preview stays still in the top-left corner while the menu scrolls; a narrow phone keeps it on top of the menu
+  const pvCss0 = pvBox.style.cssText;
+  const pvPlace = () => {
+    const mn = document.getElementById('menu');
+    if (window.innerWidth >= 700) {
+      pvBox.style.cssText = 'position:fixed;top:12px;left:12px;z-index:60;margin:0;padding:8px 8px 6px;background:#0a1026;border:2px solid #2a4a9a;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.55);display:flex;flex-direction:column;align-items:center;gap:4px';
+      requestAnimationFrame(() => { if (mn) mn.style.paddingLeft = (pvBox.getBoundingClientRect().width + 24) + 'px'; });   // the menu moves right of it, so it covers nothing
+    } else { pvBox.style.cssText = pvCss0; if (mn) mn.style.paddingLeft = ''; }
+  };
+  pvPlace(); window.addEventListener('resize', () => { pvShow(); pvPlace(); });
   let pvOn = true, pvBig = false; try { pvOn = localStorage.getItem('fft_pv_on') !== '0'; pvBig = localStorage.getItem('fft_pv_big') === '1'; } catch (e) { /* ignore */ }
-  const pvShow = () => { pvCv.style.display = pvOn ? 'block' : 'none'; pvCv.style.height = pvBig ? '52vh' : '34vh'; pvCv.style.maxHeight = pvBig ? '520px' : '300px';
+  const pvShow = () => { pvCv.style.display = pvOn ? 'block' : 'none'; const wide = window.innerWidth >= 700; pvCv.style.height = pvBig ? (wide ? '78vh' : '52vh') : (wide ? '52vh' : '34vh'); pvCv.style.maxHeight = pvBig ? (wide ? '900px' : '520px') : (wide ? '520px' : '300px');   // a wide screen: a bigger preview in its corner
     pvBar.querySelector('#pvHide').textContent = pvOn ? 'Hide' : 'Show'; pvBar.querySelector('#pvSize').textContent = pvBig ? 'Smaller' : 'Bigger'; pvBar.querySelector('#pvSize').style.display = pvOn ? '' : 'none'; };
-  pvBar.querySelector('#pvHide').addEventListener('click', (e) => { e.stopPropagation(); pvOn = !pvOn; try { localStorage.setItem('fft_pv_on', pvOn ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); });
-  pvBar.querySelector('#pvSize').addEventListener('click', (e) => { e.stopPropagation(); pvBig = !pvBig; try { localStorage.setItem('fft_pv_big', pvBig ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); });
+  pvBar.querySelector('#pvHide').addEventListener('click', (e) => { e.stopPropagation(); pvOn = !pvOn; try { localStorage.setItem('fft_pv_on', pvOn ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); pvPlace(); });
+  pvBar.querySelector('#pvSize').addEventListener('click', (e) => { e.stopPropagation(); pvBig = !pvBig; try { localStorage.setItem('fft_pv_big', pvBig ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); pvPlace(); });
   pvShow();
   const pvDraw = () => {   // (called right after each render, so the WebGL picture is still there)
     if (!pvOn || !pvCard || document.getElementById('menu').hidden) return;
     const src = renderer.domElement, h = 600, w = Math.round(h * src.width / src.height);
-    if (pvCv.width !== w || pvCv.height !== h) { pvCv.width = w; pvCv.height = h; }
+    if (pvCv.width !== w || pvCv.height !== h) { pvCv.width = w; pvCv.height = h; pvPlace(); }
     const g = pvCv.getContext('2d'); g.drawImage(src, 0, 0, w, h);
     const wd = document.querySelector('.words');   // the two lines of text on top
     if (wd && getComputedStyle(wd).display !== 'none' && wd.textContent.trim()) {
