@@ -785,7 +785,7 @@ function bp_tick(int $budget = 40): array
         $zyt = $zOk ? (string) $R['zyt'] : '';
         if ($v['status'] === 'ready' && $c['on'] && ($vCh || ($zyt !== '' && !$R['fallback'])) && $v['at'] - time() < 86400) {
             if ($v['at'] < time() + 5 * 60) { unset($taken[(int) $v['at']]); $v['at'] = bp_next_slot($taken, $rt); $taken[$v['at']] = $rt; continue; }   // missed its time → the next free slot
-            $errs = []; $toZ = !$R['fallback'] && $zyt !== '';   // a Zernio-only channel always goes through Zernio
+            $errs = []; $toZ = $zyt !== '' && (!$R['fallback'] || !empty($c['yt_zernio']));   // a Zernio-only channel, or "YouTube only through Zernio" — also when YouTube is not in Buffer any more
             $lim = $vCh ? (bp_limits(array_column($vCh, 'id'), (int) $v['at']) ?? []) : [];
             foreach ($vCh as $ch) {
                 if (!empty($v['posts'][$ch['id']]['id']) || in_array($v['posts'][$ch['id']]['st'] ?? '', ['limit', 'zernio'], true)) continue;
@@ -847,6 +847,16 @@ function bp_tick(int $budget = 40): array
                 } else { $v['err'] = zn_chan_name($zyt) . ": {$err}"; $log[] = "⚠️ {$v['title']}: Zernio — {$err}"; }
                 break;
             }
+        }
+        // 3c) ▶️ sent, but YouTube never went to Zernio (YouTube was taken out of Buffer) → it goes now; the file stays until it is done
+        if ($v['status'] === 'sent' && $zyt !== '' && $R['fallback'] && !empty($c['yt_zernio']) && empty($v['posts']['zn:' . $zyt]['id'])
+            && empty($v['gone']) && is_file(bp_file($v)) && (int) ($v['zn_late_try'] ?? 0) < 4 && time() < $v['at'] + 2 * 86400) {
+            $w = $v; $w['at'] = max((int) $v['at'], time() + 3 * 60);
+            $hit = bp_ledger_hit($v, 'zn:' . $zyt);
+            [$pid, $err] = $hit ? [(string) $hit['pid'], null] : zn_create($w, $zyt);
+            $v['zn_late_try'] = (int) ($v['zn_late_try'] ?? 0) + 1;
+            if ($pid) { if (!$hit) bp_ledger_add($v, 'zn:' . $zyt, $pid); $v['posts']['zn:' . $zyt] = ['id' => $pid, 'svc' => 'youtube', 'name' => zn_chan_name($zyt), 'st' => 'scheduled', 'via' => 'zernio']; $log[] = "▶️ {$v['title']}: YouTube added through Zernio"; }
+            else $log[] = "⚠️ {$v['title']}: YouTube through Zernio failed — {$err}";
         }
         // 4) after its time: did every platform post it? then delete the file
         if ($v['status'] === 'sent' && time() > $v['at'] + 60) {   // from 1 minute after its time, every check (so the file goes within ~10 minutes of posting)
