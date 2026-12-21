@@ -119,7 +119,7 @@ function simulate(seed, n, o = PLAY) {
             lying.ax = CUP.x + fall.dx * 0.3 * CUP.s; lying.az = CUP.z + fall.dz * 0.3 * CUP.s;
             lying.bx = CUP.x + fall.dx * (0.3 + CUP_H - 0.15) * CUP.s; lying.bz = CUP.z + fall.dz * (0.3 + CUP_H - 0.15) * CUP.s;
             touches.push({ id: b.id, t: simT });
-          } else bumps.push(simT);
+          } else { bumps.push(simT); if (o.two && touches.length === 1 && b.id !== touches[0].id) touches.push({ id: b.id, t: simT }); }   // 🥈 two-ball mode: the next ball counts too
           // bounce off it (a hard bounce, a bit to the side)
           b.vx -= 1.75 * vn * nx; b.vz -= 1.75 * vn * nz;
           const kick = (rnd() * 2 - 1) * 0.35 * Math.abs(vn) * (0.5 + mess * 0.5); b.vx += -nz * kick; b.vz += nx * kick;
@@ -146,6 +146,8 @@ function simulate(seed, n, o = PLAY) {
   return { balls, kicks, track, touches, near, bumps, lands, steps, fall };
 }
 // exactly ONE ball knocks the cup over, a little after the kicks, with other balls close by at that moment
+// 🥈 two-ball mode: how far apart (seconds) the second touch comes after the first
+const TWO_GAP = { photo: [0.04, 0.3], close: [0.3, 0.7], clear: [0.7, 1.4] };
 function findPlay(n, want, o = PLAY) {
   const start = (Math.random() * 1e9) | 0, dist = Math.abs(CUP.z - PZ0()), far = FAR();
   // 🎬 Video length (menu → CONTROL): the cup is hit about 4.8 s before the end of the video (3.5 s end + the recorder's lead / tail);
@@ -166,11 +168,12 @@ function findPlay(n, want, o = PLAY) {
   for (let s = start; s < start + 60000; s++) {
     if ((s & 63) === 0) { const ms = Date.now() - t0, k = o.mess > 3 ? 3 : 1; easy = ms > 3000 * k ? 2 : ms > 1500 * k ? 1 : 0; if (ms > 9000 + 3000 * (k - 1)) break; }   // Extreme may look a little longer
     const p = simulate(s, n, { ...o, maxT, want });
-    if (!p || p.touches.length !== 1) continue;
+    if (!p || p.touches.length !== (o.two ? 2 : 1)) continue;   // one ball — or, in two-ball mode, exactly two
     const T = p.touches[0].t;
     if (T < minT || T > maxT) continue;
     const w = p.balls[p.touches[0].id];
     if (want >= 0 && w.team !== want) continue;
+    if (o.two) { const gp = p.touches[1].t - T, rg = TWO_GAP[o.two] || TWO_GAP.photo; if (gp < rg[0] || gp > rg[1] + (easy >= 2 ? 0.3 : easy >= 1 ? 0.12 : 0)) continue; }   // 🥈 the second one comes this close after the first
     const close = new Set(p.near.filter((x) => x.id !== w.id && Math.abs(x.t - T) < 1.0).map((x) => x.id));
     if (close.size < 1 && easy < 2) continue;   // at least one other ball close by, so it is not easy
     // the balls must get mixed up on the way: count how often two balls swap left/right (while near each other)
@@ -215,7 +218,7 @@ function findPlay(n, want, o = PLAY) {
       }
       if (mine < 2) continue;
     }
-    return { ...p, touchT: T, winner: w.team };
+    return { ...p, touchT: T, winner: w.team, ...(o.two ? { second: p.balls[p.touches[1].id].team, touch2T: p.touches[1].t } : {}) };
   }
   return null;
 }
@@ -782,7 +785,7 @@ async function main() {
   let vr = null;   // 🗣 My Voice lines (made below)
   let bgm = { play() {}, stop() {} };   // 🎵 background sound (made below)
   let LOOP = false, endT0 = 0, backWords = false, vt = 0;   // 🔁 loop video (menu → Loop); vt = seconds since START
-  let play = null, simT = 0, last = 0, playing = false, lastStep = 0, doneKick = new Set(), doneBump = 0, doneLand = 0, clanked = false, dinged = false, endT = 0;
+  let play = null, simT = 0, last = 0, playing = false, lastStep = 0, doneKick = new Set(), doneBump = 0, doneLand = 0, clanked = false, dinged = false, dinged2 = false, endT = 0;
   const axis = new THREE.Vector3(), dq = new THREE.Quaternion();
   const w1 = $('w1'), w2 = $('w2'), words = $('words');
   // a line = the words + the emojis at the end in their own box (so gold / glossy letters do not colour the emojis)
@@ -819,15 +822,22 @@ async function main() {
 
   const prepare = (codes, want) => {
     play = findPlay(codes.length, -1, ctl());
+    if (!play && ctl().two) play = findPlay(codes.length, -1, { ...ctl(), two: '' });   // 🥈 no two-ball play with these settings → one ball, START never fails
     if (!play) return false;
     // the country picked in the menu simply stands where the winning ball is kicked from (the line-up order changes, the play stays fair)
-    if (want >= 0 && play.winner !== want) { const c = codes[want]; codes[want] = codes[play.winner]; codes[play.winner] = c; }
+    {
+      const w2 = play.second !== undefined && $('win2') ? Number($('win2').value) : -2;
+      const c1 = want >= 0 ? codes[want] : null, c2 = w2 >= 0 ? codes[w2] : null;
+      const put = (code, pos) => { const i = codes.indexOf(code); if (i >= 0 && i !== pos) { codes[i] = codes[pos]; codes[pos] = code; } };
+      if (c1 !== null) put(c1, play.winner);
+      if (c2 !== null && c2 !== c1) put(c2, play.second);   // 🥈 the second pick stands where the second ball comes from
+    }
     buildTeams(codes);
     players.forEach((pl, i) => { pl.kicks = play.kicks.filter((k) => k.team === i).map((k) => k.t); pl.gseed = Math.random() * 1000; });
     ballGroup.clear();
     meshes = play.balls.map(() => { const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; ballGroup.add(m); return m; });
     quats = play.balls.map(() => new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0)));
-    simT = 0; lastStep = 0; doneKick = new Set(); doneBump = 0; doneLand = 0; clanked = false; dinged = false;
+    simT = 0; lastStep = 0; doneKick = new Set(); doneBump = 0; doneLand = 0; clanked = false; dinged = false; dinged2 = false;
     vr.reset();
     endT = Math.max(play.touchT + 3.5, vr.minEnd(play.touchT));   // more time when My Voice still has something to say
     endT0 = endT; backWords = false; vt = 0;
@@ -908,6 +918,7 @@ async function main() {
       play.kicks.forEach((k, i) => { if (simT >= k.t && !doneKick.has(i)) { doneKick.add(i); snd.kick(); } });
       while (doneBump < play.bumps.length && play.bumps[doneBump] <= simT) { if (doneBump % 2 === 0) snd.bump(); doneBump++; }
       while (doneLand < play.lands.length && play.lands[doneLand].t <= simT) { snd.land(play.lands[doneLand].v); doneLand++; }
+      if (play.touch2T && !dinged2 && simT >= play.touch2T) { dinged2 = true; snd.ding(); }   // 🥈 the second ball's ding
       if (!dinged && simT >= play.touchT) { dinged = true; snd.ding(); setWords($('t2').value.replace(/touches/i, 'touched').replace(/will touch/i, 'touched'), $('t3').value, true); }
       vr.tick(real, dinged);
     }
@@ -1029,7 +1040,7 @@ async function main() {
     const s = document.createElement('select');
     s.innerHTML = sorted.map((c) => `<option value="${c}">${NAME(c)}</option>`).join('');
     s.value = saved[i]; f.style.cssText = flagCss(s.value);
-    s.addEventListener('change', () => { f.style.cssText = flagCss(s.value); fillWin(); });
+    s.addEventListener('change', () => { f.style.cssText = flagCss(s.value); fillWin(); fillWin2(); });
     l.append(f, s); teamsEl.appendChild(l); selects.push(s);
     if (NUMK) {   // 🔢 the box shows only a number you can change
       f.style.display = 'none'; s.style.display = 'none';
@@ -1039,7 +1050,7 @@ async function main() {
       l.prepend(tag); l.append(n); l.classList.add('numrow');
       n.addEventListener('input', () => { const v = Math.round(Number(n.value)); if (!Number.isFinite(v) || n.value === '') return; NUMSET[i] = Math.max(0, Math.min(999, v));
         try { localStorage.setItem('fft_numkick_nums', JSON.stringify(NUMSET)); } catch (e) { /* ignore */ }
-        fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
+        fillWin(); fillWin2(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
     }
   }
   // control: ball speed, all kicks within N seconds, how messy (remembered on this phone)
@@ -1048,7 +1059,7 @@ async function main() {
     const size = sharp ? 4096 : 2048;
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   };
-  const ctl = () => ({ speed: Number($('speed').value) || 1, within: Number($('within').value) || 2, len: $('vlen') ? Number($('vlen').value) || 0 : 0, mess: Number($('mess').value), size: Number($('size').value) || 1, np: Number($('np').value) || 6, ball: Number($('ball').value) || 0.45, place: $('place').value, bcol: $('bcol').value, quality: $('quality').value, grass: $('grass3d').checked, chan: $('chan').value, kvol: Number($('kvol').value), tstyle: $('tstyle').value });
+  const ctl = () => ({ speed: Number($('speed').value) || 1, within: Number($('within').value) || 2, two: $('win2') && $('win2').value !== '-2' ? ($('gap2').value || 'photo') : '', gap2: $('gap2') ? $('gap2').value : 'photo', len: $('vlen') ? Number($('vlen').value) || 0 : 0, mess: Number($('mess').value), size: Number($('size').value) || 1, np: Number($('np').value) || 6, ball: Number($('ball').value) || 0.45, place: $('place').value, bcol: $('bcol').value, quality: $('quality').value, grass: $('grass3d').checked, chan: $('chan').value, kvol: Number($('kvol').value), tstyle: $('tstyle').value });
   const showCtl = () => {
     const sp = Number($('speed').value);
     $('speedV').textContent = (sp < 0.95 ? 'Slow' : sp > 1.05 ? 'Fast' : 'Normal') + ` (${sp.toFixed(1)}×)`;
@@ -1058,7 +1069,7 @@ async function main() {
   $('bcol').innerHTML = Object.entries(BALL_GROUPS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('') + '<option value="rand">🎲 New colours every START (unlimited)</option>';
   try {
     const c = JSON.parse(localStorage.getItem('fft_cupkick_ctl') || 'null');
-    if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if ($('vlen') && c.len !== undefined) $('vlen').value = String(c.len); if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
+    if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if ($('gap2') && c.gap2) $('gap2').value = c.gap2; if ($('vlen') && c.len !== undefined) $('vlen').value = String(c.len); if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
   } catch (e) { /* ignore */ }
   const setBall = (r) => { r *= NRM ? SH.bs : LAY ? HK.ball * SH.bs : 1; if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
   // the channel name: redraw the grass and the LED board with it
@@ -1185,12 +1196,17 @@ async function main() {
     showCtl(); try { localStorage.setItem('fft_cupkick_ctl', JSON.stringify(ctl())); } catch (e) { /* ignore */ }
   }));
   const fillWin = () => { const v = winEl.value; winEl.innerHTML = '<option value="-1">🎲 Random</option>' + selects.slice(0, NP).map((s, i) => `<option value="${i}">${NUMK ? 'Number ' + NUMSET[i] : NAME(s.value)}</option>`).join(''); winEl.value = [...winEl.options].some((o) => o.value === v) ? v : '-1'; };
-  fillWin();
+  // 🥈 the second ball (menu): "only one" = as before
+  const fillWin2 = () => { const e2 = $('win2'); if (!e2) return; const v = e2.value || '-2';
+    e2.innerHTML = '<option value="-2">— only one (as before)</option><option value="-1">🎲 Random</option>' + [...winEl.options].slice(1).map((o) => `<option value="${o.value}">${o.textContent}</option>`).join('');
+    e2.value = [...e2.options].some((o) => o.value === v) ? v : '-2'; const gr = $('gapRow'); if (gr) gr.style.display = e2.value === '-2' ? 'none' : ''; };
+  winEl.addEventListener('change', fillWin2); if ($('win2')) $('win2').addEventListener('change', fillWin2);
+  fillWin(); fillWin2();
   // 👥 how many players: the boxes for the others are hidden, the line-up is built again at once
   const setNP = () => {
     NP = Math.max(2, Math.min(MAXP, Number($('np').value) || 6));
     selects.forEach((s, i) => { s.closest('label').hidden = i >= NP; });
-    fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value));
+    fillWin(); fillWin2(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value));
   };
   $('np').addEventListener('change', setNP);
   setNP();
@@ -1200,7 +1216,7 @@ async function main() {
       const pool = Array.from({ length: 99 }, (_, k) => k + 1).sort(() => Math.random() - 0.5); NUMSET = pool.slice(0, 10);
       try { localStorage.setItem('fft_numkick_nums', JSON.stringify(NUMSET)); } catch (e2) { /* ignore */ }
       document.querySelectorAll('.numin').forEach((n, i) => { n.value = NUMSET[i]; });
-      fillWin(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
+      fillWin(); fillWin2(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });
   }
   $('shuffle').addEventListener('click', () => {
     // 🏭 Auto Shorts: countries with many football fans in the USA / Europe / Latin America (where Shorts earn most)
@@ -1212,7 +1228,7 @@ async function main() {
   const mv = setupMyVoice({ game: 'cupkick', after: $('snd').closest('label'), stage });
   vr = voiceRun(mv, snd);
   const metaBox = setupMeta();
-  const metaInfo = () => (play && lastCodes ? { kind: NUMK ? 'number' : 'country', names: lastCodes.map((c) => DISP(c)), emojis: lastCodes.map((c) => (NUMK ? '🔢' : flagEmoji(c))), winner: DISP(lastCodes[play.winner]), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
+  const metaInfo = () => (play && lastCodes ? { kind: NUMK ? 'number' : 'country', names: lastCodes.map((c) => DISP(c)), emojis: lastCodes.map((c) => (NUMK ? '🔢' : flagEmoji(c))), winner: DISP(lastCodes[play.winner]) + (play.second !== undefined ? ' & ' + DISP(lastCodes[play.second]) : ''), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
   let lastCodes = null, snapDone = false;
   rec = setupRecorder({
     game: 'cupkick', ratio: () => [RAT.w, RAT.h], renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
@@ -1245,7 +1261,7 @@ async function main() {
     LOOP = $('loop').checked; vt = 0;
     newLook();   // 🎲 a new stadium / new ball colours when chosen
     if (!prepare(codes, Number(winEl.value))) { $('answer').textContent = 'Could not make a play — press START again.'; return; }
-    $('answer').textContent = `Answer for this play (only you see it here): ${DISP(codes[play.winner])}`;
+    $('answer').textContent = `Answer for this play (only you see it here): ${DISP(codes[play.winner])}${play.second !== undefined ? ' → then ' + DISP(codes[play.second]) : ''}`;
     setWords($('t1').value, $('t2').value, false);
     menu.hidden = true; $('tap').hidden = true;
     simT = 0; playing = false;

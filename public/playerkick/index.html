@@ -41,7 +41,10 @@
     </div>
     <label class="row"><span>🔢 Shirt numbers</span><select id="nummode"><option value="diff">Different for every player (no two the same)</option><option value="rand">🎲 Random numbers (all different)</option><option value="off">No numbers</option><option value="real">Real numbers (can be the same)</option></select></label>
     <div class="teams" id="teams"></div>
-    <label class="row"><span>Whose ball touches the cup?</span><select id="win"></select></label>
+    <label class="row"><span>🥇 Whose ball touches the cup first?</span><select id="win"></select></label>
+    <label class="row"><span>🥈 And second? (two balls touch it)</span><select id="win2"><option value="-2">— only one (as before)</option></select></label>
+    <label class="row" id="gapRow" style="display:none"><span>⏱ How close?</span><select id="gap2"><option value="photo">📸 Photo finish — 0.2 s apart (who was first?!)</option><option value="close">Close — about 0.5 s</option><option value="clear">Clear — about 1 s</option></select>
+      <small style="color:#9fb0d6">Two balls touch the cup one right after the other — viewers argue in the comments who really won.</small></label>
     <div class="ctl">
       <div class="ctl-h">🎛 CONTROL</div>
       <label class="row"><span>Ball speed: <b id="speedV">Normal (1.0×)</b></span>
@@ -183,6 +186,6 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/playerkick/playerkick.js?v=25"></script>
+<script type="module" src="/playerkick/playerkick.js?v=26"></script>
 </body>
 </html>
