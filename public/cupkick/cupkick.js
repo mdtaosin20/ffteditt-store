@@ -28,7 +28,8 @@ if (LAY) try { Object.assign(SH, JSON.parse(localStorage.getItem('fft_' + GAME +
 const HERO_X = () => (NRM ? SH.hs : LAY ? HK.size * SH.hs : 1);
 const HW = () => (LAY ? SH.hw : 1), HH = () => (LAY ? SH.hh : 1);
 const MAXP = LAY ? 10 : 6;   // Hero Kick: up to 10 players
-const SW = NRM ? Math.max(1, SH.fw) : LAY ? HK.wide : 1;   // Hero Kick: the stadium is wider (room for the big heroes)
+const SW = NRM ? Math.max(1, SH.fw) : LAY ? HK.wide : 1;
+const SWS = Math.max(SW, 2.5);   // the stands are always this much wider than the field, so a far / wide camera never sees where they end   // Hero Kick: the stadium is wider (room for the big heroes)
 const heroName = () => { const el = document.getElementById('hname'); return (el && el.value.trim()) || 'FF T EDITT'; };   // 🧍 Hero Kick: the FF T EDITT character plays instead of the kit players
 
 const $ = (id) => document.getElementById(id);
@@ -451,10 +452,10 @@ async function main() {
   const field = new THREE.Mesh(new THREE.PlaneGeometry(40 * SW, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
   field.rotation.x = -Math.PI / 2; field.position.z = -8; field.receiveShadow = true; scene.add(field);
   // 🧍 Hero Kick: the camera can stand far back, so plain grass goes on under it (no black edge)
-  const stripeTex = (a, b) => { const t = tex(16, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 400 / (2 * 46 / 16)); return t; };
-  const apron = LAY && (!NRM || SH.fw > 1) ? new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ map: stripeTex('#2f8f34', '#287d2d'), roughness: 1 })) : null;   // (the same grass stripes as the field)
+  const stripeTex = (a, b) => { const t = tex(16, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 800 / (2 * 46 / 16)); return t; };
+  const apron = true ? new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ map: stripeTex('#2f8f34', '#287d2d'), roughness: 1 })) : null;   // (the same grass stripes as the field)
   if (LAY) field.scale.x = SH.fw;
-  if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.02, 214.9); apron.receiveShadow = true; scene.add(apron); }
+  if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.1, 0.25); /* 800 × 800 around the field (under the sea / sand too); the stripes line up with the field's */ apron.receiveShadow = true; scene.add(apron); }
 // 🌱 3D grass blades on the field — only when "3D grass" is on in the menu (made the first time it is turned on).
   // The white lines stay free: the half-way line and the big circle.
   let grass = null, grassOn = false, lastTh = null;
@@ -468,7 +469,7 @@ async function main() {
   const standMat = new THREE.MeshStandardMaterial({ color: '#3a4050', roughness: 0.9 });
   const crowdCols = ['#f5c518', '#2563eb', '#e11d48', '#f8fafc', '#16a34a', '#f97316'];
   const stadium = new THREE.Group(); scene.add(stadium);   // stands, crowd, roof and lights (hidden on the beach and in the street)
-  const CROWD_MAX = Math.round(3200 * SW);
+  const CROWD_MAX = Math.round(3200 * SWS);
   const crowd = new THREE.InstancedMesh(HERO ? new THREE.BoxGeometry(0.34, 0.3, 0.26).translate(0, -0.1, 0) : new THREE.BoxGeometry(0.34, 0.5, 0.3), new THREE.MeshStandardMaterial({ roughness: 0.8 }), CROWD_MAX);
   // 🧍 Hero Kick: every fan in the stands is a small FF T EDITT hero (a head with a face and black hair on top of the coloured hoodie)
   const crowdHeads = [];
@@ -482,22 +483,22 @@ async function main() {
   let ci = 0; const m4 = new THREE.Matrix4(), col = new THREE.Color(), crowdPos = [], crowdSlot = [];
   for (let r = 0; r < 16; r++) {
     const z = -22 - r * 1.1, y = 0.6 + r * 0.9;
-    const step = new THREE.Mesh(new THREE.BoxGeometry(40 * SW, 0.9, 1.1), standMat); step.position.set(0, y - 0.45, z); step.receiveShadow = true; stadium.add(step);
-    for (let k = 0; k < 96 * SW && ci < CROWD_MAX; k++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(40 * SWS, 0.9, 1.1), standMat); step.position.set(0, y - 0.45, z); step.receiveShadow = true; stadium.add(step);
+    for (let k = 0; k < 96 * SWS && ci < CROWD_MAX; k++) {
       if (R2() < 0.12) continue;
-      const x = -19 * SW + k * 0.42 + (r % 2) * 0.2; crowdPos.push([x, y + 0.25, z, R2() * 6]);
+      const x = -19 * SWS + k * 0.42 + (r % 2) * 0.2; crowdPos.push([x, y + 0.25, z, R2() * 6]);
       m4.makeTranslation(x, y + 0.25, z); crowd.setMatrixAt(ci, m4); for (const h of crowdHeads) h.setMatrixAt(ci, m4); { const sl = (k * 7 + r * 3 + (R2() * 3 | 0)) % 6; crowdSlot.push(sl); crowd.setColorAt(ci, col.set(crowdCols[sl])); } ci++;
     }
   }
   crowd.count = ci; stadium.add(crowd); for (const h of crowdHeads) { h.count = ci; stadium.add(h); }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(44 * SW, 0.8, 14), new THREE.MeshStandardMaterial({ color: '#141a2e' })); roof.position.set(0, 16.2, -32); stadium.add(roof);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(44 * SWS, 0.8, 14), new THREE.MeshStandardMaterial({ color: '#141a2e' })); roof.position.set(0, 16.2, -32); stadium.add(roof);
   const lamps = new THREE.Group(); stadium.add(lamps);
-  for (let k = 0; k < 9 * SW; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.3), new THREE.MeshBasicMaterial({ color: '#fffbe6' })); l.position.set(-16 * SW + k * 4, 15.6, -25.2); lamps.add(l); }
+  for (let k = 0; k < 9 * SWS; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.3), new THREE.MeshBasicMaterial({ color: '#fffbe6' })); l.position.set(-16 * SWS + k * 4, 15.6, -25.2); lamps.add(l); }
   const makeLed = () => { const t = tex(2048, 128, (g, w, h) => { g.fillStyle = '#0b1230'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23a'; g.font = 'bold 74px Arial'; g.textBaseline = 'middle'; const lt = WM ? '★ ' + WM + ' ★' : '★ FLAG CUP ★', step = g.measureText(lt).width + 90; for (let x = 30; x < w; x += step) g.fillText(lt, x, h / 2); });
 
-  t.wrapS = THREE.RepeatWrapping; t.repeat.set(2 * SW, 1); return t; };
+  t.wrapS = THREE.RepeatWrapping; t.repeat.set(2 * SWS, 1); return t; };
   const ledTex = makeLed();
-  const led = new THREE.Mesh(new THREE.BoxGeometry(40 * SW, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: ledTex, emissive: '#fff', emissiveMap: ledTex, emissiveIntensity: 0.5 })); led.position.set(0, 0.45, -21); scene.add(led);
+  const led = new THREE.Mesh(new THREE.BoxGeometry(40 * SWS, 0.9, 0.2), new THREE.MeshStandardMaterial({ map: ledTex, emissive: '#fff', emissiveMap: ledTex, emissiveIntensity: 0.5 })); led.position.set(0, 0.45, -21); scene.add(led);
 
   /* ---------- places: night stadium, day stadium, sunset, beach, snow, street ---------- */
   const sky = (top, mid, low) => { const t = tex(16, 512, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, top); gr.addColorStop(0.55, mid); gr.addColorStop(1, low); g.fillStyle = gr; g.fillRect(0, 0, w, h); }); return t; };
