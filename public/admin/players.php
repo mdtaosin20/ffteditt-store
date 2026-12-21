@@ -18,6 +18,11 @@ page_start('Players & photos', 'players', $admin);
 .pk-ph{height:200px;background:linear-gradient(#334155,#1e293b) center/cover no-repeat;position:relative;display:flex;align-items:center;justify-content:center;font-size:34px;color:#64748b}
 .pk-ph .n{position:absolute;top:6px;right:6px;background:#0b1024cc;border-radius:6px;padding:2px 7px;font-size:12px;color:#e5e7eb}
 .pk-ph .ai{position:absolute;top:6px;left:6px;background:#7c3aed;border-radius:6px;padding:2px 6px;font-size:11px;color:#fff}
+.pk-nmw{display:flex;align-items:center;gap:4px;margin:8px 8px 0}
+.pk-nmw input.pk-nm{margin:0!important;flex:1;min-width:0;width:auto!important}
+.pk-cp{flex:none;width:34px;height:30px;border-radius:8px;border:1px solid #334155;background:#1e2a4a;color:#fff;font-size:15px;cursor:pointer;padding:0}
+.pk-cp:hover{border-color:#ffd24a}
+.pk-cpok{margin:2px 10px 0;color:#4ade80;font-size:12px;font-weight:700}
 .pk-p input.pk-nm{display:block;margin:8px 8px 0;background:transparent;border:1px solid transparent;color:#fff;font-weight:700;font-size:15px;padding:3px 4px;border-radius:6px;width:calc(100% - 16px);box-sizing:border-box;min-width:0;height:auto}.pk-p input.pk-nm:focus{border-color:#2a3a6a;background:#0b1024}
 .pk-cn{padding:2px 12px 6px;font-size:12px;opacity:.75;display:flex;gap:6px;align-items:center}.pk-p .pk-cn input{width:46px;min-width:0;height:auto;background:#0b1024;color:#e5e7eb;border:1px solid #2a3a6a;border-radius:6px;padding:2px 4px;font-size:12px}
 .pk-bs{display:flex;gap:6px;padding:0 8px 8px;margin-top:auto}.pk-bs button{flex:1;border:1px solid #2a3a6a;background:#16203f;color:#fff;border-radius:8px;padding:7px 0;font-size:15px;cursor:pointer}
@@ -89,7 +94,7 @@ const draw = () => {
   $('pkGrid').innerHTML = list.map((p) => { const ph = photos[p.id];
     return `<div class="pk-p" data-id="${esc(p.id)}">
       <div class="pk-ph" style="${ph ? `background-image:url('/api/pkphoto.php?id=${encodeURIComponent(p.id)}&v=${ph.v}')` : ''}">${ph ? '' : '?'}<span class="n">#${p.n}</span>${ph && ph.ai ? '<span class="ai">✨ AI</span>' : ''}</div>
-      <input class="pk-nm" maxlength="20" value="${esc(p.name)}">
+      <div class="pk-nmw"><input class="pk-nm" maxlength="20" value="${esc(p.name)}"><button type="button" class="pk-cp" data-a="copy" title="নাম কপি করো">📋</button></div>
       <div class="pk-cn">${flag(p.c)} ${esc(CN[p.c] || p.c)} · # <input class="pk-n" type="number" min="1" max="99" value="${p.n}"></div>
       <div class="pk-bs"><button type="button" data-a="photo" title="ছবি বসাও">📷</button><button type="button" class="g" data-a="ai" title="AI দিয়ে ছবি">✨</button><button type="button" class="x" data-a="del" title="মুছে দাও">🗑</button></div></div>`; }).join('') || '<p class="muted">কেউ নেই।</p>';
 };
@@ -122,6 +127,18 @@ const putPhoto = async (id, src, ai) => {
 $('pkGrid').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const id = b.closest('.pk-p').dataset.id, p = roster.find((x) => x.id === id);
+  if (b.dataset.a === 'copy') {   // 📋 the name to the clipboard (works on phones too, also without https clipboard access)
+    const t = p.name; let ok = false;
+    try { await navigator.clipboard.writeText(t); ok = true; } catch (_) {
+      const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length); try { ok = document.execCommand('copy'); } catch (_) {} ta.remove();
+    }
+    const w = b.closest('.pk-nmw'); w.parentNode.querySelectorAll('.pk-cpok').forEach((x) => x.remove());
+    const m = document.createElement('div'); m.className = 'pk-cpok'; m.textContent = ok ? '✓ কপি হয়েছে' : '⚠️ কপি হয়নি — নাম চেপে ধরে কপি করো'; if (!ok) m.style.color = '#f87171';
+    w.after(m); b.textContent = ok ? '✅' : '📋';
+    clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = '📋'; m.remove(); }, 2000);
+    return;
+  }
   if (b.dataset.a === 'photo') { fileFor = id; $('pkFile').click(); }
   if (b.dataset.a === 'ai') openGen(p);
   if (b.dataset.a === 'del') {
