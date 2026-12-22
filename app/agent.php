@@ -201,6 +201,11 @@ function ag_do(string $name, array $in): array
     $needV = in_array($name, ['edit_video', 'new_title', 'retry_video', 'skip_video'], true);
     if ($needV && $k === null) return [false, 'No video with this id.'];
     if (in_array($name, ['edit_video', 'new_title'], true) && !in_array($l[$k]['status'], ['new', 'ready'], true)) return [false, 'Already sent to Buffer — cannot change it here.'];
+    // ⏰ the automatic check writes a NEW video's title only in its window (5-6 h before its time: the newest numbers and trends) — never as soon as it arrives
+    if (!empty($GLOBALS['ag_watching']) && $l[$k]['status'] === 'new' && ($name === 'new_title' || isset($in['title']) || isset($in['description']))) {
+        $left = (int) $l[$k]['at'] - time();
+        if (!$l[$k]['at'] || $left > BP_WRITE_BEFORE + 3600) return [false, 'TOO EARLY — do not write this title now. Titles are written ' . (BP_WRITE_BEFORE / 3600) . ' h before the video\'s time' . ($l[$k]['at'] ? ' (in about ' . round(($left - BP_WRITE_BEFORE) / 3600, 1) . ' h)' : ' (it has no time yet)') . '; you will be asked then. Leave it.'];
+    }
     switch ($name) {
         case 'edit_video':
             if (isset($in['title'])) { $t = trim((string) $in['title']); if ($t === '' || mb_strlen($t) > 95) return [false, 'Title must be 1-95 characters.']; $l[$k]['title'] = $t; }
@@ -254,6 +259,7 @@ function ag_system(bool $watch): string
     $c = ag_cfg(); $may = []; $ask = [];
     foreach (['p_edit' => 'edit titles/descriptions/times of waiting videos', 'p_times' => 'change posting times', 'p_retry' => 'retry failed videos', 'p_skip' => 'skip (delete) videos', 'p_brain' => 'change Growth Brain mode', 'p_reply' => 'change comment reply settings'] as $p => $txt) { if ($c[$p]) $may[] = $txt; else $ask[] = $txt; }
     return "You are the owner's personal AI agent inside the admin panel of ffteditt.store. The owner (Tasin, a beginner, Bangladesh) makes short gaming videos (flag races, cup kick, football-style browser games) for the channels FF T EDITT on YouTube Shorts, Facebook Reels and Instagram Reels.\n"
+        . "TITLE TIMING: a new video's title, description and pinned comment are written only " . (BP_WRITE_BEFORE / 3600) . " hours before its posting time (the freshest numbers). When a video arrives earlier, leave it — you are asked when it is due ('videos wait for titles').\n"
         . "The system: his phone sends each exported video to the website (Auto Upload). It gets a hook title + description + hashtags (AI or built-in), a posting time, and goes to Buffer, which posts it on all channels. Growth Brain pulls the numbers from Buffer, learns what works and makes a daily report + plan. YouTube comments get auto-replies.\n"
         . 'MAIN AUDIENCE: ' . AG_AUDIENCE[$c['audience']]['say'] . '. Clocks now: ' . ag_clock($c['audience']) . ". Think about when THESE viewers scroll Shorts/Reels (their lunch break, after school/work, evening, weekend) and convert to Bangladesh time — all times in the panel are Bangladesh time. Titles and descriptions must fit this audience.\n"
         . ($c['full'] ? "THE OWNER GAVE YOU FULL FREEDOM: you decide the posting times, how many posts a day (within Buffer's daily limits), the order and time of each waiting video, titles, descriptions and hashtags. Think first (look at the numbers, the audience's clock, what worked), make a plan, then act. Change things when the data says so — not randomly. Explain each decision in one Bangla line (the 'why').\n" : '')
@@ -383,7 +389,7 @@ function ag_tag(string $t): void { $GLOBALS['ag_tag'] = $t; }
 /** runs the conversation until the AI stops calling tools. Actions it may do run at once; others become cards. */
 function ag_loop(array &$msgs, bool $watch): ?string
 {
-    $light = $watch && !empty($GLOBALS['ag_light']);
+    $light = $watch && !empty($GLOBALS['ag_light']); $GLOBALS['ag_watching'] = $watch;   // (the automatic check, not a chat with you)
     ag_tag($watch ? ($light ? 'agent_check_light' : 'agent_check') : 'agent_chat');
     $c = ag_cfg(); $sys = ag_system($watch);
     if ($light) { $c['model'] = 'claude-haiku-5-5'; $c['custom_model'] = ''; $sys .= "\nTHIS IS A QUICK CHECK on a small model: only look and report briefly. If anything needs a change (title, time, retry, skip), do NOT do it — call the action anyway and it will be handed to the stronger check.\n"; }
