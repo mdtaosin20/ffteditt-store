@@ -213,7 +213,7 @@ function ag_do(string $name, array $in): array
             if (isset($in['facebook'])) $l[$k]['fb'] = mb_substr(trim((string) $in['facebook']), 0, 2000);
             if (isset($in['instagram'])) $l[$k]['ig'] = mb_substr(trim((string) $in['instagram']), 0, 2100);
             if (isset($in['pinned']) && trim((string) $in['pinned']) !== '') $l[$k]['pin'] = mb_substr(trim(bp_cap_tags((string) $in['pinned'], 0)), 0, 300);
-            if (trim((string) ($l[$k]['pin'] ?? '')) === '' && $l[$k]['title'] !== '') $l[$k]['pin'] = bp_pin_default($l[$k], bp_game((string) ($l[$k]['about'] ?? '')));   // 📌 never without a comment
+            if (trim((string) ($l[$k]['pin'] ?? '')) === '' && $l[$k]['title'] !== '') $l[$k]['pin'] = bp_pin_default($l[$k], bp_game_v($l[$k]));   // 📌 never without a comment
             if (isset($in['time'])) {
                 $ts = strtotime((string) $in['time']); if (!$ts || $ts < time() + 1200) return [false, 'Time must be at least 20 minutes from now.'];
                 $rt = (string) ($l[$k]['route'] ?? ''); $pd = bp_route($rt)['per_day'];
@@ -258,7 +258,7 @@ function ag_system(bool $watch): string
     $notes = ag_load('notes'); $log = array_slice(ag_load('log'), 0, 12);
     $c = ag_cfg(); $may = []; $ask = [];
     foreach (['p_edit' => 'edit titles/descriptions/times of waiting videos', 'p_times' => 'change posting times', 'p_retry' => 'retry failed videos', 'p_skip' => 'skip (delete) videos', 'p_brain' => 'change Growth Brain mode', 'p_reply' => 'change comment reply settings'] as $p => $txt) { if ($c[$p]) $may[] = $txt; else $ask[] = $txt; }
-    return "You are the owner's personal AI agent inside the admin panel of ffteditt.store. The owner (Tasin, a beginner, Bangladesh) makes short gaming videos (flag races, cup kick, football-style browser games) for the channels FF T EDITT on YouTube Shorts, Facebook Reels and Instagram Reels.\n"
+    return "You are the owner's personal AI agent inside the admin panel of ffteditt.store. The owner (Tasin, a beginner, Bangladesh) makes short gaming videos with his own browser games — Cup Kick (country flags), Hero Kick, Number Kick, Club Kick (football clubs: players in club kits with the club's name / short name like RMA, BAR under a board — clubs, not countries), Player Kick (famous players), Action Kick, flag races and more for the channels FF T EDITT on YouTube Shorts, Facebook Reels and Instagram Reels.\n"
         . "TITLE TIMING: a new video's title, description and pinned comment are written only " . (BP_WRITE_BEFORE / 3600) . " hours before its posting time (the freshest numbers). When a video arrives earlier, leave it — you are asked when it is due ('videos wait for titles').\n"
         . "The system: his phone sends each exported video to the website (Auto Upload). It gets a hook title + description + hashtags (AI or built-in), a posting time, and goes to Buffer, which posts it on all channels. Growth Brain pulls the numbers from Buffer, learns what works and makes a daily report + plan. YouTube comments get auto-replies.\n"
         . 'MAIN AUDIENCE: ' . AG_AUDIENCE[$c['audience']]['say'] . '. Clocks now: ' . ag_clock($c['audience']) . ". Think about when THESE viewers scroll Shorts/Reels (their lunch break, after school/work, evening, weekend) and convert to Bangladesh time — all times in the panel are Bangladesh time. Titles and descriptions must fit this audience.\n"

@@ -428,9 +428,11 @@ function bp_describe(array &$v, array $jpgs): bool
 {
     if (function_exists('ag_tag')) ag_tag('frames');
     if (!$jpgs || !empty($v['seen'])) return false;
+    $clubs = function_exists('ck_load') ? implode(', ', array_map(fn ($c) => $c['s'] . ' = ' . $c['name'], array_filter(ck_load()['roster'], fn ($c) => !empty($c['on'])))) : '';
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
-        . 'the game type, which countries / flags / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
-        . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English"],'
+        . 'the game type, which countries / flags / clubs / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
+        . ($clubs !== '' ? 'Club Kick (one of our games) shows FOOTBALL CLUBS, not countries: each player wears his club\'s kit and has a board with the club\'s emblem (our own design) and its name or short name under it. The short names: ' . $clubs . '. When you see these, the video is Club Kick and they are clubs (write the full club name), not countries. ' : '')
+        . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English — not clubs"],"clubs":["every football club whose name or short name you can clearly see, full club name — empty if none"],'
         . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty"}',
         'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
@@ -471,13 +473,14 @@ function bp_seen_fix(array &$v): void
     if (!is_array($r)) {   // cut off / broken: take the parts one by one
         $r = [];
         if (preg_match('/"what"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"?/s', $t, $m)) $r['what'] = stripcslashes($m[1]);
-        foreach (['countries', 'names'] as $k) if (preg_match('/"' . $k . '"\s*:\s*\[([^\]]*)\]?/s', $t, $m) && preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"?/', $m[1], $mm)) $r[$k] = $mm[1];
+        foreach (['countries', 'clubs', 'names'] as $k) if (preg_match('/"' . $k . '"\s*:\s*\[([^\]]*)\]?/s', $t, $m) && preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"?/', $m[1], $mm)) $r[$k] = $mm[1];
         if (preg_match('/"winner"\s*:\s*"([^"]*)"/', $t, $m)) $r['winner'] = $m[1];
     }
     $clean = fn ($a) => array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 40), (array) $a), fn ($x) => $x !== '' && mb_strlen($x) > 1)));
     $v['seen'] = mb_substr(trim((string) ($r['what'] ?? '')), 0, 700) ?: mb_substr($t, 0, 700);
     $v['seen_countries'] = array_slice($clean($r['countries'] ?? []), 0, 12);
     $v['seen_names'] = array_slice($clean($r['names'] ?? []), 0, 6);
+    $v['seen_clubs'] = array_slice($clean($r['clubs'] ?? []), 0, 12);
     $v['seen_winner'] = mb_substr(trim((string) ($r['winner'] ?? '')), 0, 40);
 }
 
@@ -493,7 +496,7 @@ function bp_cap_tags(string $text, int $max): string
 function bp_ig_tags(array $v, string $game): array
 {
     $h = fn ($t) => '#' . mb_strtolower(preg_replace('/[^\p{L}\p{N}_]/u', '', (string) $t));
-    $who = array_slice(array_merge((array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 2);
+    $who = array_slice(array_merge((array) ($v['seen_clubs'] ?? []), (array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 2);
     $all = array_merge($game !== '' ? ['#' . $game] : [], array_map($h, $who), ['#football', '#soccer', '#reels', '#gaming']);
     return array_slice(array_values(array_unique($all)), 0, 5);
 }
@@ -515,18 +518,18 @@ function bp_write(array &$v, array $jpgs = []): bool
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
     bp_seen_fix($v);
-    $game = bp_game((string) $v['about']);
+    $game = bp_game_v($v);
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
     $tags = bp_hashtags($v, $game, $tg, [], $P);
-    $cs = (array) ($v['seen_countries'] ?? []); $ns = (array) ($v['seen_names'] ?? []);
+    $cs = (array) ($v['seen_countries'] ?? []); $ns = (array) ($v['seen_names'] ?? []); $cl = (array) ($v['seen_clubs'] ?? []);
     if (bp_ai_ok()) {
         $aud = function_exists('ag_cfg') ? (AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide English-speaking audience') : 'a worldwide English-speaking audience';
         $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for ' . $aud . ' (English). '
             . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
             . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
-            . 'then a line asking viewers to comment. SEO: the FIRST line of the description must hold the main search words (the game name, football / soccer, and the countries or names in the video), '
-            . 'and every country seen in the video must be named once in the description, naturally. '
-            . 'Hashtags: one hashtag for EACH country seen (e.g. #brazil), one for each name clearly written on screen, plus 2-3 football / soccer keyword hashtags (lowercase, no spaces). '
+            . 'then a line asking viewers to comment. SEO: the FIRST line of the description must hold the main search words (the game name, football / soccer, and the countries, clubs or names in the video), '
+            . 'and every country or club seen in the video must be named once in the description, naturally. '
+            . 'Hashtags: one hashtag for EACH country or club seen (e.g. #brazil, #realmadrid), one for each name clearly written on screen, plus 2-3 football / soccer keyword hashtags (lowercase, no spaces). '
             . 'ALSO write one caption for each other platform, in the style that works THERE: '
             . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
             . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge — NO hashtags (5 are added for you; Instagram allows only 5). '
@@ -536,7 +539,7 @@ function bp_write(array &$v, array $jpgs = []): bool
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
-            . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
+            . ($cl ? 'Football clubs seen in the video (Club Kick — clubs, not countries): ' . implode(', ', $cl) . "\n" : '') . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
             . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '')
             . (($les = (string) (setting_get('vi_lessons') ?? '')) !== '' ? "Lessons from this channel's own videos (retention + views) — follow them:\n{$les}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
         $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400, true) : null;
@@ -591,6 +594,7 @@ function bp_hashtags(array $v, string $game, array $tg, array $ai = [], array $P
     $auto = $tg['autotag'] ? tg_tags($game, ['tags' => ''] + $tg) : [];      // #shorts #football … + the game's set
     $first = $auto ? ['#shorts'] : [];
     if ($game !== '') $first[] = '#' . $game;
+    foreach ((array) ($v['seen_clubs'] ?? []) as $c) $first[] = $h($c);
     foreach ((array) ($v['seen_countries'] ?? []) as $c) $first[] = $h($c);
     foreach ((array) ($v['seen_names'] ?? []) as $n) $first[] = $h($n);
     $kw = $auto ? ['#football', '#soccer'] : [];
@@ -604,13 +608,21 @@ function bp_hashtags(array $v, string $game, array $tg, array $ai = [], array $P
 /** 📌 the pinned comment when the AI did not write one: a question people answer in one word */
 function bp_pin_default(array $v, string $game): string
 {
-    $who = array_slice(array_merge((array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 3);
+    $who = array_slice(array_merge((array) ($v['seen_clubs'] ?? []), (array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 3);
     $q = [
         $who ? 'Who are you cheering for — ' . implode(', ', $who) . '? 👇' : 'Who are you cheering for? Drop your pick below 👇',
         'Did you guess the winner before the end? 👀 Tell me below!',
         'Pause it now — who do you think gets it first? 👇',
     ];
     return $q[abs(crc32((string) $v['id'])) % count($q)];
+}
+
+/** the game of a video: from its file name, else from what its frames show (clubs → Club Kick) */
+function bp_game_v(array $v): string
+{
+    $g = bp_game((string) ($v['about'] ?? ''));
+    if (!empty($v['seen_clubs']) && ($g === '' || $g === 'cupkick')) return 'clubkick';
+    return $g;
 }
 
 /** which game a file name is about ('player kick' → 'playerkick'), '' when none */
@@ -878,12 +890,12 @@ function bp_tick(int $budget = 40): array
         }
     }
     unset($v);
-    foreach ($l as &$v) if (($v['title'] ?? '') !== '' && trim((string) ($v['pin'] ?? '')) === '' && !in_array($v['status'], ['posted', 'dup'], true) && (int) $v['at'] > time()) $v['pin'] = bp_pin_default($v, bp_game((string) ($v['about'] ?? '')));
+    foreach ($l as &$v) if (($v['title'] ?? '') !== '' && trim((string) ($v['pin'] ?? '')) === '' && !in_array($v['status'], ['posted', 'dup'], true) && (int) $v['at'] > time()) $v['pin'] = bp_pin_default($v, bp_game_v($v));
     unset($v);
     // 5) 📌 the channel's own comment, once the video is live on YouTube (also for videos of the last 3 days that never got one)
     if (!empty(bp_cfg()['pin'])) foreach ($l as &$v) {
         if ((int) $v['at'] > time() - 60 || (int) $v['at'] < time() - 3 * 86400 || ($v['title'] ?? '') === '') continue;
-        if (trim((string) ($v['pin'] ?? '')) === '') $v['pin'] = bp_pin_default($v, bp_game((string) ($v['about'] ?? '')));   // the agent wrote the title but no comment → the default question
+        if (trim((string) ($v['pin'] ?? '')) === '') $v['pin'] = bp_pin_default($v, bp_game_v($v));   // the agent wrote the title but no comment → the default question
         foreach ($v['posts'] as $cid => &$p) {
             if (($p['via'] ?? '') !== 'zernio' || !empty($p['pin_done']) || (int) ($p['pin_try'] ?? 0) >= 4) continue;
             if (($p['st'] ?? '') !== 'sent') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; } }
