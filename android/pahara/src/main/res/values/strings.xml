@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FFT Pahara</string>
+    <string name="c_title">🛡️ FFT Pahara</string>
+    <string name="c_help">ওয়েবসাইটের সাথে কানেক্ট করো। অ্যাডমিন প্যানেল → 🛡️ পাহারাদার → “📋 কানেক্ট লিংক কপি” চাপো, তারপর নিচে পেস্ট করো।</string>
+    <string name="c_site">🌐 ওয়েবসাইটের ঠিকানা</string>
+    <string name="c_site_hint">https://ffteditt.store</string>
+    <string name="c_key">🔑 কানেক্ট লিংক (বা শুধু key)</string>
+    <string name="c_key_hint">https://ffteditt.store/pahara/#t=…</string>
+    <string name="c_paste">📋 পেস্ট করো</string>
+    <string name="c_go">🔌 কানেক্ট করো</string>
+    <string name="c_note">⚠️ এই লিংকে গোপন key আছে — কাউকে দিও না।</string>
+    <string name="ch_alert">🚨 জরুরি সতর্কতা</string>
+    <string name="ch_info">🔔 সাধারণ বার্তা ও রিপোর্ট</string>
+</resources>

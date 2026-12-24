@@ -38,6 +38,11 @@ if ($who === 'vps') {
 }
 
 // 📱 the app
+if ($do === 'ev') {   // the Android app, every minute: only the new alerts (a few bytes when nothing happened)
+    $s = ph_run(); $since = max(0, (int) ($_GET['since'] ?? 0));
+    $ev = array_values(array_filter($s['events'], fn ($e) => $e['id'] > $since && $e['push']));
+    $out(['ok' => true, 'last' => $s['next'] - 1, 'events' => $since ? array_slice($ev, -10) : [], 'open' => count($s['open'])]);
+}
 if ($do === 'status') {
     $s = ph_run(!empty($_GET['fresh']));
     $out(['ok' => true, 'checks' => $s['checks'], 'stats' => $s['stats'], 'checked' => $s['checked'], 'open' => count($s['open']),

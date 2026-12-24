@@ -13,6 +13,7 @@
   const toast = (t) => { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => { e.style.display = 'none'; }, 3200); };
 
   // 🔑 the key: from the admin panel link (#t=…), then kept on this phone
+  const NATIVE = window.PaharaNative || null;   // inside the Android APK: notifications come from the app itself
   let K = ''; try { K = localStorage.getItem('ph_k') || ''; } catch (_) { /* ignore */ }
   const hm = location.hash.match(/t=([a-f0-9]{32,})/i);
   window.addEventListener('hashchange', () => { if (/t=[a-f0-9]{32,}/i.test(location.hash)) location.reload(); });   // the admin link opened in a tab that was already open
@@ -63,13 +64,20 @@
       return `<div class="sec">📊 সকালের রিপোর্ট</div>` + (ev.map(alertCard).join('') || `<div class="empty">প্রথম রিপোর্ট আসবে কাল ${esc(S.cfg.report_at)}-এ (${clock(Date.parse('2000-01-01T' + S.cfg.report_at + ':00') / 1000)})</div>`);
     },
     set() {
+      if (NATIVE) return `<div class="sec">🔔 নোটিফিকেশন</div>
+        <div class="note" style="color:var(--ok)">📲 এটা APK অ্যাপ — নোটিফিকেশন অ্যাপ নিজেই আনে, প্রতি মিনিটে দেখে।</div>
+        <button class="btn" id="bPush">⚙️ নোটিফিকেশন আর ব্যাটারির সেটিং</button>
+        <button class="btn g" id="bTest">📨 টেস্ট বার্তা পাঠাও</button>` + setRest();
       const perm = 'Notification' in window ? Notification.permission : 'none';
       const on = perm === 'granted' && S.subs > 0;
       return `<div class="sec">🔔 নোটিফিকেশন</div>
         ${on ? '<div class="note" style="color:var(--ok)">✅ এই ফোনে নোটিফিকেশন চালু আছে।</div>' : '<div class="note">অ্যাপ বন্ধ থাকলেও সতর্কতা পেতে নিচের বাটন চাপো, তারপর <b>Allow</b> দাও।</div>'}
         <button class="btn" id="bPush">${on ? '🔄 আবার যুক্ত করো' : '🔔 নোটিফিকেশন চালু করো'}</button>
         <button class="btn g" id="bTest">📨 টেস্ট বার্তা পাঠাও</button>
-        ${!S.vapid ? '<div class="note" style="color:var(--warn)">⚠️ VPS এখনো যুক্ত হয়নি — অ্যাডমিন প্যানেলের পাহারাদার পেজ থেকে VPS-এর ইনস্টল কমান্ড চালাও। তারপর নোটিফিকেশন চালু করা যাবে।</div>' : ''}
+        ${!S.vapid ? '<div class="note" style="color:var(--warn)">⚠️ VPS এখনো যুক্ত হয়নি — অ্যাডমিন প্যানেলের পাহারাদার পেজ থেকে VPS-এর ইনস্টল কমান্ড চালাও। তারপর নোটিফিকেশন চালু করা যাবে।</div>' : ''}` + setRest();
+    },
+  };
+  const setRest = () => `
         <div class="sec">⚙️ কোন কোন সতর্কতা</div>
         <div class="card">
           <div class="row"><span>🚨 জরুরি (দুইবার পোস্ট, না যাওয়া, সাইট বন্ধ)</span><input type="checkbox" class="sw" data-c="urgent" ${S.cfg.urgent ? 'checked' : ''}></div>
@@ -79,8 +87,6 @@
         </div>
         <div class="note">সাইট বন্ধ হওয়ার খবর সবসময় আসবে — ওটা VPS নিজে পাঠায়।</div>
         <button class="btn r" id="bOut">🔌 এই ফোন থেকে সংযোগ মুছে দাও</button>`;
-    },
-  };
 
   const NAV = [['now', '🏠', 'এখন'], ['alerts', '🔔', 'সতর্কতা'], ['report', '📊', 'রিপোর্ট'], ['set', '⚙️', 'সেটিং']];
   const draw = () => {
@@ -93,11 +99,11 @@
     document.querySelectorAll('.nav button').forEach((b) => b.onclick = () => { tab = b.dataset.t; history.replaceState(null, '', '#' + tab); draw(); scrollTo(0, 0); });
     $('#bRf').onclick = () => load(true);
     if (tab === 'set') {
-      $('#bPush').onclick = enablePush;
+      $('#bPush').onclick = NATIVE ? () => NATIVE.settings() : enablePush;
       $('#bTest').onclick = async () => { await api('test', {}); toast('📨 পাঠানো হয়েছে — ১ মিনিটের মধ্যে নোটিফিকেশন আসবে'); };
       document.querySelectorAll('[data-c]').forEach((x) => x.onchange = async () => { const r = await api('cfg', { [x.dataset.c]: x.checked }); S.cfg = r.cfg; toast('💾 সেভ হয়েছে'); });
       $('#rAt').onchange = async (e) => { const r = await api('cfg', { report_at: e.target.value }); S.cfg = r.cfg; toast('💾 রিপোর্ট আসবে ' + clock(Date.parse('2000-01-01T' + r.cfg.report_at + ':00') / 1000) + '-এ'); };
-      $('#bOut').onclick = () => { if (!confirm('এই ফোন থেকে পাহারাদারের সংযোগ মুছে দেব?')) return; try { localStorage.removeItem('ph_k'); } catch (_) { /* ignore */ } location.reload(); };
+      $('#bOut').onclick = () => { if (!confirm('এই ফোন থেকে পাহারাদারের সংযোগ মুছে দেব?')) return; try { localStorage.removeItem('ph_k'); } catch (_) { /* ignore */ } if (NATIVE) return NATIVE.disconnect(); location.reload(); };
     }
   };
 

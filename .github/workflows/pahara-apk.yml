@@ -1,0 +1,37 @@
+# 🛡️ FFT Pahara APK — builds the Android app on GitHub's own machine (it has the official Android SDK).
+# Runs only when the branch "apk-build" is pushed. Puts the APK and the build logs on a (pre)release.
+name: FFT Pahara APK
+on:
+  push:
+    branches: [apk-build]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Build the APK (no Gradle)
+        id: raw
+        continue-on-error: true
+        run: |
+          PAHARA_KEYSTORE=$RUNNER_TEMP/pahara.jks PAHARA_KS_PASS=$(openssl rand -hex 16) bash android/pahara/build.sh 2>&1 | tee $RUNNER_TEMP/build-log.txt
+          test -f android/pahara/FFT-Pahara.apk
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Check the Android Studio project builds too
+        continue-on-error: true
+        run: |
+          cd android/pahara && rm -rf build && (gradle assembleDebug --no-daemon --stacktrace > $RUNNER_TEMP/gradle-full.txt 2>&1; echo "EXIT $?" >> $RUNNER_TEMP/gradle-full.txt)
+          tail -c 60000 $RUNNER_TEMP/gradle-full.txt > $RUNNER_TEMP/gradle-log.txt
+          ls -la app/build/outputs/apk/debug build/outputs/apk/debug 2>>$RUNNER_TEMP/gradle-log.txt >> $RUNNER_TEMP/gradle-log.txt || true
+      - name: Release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          F="$RUNNER_TEMP/build-log.txt $RUNNER_TEMP/gradle-log.txt"
+          [ -f android/pahara/FFT-Pahara.apk ] && F="android/pahara/FFT-Pahara.apk $F"
+          gh release create "pahara-apk-${{ github.run_number }}" $F --prerelease --target "${{ github.sha }}" --title "FFT Pahara APK #${{ github.run_number }}" --notes "Built from ${{ github.sha }}"

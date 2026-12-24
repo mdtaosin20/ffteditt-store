@@ -67,6 +67,9 @@ page_start('Pahara', 'pahara', $admin);
   <h3>📱 ধাপ ২ — ফোনে FFT Pahara অ্যাপ</h3>
   <p class="ph-n">এই পেজটা <b>তোমার ফোনের Chrome-এ</b> খুলে নিচের বাটন চাপো → অ্যাপ খুলবে → Chrome-এর মেনু <b>⋮ → Install app</b> (বা “Add to Home screen”) → তারপর অ্যাপের <b>⚙️ সেটিং → 🔔 নোটিফিকেশন চালু করো</b>।</p>
   <a class="ph-btn big" href="<?= e($appUrl) ?>" target="_blank" rel="noopener">📱 এই ফোনে অ্যাপ খোলো</a>
+  <p class="ph-n"><b>📲 APK অ্যাপ বসানো থাকলে:</b> এই পেজ ফোনে খুলে নিচের বাটন চাপো → অ্যাপ নিজেই কানেক্ট হয়ে যাবে। না হলে <b>📋 লিংক কপি</b> করে অ্যাপের কানেক্ট পেজে পেস্ট করো।</p>
+  <a class="ph-btn big" href="<?= e('intent://connect?site=' . rawurlencode('https://' . bp_host()) . '&t=' . ph_token('app') . '#Intent;scheme=fftpahara;package=store.ffteditt.pahara;end') ?>">📲 APK অ্যাপে কানেক্ট করো</a>
+  <button type="button" class="ph-btn g" onclick="navigator.clipboard.writeText(<?= e(json_encode($appUrl)) ?>).then(()=>{this.textContent='✅ কপি হয়েছে'})">📋 কানেক্ট লিংক কপি</button>
   <p class="ph-n">⚠️ এই বাটনের লিংকেও গোপন key আছে — লিংকটা কাউকে পাঠিও না। ফোন হারালে নিচের বাটনে নতুন key বানাও (পুরনো ফোন সাথে সাথে বাদ পড়বে)।</p>
   <form method="post" onsubmit="return confirm('নতুন অ্যাপ key বানাব? এখন যুক্ত থাকা সব ফোন বাদ পড়বে — আবার এই বাটন দিয়ে যুক্ত করতে হবে।')"><?= csrf_field() ?><input type="hidden" name="a" value="newapp"><button class="ph-btn g">🔁 নতুন অ্যাপ key</button></form>
 </div>
