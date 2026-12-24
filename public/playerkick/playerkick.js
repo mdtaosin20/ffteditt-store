@@ -447,16 +447,40 @@ async function main() {
   const stripeTex = (a, b) => { const t = tex(16, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 800 / (2 * 46 / 16)); return t; };
   const apron = true ? new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ map: stripeTex('#2f8f34', '#287d2d'), roughness: 1 })) : null;
   if (LAY) field.scale.x = SH.fw;
-  if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.1, 0.25); /* 800 × 800 around the field (under the sea / sand too); the stripes line up with the field's */ apron.receiveShadow = true; scene.add(apron); }
+  if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.004, 0.25); /* 800 × 800 around the field, level with it (no line where they meet; lower only under the beach's sea and sand); the stripes line up with the field's */ apron.receiveShadow = true; scene.add(apron); }
 // 🌱 3D grass blades on the field — only when "3D grass" is on in the menu (made the first time it is turned on).
   // The white lines stay free: the half-way line and the big circle.
   let grass = null, grassOn = false, lastTh = null;
+  // 🟩 block field (menu switch): bright green ground with little raised squares and a soft big checker, the same everywhere (no field lines)
+  let BLOCK = false; try { BLOCK = localStorage.getItem('fft_' + GAME + '_block') === '1'; } catch (e) { /* ignore */ }
+  let stripeMap = apron ? apron.material.map : null, blockMat = null; const stripeMat = apron ? apron.material : null;
+  const makeBlockMap = () => {   // one tile = 4 m: 8 × 8 squares, 2 × 2 checker cells
+    const t = tex(256, 256, (g, w) => {
+      const c = w / 2; g.fillStyle = '#8fe31c'; g.fillRect(0, 0, w, w); g.fillStyle = '#87d81a'; g.fillRect(0, 0, c, c); g.fillRect(c, c, c, c);
+      const s = w / 8, r = 4;
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        const x = i * s + s * 0.2, y = j * s + s * 0.2, d = s * 0.6;
+        g.beginPath(); g.roundRect(x, y, d, d, r); g.fillStyle = 'rgba(120,255,0,.10)'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = 'rgba(40,120,0,.38)'; g.stroke();
+        g.beginPath(); g.moveTo(x + r, y + 1.5); g.lineTo(x + d - r, y + 1.5); g.strokeStyle = 'rgba(200,255,120,.45)'; g.lineWidth = 1.5; g.stroke();
+      }
+    });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(200, 200); return t;
+  };
+  const setGround = () => {
+    if (!apron) return;
+    if (BLOCK && !blockMat) { const m = makeBlockMap(); blockMat = new THREE.MeshLambertMaterial({ map: m, emissive: '#ffffff', emissiveMap: m, emissiveIntensity: 0.5, toneMapped: false }); }   // no shine and not tone-mapped: the green stays bright like a toy floor (the far haze stays, so the edge of the world never shows)
+    stripeMat.map = stripeMap; stripeMat.needsUpdate = true;
+    apron.material = BLOCK ? blockMat : stripeMat;
+    field.visible = !BLOCK;
+    if (BLOCK) apron.position.y = -0.004;
+    if (typeof paintGrass === 'function') paintGrass();
+  };
   const paintGrass = () => {
     if (grassOn && !grass) grass = makeGrass({ scene, count: 55000, field: { z0: -31, depth: 46, stripes: 16 }, lines: (x, z) => {
       if (z > -17.75 && z < -17.0) return true;   // (a little more space on the camera side, so the blades do not hide the line)
       const d = Math.hypot(x / 11.72, (z - 0.45) / 13.48); return Math.abs(d - 1) < 0.03;
     } });
-    if (grass && lastTh) grass.paint(lastTh.ground[0], lastTh.ground[1], grassOn && !['beach', 'street', 'snow'].includes(lastTh.extra));   // no blades on sand, snow or the street
+    if (grass && lastTh) grass.paint(lastTh.ground[0], lastTh.ground[1], grassOn && !BLOCK && !['beach', 'street', 'snow'].includes(lastTh.extra));   // no blades on sand, snow or the street
   };
   const standMat = new THREE.MeshStandardMaterial({ color: '#3a4050', roughness: 0.9 });
   const crowdCols = ['#f5c518', '#2563eb', '#e11d48', '#f8fafc', '#16a34a', '#f97316'];
@@ -543,7 +567,7 @@ async function main() {
     hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2];
     renderer.toneMappingExposure = th.exp;
     if (field.material.map) field.material.map.dispose();
-    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) { apron.material.map.dispose(); apron.material.map = stripeTex(th.ground[0], th.ground[1]); apron.material.needsUpdate = true; }
+    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) { if (stripeMap) stripeMap.dispose(); stripeMap = stripeTex(th.ground[0], th.ground[1]); apron.position.y = th.extra === 'beach' ? -0.1 : -0.004; } setGround();
     stadium.visible = th.stadium; lamps.visible = !!th.lamps;
     if (th.stand) standMat.color.set(th.stand);
     if (th.roof) roof.material.color.set(th.roof);
@@ -1297,6 +1321,10 @@ async function main() {
   applyBall(false);
   grassOn = $('grass3d').checked; paintGrass();
   $('grass3d').addEventListener('change', () => { grassOn = $('grass3d').checked; paintGrass(); });
+  if ($('blockField')) {   // 🟩 the block field switch (remembered on this phone)
+    $('blockField').checked = BLOCK;
+    $('blockField').addEventListener('change', () => { BLOCK = $('blockField').checked; try { localStorage.setItem('fft_' + GAME + '_block', BLOCK ? '1' : '0'); } catch (e) { /* ignore */ } setGround(); });
+  }
   $('bcol').addEventListener('change', () => applyBall(true));
   $('place').addEventListener('change', () => { themeNow = ctl().place; if (themeNow === 'rand') randTh = genStadium(newSeed()); applyTheme(themeNow); lookInfo(); });
   $('chan').addEventListener('change', () => setChannel(ctl().chan));

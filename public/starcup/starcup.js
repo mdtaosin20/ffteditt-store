@@ -332,6 +332,28 @@
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
+  var BLOCK = false; try { BLOCK = localStorage.getItem('fft_starcup_block') === '1'; } catch (e) { /* ignore */ }
+  var blockPic = null;
+  function blockGround() {
+    if (blockPic) return blockPic;
+    var c = document.createElement('canvas'), gh = H - 230, S = 2; c.width = W * S; c.height = gh * S;
+    var g = c.getContext('2d'); g.scale(S, S);
+    g.fillStyle = '#8fe31c'; g.fillRect(0, 0, W, gh);
+    var y = 0, rh = 7, row = 0;
+    while (y < gh) {
+      var cw = rh * 1.25, n = Math.ceil(W / 2 / cw) + 1;
+      for (var i = -n; i <= n; i++) {
+        var x = W / 2 + i * cw;
+        if (((Math.floor(i / 4) + Math.floor(row / 4)) % 2 + 2) % 2) { g.fillStyle = 'rgba(60,140,0,0.10)'; g.fillRect(x, y, cw, rh); }
+        var px = x + cw * 0.2, py = y + rh * 0.2, pw = cw * 0.6, ph = rh * 0.6, r = Math.min(pw, ph) * 0.22;
+        g.beginPath(); g.moveTo(px + r, py); g.arcTo(px + pw, py, px + pw, py + ph, r); g.arcTo(px + pw, py + ph, px, py + ph, r); g.arcTo(px, py + ph, px, py, r); g.arcTo(px, py, px + pw, py, r); g.closePath();
+        g.fillStyle = 'rgba(170,255,60,0.18)'; g.fill(); g.lineWidth = Math.max(0.6, rh * 0.06); g.strokeStyle = 'rgba(50,130,0,0.45)'; g.stroke();
+      }
+      y += rh; rh *= 1.045; row++;
+    }
+    var fade = g.createLinearGradient(0, 0, 0, 40); fade.addColorStop(0, 'rgba(110,190,20,0.55)'); fade.addColorStop(1, 'rgba(110,190,20,0)'); g.fillStyle = fade; g.fillRect(0, 0, W, 40);   // soft far edge
+    blockPic = c; return c;
+  }
   function drawBackground() {
     var pl = PLACES[state.place] || PLACES.night;
     var g = ctx.createLinearGradient(0, 0, 0, H);
@@ -376,12 +398,16 @@
     if (state.place === 'day') {
       ctx.fillStyle = '#fff7ae'; ctx.beginPath(); ctx.arc(452, 66, 30, 0, Math.PI * 2); ctx.fill();
     }
-    // pitch stripes + lines
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    for (var s = 0; s < 6; s++) if (s % 2 === 0) ctx.fillRect(0, 240 + s * 122, W, 122);
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(0, 235); ctx.lineTo(W, 235); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(270, 640, 150, 46, 0, 0, Math.PI * 2); ctx.stroke();
+    // 🟩 block field (menu switch): bright green with little raised squares, getting bigger toward the camera (no field lines)
+    if (BLOCK) { ctx.drawImage(blockGround(), 0, 230); }
+    else {
+      // pitch stripes + lines
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      for (var s = 0; s < 6; s++) if (s % 2 === 0) ctx.fillRect(0, 240 + s * 122, W, 122);
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, 235); ctx.lineTo(W, 235); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(270, 640, 150, 46, 0, 0, Math.PI * 2); ctx.stroke();
+    }
     // snow flakes
     ctx.fillStyle = '#fff';
     state.flakes.forEach(function (f) { ctx.beginPath(); ctx.arc(f.x, f.y, f.s, 0, Math.PI * 2); ctx.fill(); });
@@ -586,6 +612,7 @@
   bind('t2', 'input', function () { $('w2').textContent = $('t2').value; });
   bind('tstyle', 'change', function () { $('words').className = 'words st-' + ($('tstyle').value || 'classic'); });
   bind('chan', 'input', function () { $('wm').textContent = $('chan').value; });
+  if ($('blockField')) { $('blockField').checked = BLOCK; bind('blockField', 'change', function () { BLOCK = $('blockField').checked; try { localStorage.setItem('fft_starcup_block', BLOCK ? '1' : '0'); } catch (e) { /* ignore */ } }); }
   bind('quality', 'change', function () {
     if ($('quality').value === 'sharp') { canvas.width = 1080; canvas.height = 1920; ctx.setTransform(2, 0, 0, 2, 0, 0); }
     else { canvas.width = W; canvas.height = H; ctx.setTransform(1, 0, 0, 1, 0, 0); }
