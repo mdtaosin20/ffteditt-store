@@ -385,14 +385,16 @@ async function main() {
   const pvCss0 = pvBox.style.cssText;
   const pvPlace = () => {
     const mn = document.getElementById('menu');
-    if (window.innerWidth >= 700) {
-      pvBox.style.cssText = 'position:fixed;top:12px;left:12px;z-index:60;margin:0;padding:8px 8px 6px;background:#0a1026;border:2px solid #2a4a9a;border-radius:16px;box-shadow:0 8px 30px rgba(0,0,0,.55);display:flex;flex-direction:column;align-items:center;gap:4px';
-      requestAnimationFrame(() => { if (mn) mn.style.paddingLeft = (pvBox.getBoundingClientRect().width + 24) + 'px'; });   // the menu moves right of it, so it covers nothing
-    } else { pvBox.style.cssText = pvCss0; if (mn) mn.style.paddingLeft = ''; }
+    const card = mn && mn.querySelector('.card');
+    if (window.innerWidth >= 700) {   // 📺 wide screen: the preview across the whole top (stays there), the two menu columns under it in the middle, a little bigger
+      pvBox.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:60;margin:0;padding:10px 10px 6px;background:#0a1026;border-bottom:2px solid #2a4a9a;box-shadow:0 8px 30px rgba(0,0,0,.55);display:flex;flex-direction:column;align-items:center;gap:4px';
+      if (card) { card.style.zoom = '1.1'; card.style.width = (96 / 1.1) + '%'; }
+      requestAnimationFrame(() => { if (mn) { mn.style.paddingLeft = ''; mn.style.paddingTop = (pvBox.getBoundingClientRect().height + 14) + 'px'; } });   // the menu starts under it, so it covers nothing
+    } else { pvBox.style.cssText = pvCss0; if (mn) { mn.style.paddingLeft = ''; mn.style.paddingTop = ''; } if (card) { card.style.zoom = ''; card.style.width = ''; } }
   };
   pvPlace(); window.addEventListener('resize', () => { pvShow(); pvPlace(); });
   let pvOn = true, pvBig = false; try { pvOn = localStorage.getItem('fft_pv_on') !== '0'; pvBig = localStorage.getItem('fft_pv_big') === '1'; } catch (e) { /* ignore */ }
-  const pvShow = () => { pvCv.style.display = pvOn ? 'block' : 'none'; const wide = window.innerWidth >= 700; pvCv.style.height = pvBig ? (wide ? '78vh' : '52vh') : (wide ? '52vh' : '34vh'); pvCv.style.maxHeight = pvBig ? (wide ? '900px' : '520px') : (wide ? '520px' : '300px');   // a wide screen: a bigger preview in its corner
+  const pvShow = () => { pvCv.style.display = pvOn ? 'block' : 'none'; const wide = window.innerWidth >= 700; pvCv.style.height = pvBig ? (wide ? '68vh' : '52vh') : (wide ? '50vh' : '34vh'); pvCv.style.maxHeight = pvBig ? (wide ? '1400px' : '520px') : (wide ? '1000px' : '300px');   // a wide screen: a bigger preview in its corner
     pvBar.querySelector('#pvHide').textContent = pvOn ? 'Hide' : 'Show'; pvBar.querySelector('#pvSize').textContent = pvBig ? 'Smaller' : 'Bigger'; pvBar.querySelector('#pvSize').style.display = pvOn ? '' : 'none'; };
   pvBar.querySelector('#pvHide').addEventListener('click', (e) => { e.stopPropagation(); pvOn = !pvOn; try { localStorage.setItem('fft_pv_on', pvOn ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); pvPlace(); });
   pvBar.querySelector('#pvSize').addEventListener('click', (e) => { e.stopPropagation(); pvBig = !pvBig; try { localStorage.setItem('fft_pv_big', pvBig ? '1' : '0'); } catch (e2) { /* ignore */ } pvShow(); pvPlace(); });
@@ -1301,7 +1303,7 @@ async function main() {
     box.style.cssText = 'background:#16204a;border:1px solid #33406a;border-radius:12px;padding:10px;margin:12px 0 0';
     box.innerHTML = `<div style="font-weight:800;font-size:14px;margin-bottom:6px">📋 ${NUMK ? 'Paste numbers' : CLUB ? 'Paste club names' : 'Paste country names'} — they go in at once</div>
       <textarea id="pasteNames" rows="3" placeholder="${NUMK ? '7, 10, 23, 99 …' : CLUB ? 'Real Madrid, Barcelona, Man City …' : '🇧🇷 Brazil, Argentina, France …'}" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-size:14px;resize:vertical"></textarea>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="pasteGo" style="padding:8px 16px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-weight:800">✅ Put them in</button><button type="button" id="pasteClip" class="ghost" style="padding:8px 12px;border-radius:10px">📋 From clipboard</button></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><button type="button" id="pasteGo" style="padding:8px 16px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-weight:800;white-space:nowrap;flex:none">✅ Put them in</button><button type="button" id="pasteClip" class="ghost" style="padding:8px 12px;border-radius:10px;white-space:nowrap;flex:none">📋 From clipboard</button></div>
       <div id="pasteMsg" style="font-size:13px;font-weight:700;margin-top:6px"></div>`;
     teamsEl.before(box);
     const apply = () => {
