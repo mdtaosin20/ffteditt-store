@@ -1362,6 +1362,42 @@ async function main() {
   };
   $('np').addEventListener('change', setNP);
   setNP();
+  // 📋 paste player names in any form (one per line, commas, "1.", full names like "Lionel Messi") — they replace the line-up at once
+  {
+    const norm = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const find = (t) => {
+      let k = norm(t); if (k.length < 3) return '';
+      k = { vini: 'vinicius', vinijr: 'vinicius', viniciusjunior: 'vinicius', cr7: 'ronaldo', cristiano: 'ronaldo', leo: 'messi', ney: 'neymar', yamal: 'yamal', trentalexanderarnold: 'trent', taa: 'trent', kdb: 'debruyne', vvd: 'vandijk' }[k] || k;
+      const exact = roster.filter((p) => norm(p.id) === k || norm(p.name) === k); if (exact.length === 1) return exact[0].id;
+      const one = (arr) => { const u = [...new Set(arr.map((p) => p.id))]; return u.length === 1 ? u[0] : ''; };
+      const full = roster.filter((p) => { const n = norm(p.name); return (n.length >= 4 && k.includes(n)) || (k.length >= 4 && n.startsWith(k)) || (norm(p.id).length >= 4 && k.includes(norm(p.id))); });
+      if (full.length) return one(full);
+      const sur = roster.filter((p) => { const w = p.name.split(/[\s.]+/).filter((x) => norm(x).length >= 4).pop(); return w && k.includes(norm(w)); });
+      return one(sur);
+    };
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#16204a;border:1px solid #33406a;border-radius:12px;padding:10px;margin:12px 0 0';
+    box.innerHTML = `<div style="font-weight:800;font-size:14px;margin-bottom:6px">📋 Paste player names — they go in at once</div>
+      <textarea id="pasteNames" rows="3" placeholder="Messi, Ronaldo, Neymar, Mbappé …" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-size:14px;resize:vertical"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="pasteGo" style="padding:8px 16px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-weight:800">✅ Put them in</button><button type="button" id="pasteClip" class="ghost" style="padding:8px 12px;border-radius:10px">📋 From clipboard</button></div>
+      <div id="pasteMsg" style="font-size:13px;font-weight:700;margin-top:6px"></div>`;
+    teamsEl.before(box);
+    const apply = () => {
+      const msgEl = $('pasteMsg');
+      const parts = $('pasteNames').value.split(/[\n,;|•·\t]+|\s{2,}|\s+-\s+/).map((x) => x.replace(/^\s*(\d+\s*[.)\-:]|#\d+|[-*])\s*/, '').replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim()).filter(Boolean);
+      if (!parts.length) { msgEl.style.color = '#ffb547'; msgEl.textContent = 'Paste some names first'; return; }
+      const got = [], miss = [];
+      for (const x of parts) { const id = find(x); if (!id) miss.push(x); else if (!got.includes(id)) got.push(id); }
+      got.slice(0, MAXP).forEach((id, i) => { selects[i].value = id; selects[i].dispatchEvent(new Event('change')); });
+      const n = Math.min(got.length, MAXP);
+      if (n >= 2) { $('np').value = String(n); setNP(); }
+      msgEl.style.color = n >= 2 ? '#3ddc97' : '#ff6b6b';
+      msgEl.textContent = (n >= 2 ? `✅ ${n} in · ${n} players` : `⚠️ Only ${n} found — at least 2 are needed`)
+        + (got.length > MAXP ? ` · only the first ${MAXP} fit` : '') + (miss.length ? ` · ❌ not found: ${miss.join(', ')}` : '');
+    };
+    $('pasteGo').addEventListener('click', apply);
+    $('pasteClip').addEventListener('click', async () => { try { $('pasteNames').value = await navigator.clipboard.readText(); apply(); } catch (e) { $('pasteMsg').style.color = '#ffb547'; $('pasteMsg').textContent = 'Long-press the box and choose Paste'; } });
+  }
   $('shuffle').addEventListener('click', () => {
     const withPhoto = roster.filter((p) => photos.has(p.id)).map((p) => p.id);
     const mix = (a) => a.sort(() => Math.random() - 0.5), pool = [...mix(withPhoto.slice()), ...mix(roster.map((p) => p.id).filter((id) => !withPhoto.includes(id)))], pick = [];   // players with a photo first

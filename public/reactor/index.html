@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
 <script src="/game/fpscap.js?v=3"></script>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<link rel="manifest" href="/reactor/manifest.json">
+<link rel="icon" href="/reactor/icon-192.png">
+<link rel="apple-touch-icon" href="/reactor/icon-180.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Country Reactor — World Energy League</title>
 <meta name="description" content="A live strategy arena where four countries build energy reactors, launch drones and defend their cores.">
 <style>
@@ -58,4 +62,5 @@ timerEl.textContent=String(Math.floor(remaining/60)).padStart(2,'0')+':'+String(
 renderUI();addLog('Reactor cores online. Select a country to support.');requestAnimationFrame(frame);
 })();
 </script>
+<script src="/game/pwa.js?v=1" data-app="reactor"></script>
 </body></html>

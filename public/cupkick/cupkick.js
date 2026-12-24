@@ -1250,6 +1250,58 @@ async function main() {
   };
   $('np').addEventListener('change', setNP);
   setNP();
+  // 📋 paste names: countries / clubs (or numbers in Number Kick) in any form — one per line, with commas, "1.", flag emojis…
+  // They replace the line-up at once; as many names = as many players. Names that were not found are shown in red.
+  {
+    const norm = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+    const ALIAS = CLUB ? { manchesterunited: 'manutd', manunited: 'manutd', manu: 'manutd', mufc: 'manutd', manchestercity: 'mancity', city: 'mancity', barca: 'barcelona', fcbarcelona: 'barcelona', real: 'realmadrid', madrid: 'realmadrid',
+      bayernmunich: 'bayern', bayernmunchen: 'bayern', fcbayern: 'bayern', parissaintgermain: 'psg', paris: 'psg', inter: 'intermilan', internazionale: 'intermilan', milan: 'acmilan', atleti: 'atletico', atleticomadrid: 'atletico', spurs: 'tottenham',
+      borussiadortmund: 'dortmund', juve: 'juventus', nassr: 'alnassr', hilal: 'alhilal', ittihad: 'alittihad', ahly: 'alahly', galaxy: 'lagalaxy', leipzig: 'leipzig', rbleipzig: 'leipzig', sporting: 'sporting', sportinglisbon: 'sporting',
+      olympiquemarseille: 'marseille', bayer: 'leverkusen', bayerleverkusen: 'leverkusen', newcastleunited: 'newcastle', westhamunited: 'westham', boca: 'bocajuniors', river: 'riverplate', fener: 'fenerbahce', gala: 'galatasaray',
+      ajaxamsterdam: 'ajax', psveindhoven: 'psv', asmonaco: 'monaco', fcporto: 'porto', asroma: 'roma', sscnapoli: 'napoli', sevillafc: 'sevilla', miami: 'intermiami' }
+      : { usa: 'us', us: 'us', unitedstates: 'us', unitedstatesofamerica: 'us', america: 'us', uk: 'gb', unitedkingdom: 'gb', greatbritain: 'gb', britain: 'gb', england: 'gb', scotland: 'gb', wales: 'gb',
+      korea: 'kr', southkorea: 'kr', korearepublic: 'kr', northkorea: 'kp', holland: 'nl', thenetherlands: 'nl', uae: 'ae', emirates: 'ae', ksa: 'sa', saudi: 'sa', turkey: 'tr', turkiye: 'tr', ivorycoast: 'ci', cotedivoire: 'ci',
+      czechrepublic: 'cz', czech: 'cz', bosnia: 'ba', drc: 'cd', drcongo: 'cd', russia: 'ru', iran: 'ir', vietnam: 'vn', capeverde: 'cv', macedonia: 'mk', palestine: 'ps', burma: 'mm' };
+    const keyOf = new Map();
+    for (const c of C) { const code = c.code; keyOf.set(norm(code), code); keyOf.set(norm(NAME(code)), code); if (!CLUB && FIFA[code]) keyOf.set(norm(FIFA[code]), code); if (CLUB) keyOf.set(norm(CLUBS.get(code).s), code); }
+    for (const [k, v] of Object.entries(ALIAS)) if (idx.has(v)) keyOf.set(k, v);
+    const flagCode = (t) => { const r = [...t].map((ch) => ch.codePointAt(0)).filter((n) => n >= 0x1F1E6 && n <= 0x1F1FF); return r.length >= 2 ? String.fromCharCode(r[0] - 0x1F1E6 + 97, r[1] - 0x1F1E6 + 97) : ''; };
+    const find = (t) => {
+      const k = norm(t); if (keyOf.has(k)) return keyOf.get(k);
+      const f = flagCode(t); if (f && idx.has(f)) return f;
+      if (k.length >= 4) { const hits = [...new Set([...keyOf.entries()].filter(([n]) => n.startsWith(k) || (n.length >= 5 && k.startsWith(n))).map(([, v]) => v))]; if (hits.length === 1) return hits[0]; }
+      return '';
+    };
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#16204a;border:1px solid #33406a;border-radius:12px;padding:10px;margin:12px 0 0';
+    box.innerHTML = `<div style="font-weight:800;font-size:14px;margin-bottom:6px">📋 ${NUMK ? 'Paste numbers' : CLUB ? 'Paste club names' : 'Paste country names'} — they go in at once</div>
+      <textarea id="pasteNames" rows="3" placeholder="${NUMK ? '7, 10, 23, 99 …' : CLUB ? 'Real Madrid, Barcelona, Man City …' : '🇧🇷 Brazil, Argentina, France …'}" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #33406a;background:#0f1530;color:#fff;font-size:14px;resize:vertical"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" id="pasteGo" style="padding:8px 16px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-weight:800">✅ Put them in</button><button type="button" id="pasteClip" class="ghost" style="padding:8px 12px;border-radius:10px">📋 From clipboard</button></div>
+      <div id="pasteMsg" style="font-size:13px;font-weight:700;margin-top:6px"></div>`;
+    teamsEl.before(box);
+    const apply = () => {
+      const raw = $('pasteNames').value, msgEl = $('pasteMsg');
+      const parts = raw.split(/[\n,;|•·\t]+|\s{2,}|\s+-\s+/).map((x) => x.replace(/^\s*(\d+\s*[.)\-:]|#\d+|[-*])\s*/, '').trim()).filter(Boolean);
+      if (!parts.length) { msgEl.style.color = '#ffb547'; msgEl.textContent = 'Paste some names first'; return; }
+      const got = [], miss = [];
+      if (NUMK) {
+        for (const x of parts) { const n = parseInt(x.replace(/[^\d]/g, ''), 10); if (Number.isFinite(n) && n >= 0 && n <= 999 && !got.includes(n)) got.push(n); else if (!Number.isFinite(n)) miss.push(x); }
+        got.slice(0, MAXP).forEach((n, i) => { NUMSET[i] = n; });
+        try { localStorage.setItem('fft_numkick_nums', JSON.stringify(NUMSET)); } catch (e) { /* ignore */ }
+        document.querySelectorAll('.numin').forEach((el, i) => { el.value = NUMSET[i]; });
+      } else {
+        for (const x of parts) { const c = find(x); if (!c) miss.push(x); else if (!got.includes(c)) got.push(c); }
+        got.slice(0, MAXP).forEach((c, i) => { selects[i].value = c; selects[i].dispatchEvent(new Event('change')); });
+      }
+      const n = Math.min(got.length, MAXP);
+      if (n >= 2) { $('np').value = String(n); setNP(); }
+      msgEl.style.color = n >= 2 ? '#3ddc97' : '#ff6b6b';
+      msgEl.textContent = (n >= 2 ? `✅ ${n} in · ${n} players` : `⚠️ Only ${n} found — at least 2 are needed`)
+        + (got.length > MAXP ? ` · only the first ${MAXP} fit` : '') + (miss.length ? ` · ❌ not found: ${miss.join(', ')}` : '');
+    };
+    $('pasteGo').addEventListener('click', apply);
+    $('pasteClip').addEventListener('click', async () => { try { $('pasteNames').value = await navigator.clipboard.readText(); apply(); } catch (e) { $('pasteMsg').style.color = '#ffb547'; $('pasteMsg').textContent = 'Long-press the box and choose Paste'; } });
+  }
   if (NUMK) {   // 🎲 new random numbers (all different)
     $('shuffle').textContent = '🎲 Random numbers';
     $('shuffle').addEventListener('click', (e) => { e.stopImmediatePropagation();
@@ -1330,11 +1382,12 @@ main();
 /* ---------------------------------------------------------------- the phone app (install on the home screen, opens full screen) */
 (() => {
   const btn = $('install'), help = $('apphelp');
-  if (!HERO && !CLUB && 'serviceWorker' in navigator) navigator.serviceWorker.register('/cupkick/sw.js', { scope: '/cupkick/' }).catch(() => {});
+  const APPN = { cupkick: 'Cup Kick', herokick: 'Hero Kick', numkick: 'Number Kick', clubkick: 'Club Kick' }[GAME] || 'Cup Kick';   // 📲 each game is its own app
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register(`/${GAME}/sw.js`, { scope: `/${GAME}/` }).catch(() => {});
   const inApp = matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (inApp) { help.textContent = '✅ Running as the Cup Kick app (full screen).'; return; }
+  if (inApp) { help.textContent = '✅ Running as the ' + APPN + ' app (full screen).'; return; }
   let ask = null;
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; btn.hidden = false; help.textContent = 'Install it once: then open Cup Kick from your home screen — full screen, no browser bar in your recordings.'; });
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; btn.hidden = false; help.textContent = 'Install it once: then open ' + APPN + ' from your home screen — full screen, no browser bar in your recordings.'; });
   btn.addEventListener('click', async () => { if (!ask) return; ask.prompt(); const r = await ask.userChoice.catch(() => null); ask = null; btn.hidden = true; if (r && r.outcome === 'accepted') help.textContent = '✅ Installed. Open Cup Kick from your home screen.'; });
   addEventListener('appinstalled', () => { btn.hidden = true; help.textContent = '✅ Installed. Open Cup Kick from your home screen.'; });
   setTimeout(() => {
