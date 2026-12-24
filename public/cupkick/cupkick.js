@@ -469,26 +469,19 @@ async function main() {
 // 🌱 3D grass blades on the field — only when "3D grass" is on in the menu (made the first time it is turned on).
   // The white lines stay free: the half-way line and the big circle.
   let grass = null, grassOn = false, lastTh = null;
-  // 🟩 block field (menu switch): bright green ground with little raised squares and a soft big checker, the same everywhere (no field lines)
-  let BLOCK = false; try { BLOCK = localStorage.getItem('fft_' + GAME + '_block') === '1'; } catch (e) { /* ignore */ }
-  let stripeMap = apron ? apron.material.map : null, blockMat = null; const stripeMat = apron ? apron.material : null;
-  const makeBlockMap = () => {   // one tile = 4 m: 8 × 8 squares, 2 × 2 checker cells
-    const t = tex(256, 256, (g, w) => {
-      const c = w / 2; g.fillStyle = '#8fe31c'; g.fillRect(0, 0, w, w); g.fillStyle = '#87d81a'; g.fillRect(0, 0, c, c); g.fillRect(c, c, c, c);
-      const s = w / 8, r = 4;
-      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
-        const x = i * s + s * 0.2, y = j * s + s * 0.2, d = s * 0.6;
-        g.beginPath(); g.roundRect(x, y, d, d, r); g.fillStyle = 'rgba(120,255,0,.10)'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = 'rgba(40,120,0,.38)'; g.stroke();
-        g.beginPath(); g.moveTo(x + r, y + 1.5); g.lineTo(x + d - r, y + 1.5); g.strokeStyle = 'rgba(200,255,120,.45)'; g.lineWidth = 1.5; g.stroke();
-      }
-    });
+  // 🟩 block field (menu → Block field): a toy floor with little raised squares (green, sand, snow, lava…), the same everywhere (no field lines)
+  let BLOCK = ''; try { const v = localStorage.getItem('fft_' + GAME + '_block') || ''; BLOCK = v === '1' ? 'green' : v === '0' ? '' : v; } catch (e) { /* ignore */ }
+  if (BLOCK && !(window.FFT_BLOCK && window.FFT_BLOCK.info[BLOCK])) BLOCK = '';
+  let stripeMap = apron ? apron.material.map : null, blockMats = {}; const stripeMat = apron ? apron.material : null;
+  const makeBlockMap = (kind) => {   // one tile = 4 m: 8 × 8 squares, 2 × 2 checker cells (drawn in /game/blockfield.js)
+    const t = tex(256, 256, (g, w) => { g.drawImage(window.FFT_BLOCK.tile(kind, 768), 0, 0, w, w); });
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(200, 200); return t;
   };
   const setGround = () => {
     if (!apron) return;
-    if (BLOCK && !blockMat) { const m = makeBlockMap(); blockMat = new THREE.MeshLambertMaterial({ map: m, emissive: '#ffffff', emissiveMap: m, emissiveIntensity: 0.5, toneMapped: false }); }   // no shine and not tone-mapped: the green stays bright like a toy floor (the far haze stays, so the edge of the world never shows)
+    if (BLOCK && !blockMats[BLOCK]) { const m = makeBlockMap(BLOCK); blockMats[BLOCK] = new THREE.MeshLambertMaterial({ map: m, emissive: '#ffffff', emissiveMap: m, emissiveIntensity: 0.5, toneMapped: false }); }   // no shine and not tone-mapped: the green stays bright like a toy floor (the far haze stays, so the edge of the world never shows)
     stripeMat.map = stripeMap; stripeMat.needsUpdate = true;
-    apron.material = BLOCK ? blockMat : stripeMat;
+    apron.material = BLOCK ? blockMats[BLOCK] : stripeMat;
     field.visible = !BLOCK;
     if (BLOCK) apron.position.y = -0.004;
     if (typeof paintGrass === 'function') paintGrass();
@@ -1201,8 +1194,10 @@ async function main() {
   $('grass3d').checked = false; grassOn = false; paintGrass();   // 🌱 3D grass is switched off for good (the switch is hidden)
   $('grass3d').addEventListener('change', () => { grassOn = $('grass3d').checked; paintGrass(); });
   if ($('blockField')) {   // 🟩 the block field switch (remembered on this phone)
-    $('blockField').checked = BLOCK;
-    $('blockField').addEventListener('change', () => { BLOCK = $('blockField').checked; try { localStorage.setItem('fft_' + GAME + '_block', BLOCK ? '1' : '0'); } catch (e) { /* ignore */ } setGround(); });
+    const bf = $('blockField');
+    if (window.FFT_BLOCK) bf.innerHTML = '<option value="">Off — the normal field</option>' + window.FFT_BLOCK.list.map((k) => `<option value="${k}">${window.FFT_BLOCK.info[k].name}</option>`).join('');
+    bf.value = BLOCK;
+    bf.addEventListener('change', () => { BLOCK = bf.value; try { localStorage.setItem('fft_' + GAME + '_block', BLOCK || '0'); } catch (e) { /* ignore */ } setGround(); });
   }
   $('bcol').addEventListener('change', () => applyBall(true));
   $('place').addEventListener('change', () => { themeNow = ctl().place; if (themeNow === 'rand') randTh = genStadium(newSeed()); applyTheme(themeNow); lookInfo(); });

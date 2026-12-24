@@ -332,27 +332,24 @@
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
-  var BLOCK = false; try { BLOCK = localStorage.getItem('fft_robloxkick_block') === '1'; } catch (e) { /* ignore */ }
-  var blockPic = null;
+  var BLOCK = ''; try { var bv = localStorage.getItem('fft_robloxkick_block') || ''; BLOCK = bv === '1' ? 'green' : bv === '0' ? '' : bv; } catch (e) { /* ignore */ }
+  if (BLOCK && !(window.FFT_BLOCK && window.FFT_BLOCK.info[BLOCK])) BLOCK = '';
+  var blockPics = {};
+  // the floor in perspective: each row of squares is one row of the flat tile (/game/blockfield.js), rows get bigger toward the camera
   function blockGround() {
-    if (blockPic) return blockPic;
+    if (blockPics[BLOCK]) return blockPics[BLOCK];
     var c = document.createElement('canvas'), gh = H - 228, S = 2; c.width = W * S; c.height = gh * S;
     var g = c.getContext('2d'); g.scale(S, S);
-    g.fillStyle = '#8fe31c'; g.fillRect(0, 0, W, gh);
+    var T = window.FFT_BLOCK.tile(BLOCK, 256), info = window.FFT_BLOCK.info[BLOCK];
+    g.fillStyle = info.base; g.fillRect(0, 0, W, gh);
     var y = 0, rh = 7, row = 0;
     while (y < gh) {
-      var cw = rh * 1.25, n = Math.ceil(W / 2 / cw) + 1;
-      for (var i = -n; i <= n; i++) {
-        var x = W / 2 + i * cw;
-        if (((Math.floor(i / 4) + Math.floor(row / 4)) % 2 + 2) % 2) { g.fillStyle = 'rgba(60,140,0,0.10)'; g.fillRect(x, y, cw, rh); }
-        var px = x + cw * 0.2, py = y + rh * 0.2, pw = cw * 0.6, ph = rh * 0.6, r = Math.min(pw, ph) * 0.22;
-        g.beginPath(); g.moveTo(px + r, py); g.arcTo(px + pw, py, px + pw, py + ph, r); g.arcTo(px + pw, py + ph, px, py + ph, r); g.arcTo(px, py + ph, px, py, r); g.arcTo(px, py, px + pw, py, r); g.closePath();
-        g.fillStyle = 'rgba(170,255,60,0.18)'; g.fill(); g.lineWidth = Math.max(0.6, rh * 0.06); g.strokeStyle = 'rgba(50,130,0,0.45)'; g.stroke();
-      }
+      var tw = 8 * rh * 1.25, sy = (row % 8) * 32, x0 = W / 2 - Math.ceil(W / 2 / tw) * tw;
+      for (var x = x0; x < W; x += tw) g.drawImage(T, 0, sy, 256, 32, x, y, tw + 0.5, rh + 0.5);
       y += rh; rh *= 1.045; row++;
     }
-    var fade = g.createLinearGradient(0, 0, 0, 40); fade.addColorStop(0, 'rgba(110,190,20,0.55)'); fade.addColorStop(1, 'rgba(110,190,20,0)'); g.fillStyle = fade; g.fillRect(0, 0, W, 40);   // soft far edge
-    blockPic = c; return c;
+    var fade = g.createLinearGradient(0, 0, 0, 40); fade.addColorStop(0, info.lava ? 'rgba(20,8,8,0.6)' : 'rgba(255,255,255,0.25)'); fade.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = fade; g.fillRect(0, 0, W, 40);   // soft far edge
+    blockPics[BLOCK] = c; return c;
   }
   function drawBackground() {
     var pl = PLACES[state.place] || PLACES.night;
@@ -587,7 +584,12 @@
   bind('t2', 'input', function () { $('w2').textContent = $('t2').value; });
   bind('tstyle', 'change', function () { $('words').className = 'words st-' + ($('tstyle').value || 'classic'); });
   bind('chan', 'input', function () { $('wm').textContent = $('chan').value; });
-  if ($('blockField')) { $('blockField').checked = BLOCK; bind('blockField', 'change', function () { BLOCK = $('blockField').checked; try { localStorage.setItem('fft_robloxkick_block', BLOCK ? '1' : '0'); } catch (e) { /* ignore */ } }); }
+  if ($('blockField')) {
+    var bf = $('blockField');
+    if (window.FFT_BLOCK) bf.innerHTML = '<option value="">Off — the normal field</option>' + window.FFT_BLOCK.list.map(function (k) { return '<option value="' + k + '">' + window.FFT_BLOCK.info[k].name + '</option>'; }).join('');
+    bf.value = BLOCK;
+    bind('blockField', 'change', function () { BLOCK = bf.value; try { localStorage.setItem('fft_robloxkick_block', BLOCK || '0'); } catch (e) { /* ignore */ } });
+  }
   bind('quality', 'change', function () {
     if ($('quality').value === 'sharp') { canvas.width = 1080; canvas.height = 1920; ctx.setTransform(2, 0, 0, 2, 0, 0); }
     else { canvas.width = W; canvas.height = H; ctx.setTransform(1, 0, 0, 1, 0, 0); }

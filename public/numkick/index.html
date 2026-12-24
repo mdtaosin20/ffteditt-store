@@ -152,7 +152,7 @@
       <label class="row"><span>Picture quality</span>
         <select id="quality"><option value="normal">Normal (smooth on every phone)</option><option value="sharp">Sharp ✨ (full phone resolution, for HD/4K recording)</option></select></label>
       <label class="row chk" style="display:none"><input type="checkbox" id="grass3d"> 🌱 3D grass (more real — turn it off if the phone gets slow)</label>
-      <label class="row chk"><input type="checkbox" id="blockField"> 🟩 Block field (bright green with little squares — no field lines)</label>
+      <label class="row"><span>🟩 Block field (toy floor with little squares — no field lines)</span><select id="blockField"><option value="">Off — the normal field</option></select></label>
     </div>
     <label class="row"><span>Text style (the two lines at the top)</span>
       <select id="tstyle">
@@ -186,6 +186,7 @@
   </div>
 </div>
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
-<script type="module" src="/cupkick/cupkick.js?v=72"></script>
+<script src="/game/blockfield.js?v=2"></script>
+<script type="module" src="/cupkick/cupkick.js?v=73"></script>
 </body>
 </html>
