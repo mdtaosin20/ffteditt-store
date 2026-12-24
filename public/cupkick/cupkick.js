@@ -447,9 +447,9 @@ async function main() {
   // the ground of each place: stripes in two colours, painted lines, and some speckles (sand, snow, concrete)
   let WM = '';   // the channel name (menu → CONTROL → Channel name): on the grass, on the LED board and floating; empty = none
   const groundTex = (a, b, line, dots, wmc) => tex(1024, 1024, (g, w, h) => {
-    for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? a : b; g.fillRect(0, i * h / 16, w, h / 16); }
+    // (no stripes here: the one big ground under it has them, so the whole field is one piece with no join anywhere)
     if (dots) { const r = rng(3); for (let i = 0; i < 9000; i++) { g.fillStyle = dots[i % dots.length]; g.fillRect(r() * w, r() * h, 2 + r() * 3, 2 + r() * 3); } }
-    g.strokeStyle = line; g.lineWidth = 8; g.beginPath(); g.moveTo(0, 300); g.lineTo(w, 300); g.stroke();
+    g.strokeStyle = line; g.lineWidth = 8;   // only the centre circle (no straight line under the players)
     g.beginPath(); g.ellipse(512, 700, 300, 300, 0, 0, 7); g.stroke();
     if (WM) {   // the channel name painted big on the grass, where the balls roll over it
       g.save(); g.translate(512, 520); g.scale(1, 2.2); g.font = 'bold 64px Arial'; const fit = Math.min(1, 210 / g.measureText(WM).width); g.font = `bold ${Math.round(64 * fit)}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -457,10 +457,12 @@ async function main() {
     }
   });
   const fieldTex = groundTex('#2f8f34', '#287d2d', 'rgba(255,255,255,.9)');
-  const field = new THREE.Mesh(new THREE.PlaneGeometry(40 * SW, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(40 * SW, 46), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   field.rotation.x = -Math.PI / 2; field.position.z = -8; field.receiveShadow = true; scene.add(field);
   // 🧍 Hero Kick: the camera can stand far back, so plain grass goes on under it (no black edge)
-  const stripeTex = (a, b) => { const t = tex(16, 64, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 800 / (2 * 46 / 16)); return t; };
+  const stripeTex = (a, b, dots) => { const P = 2 * 46 / 16; const t = tex(256, 256, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h / 2); g.fillStyle = b; g.fillRect(0, h / 2, w, h / 2);   // one tile = two stripes (5.75 m), the same everywhere
+    if (dots) { const r = rng(7); for (let i = 0; i < 170; i++) { g.fillStyle = dots[i % dots.length]; g.fillRect(r() * w, r() * h, 4 + r() * 5, 4 + r() * 5); } } });   // sand / snow / street speckles on the whole ground
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(800 / P, 800 / P); return t; };
   const apron = true ? new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ map: stripeTex('#2f8f34', '#287d2d'), roughness: 1 })) : null;   // (the same grass stripes as the field)
   if (LAY) field.scale.x = SH.fw;
   if (apron) { apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.004, 0.25); /* 800 × 800 around the field, level with it (no line where they meet; lower only under the beach's sea and sand); the stripes line up with the field's */ apron.receiveShadow = true; scene.add(apron); }
@@ -493,7 +495,6 @@ async function main() {
   };
   const paintGrass = () => {
     if (grassOn && !grass) grass = makeGrass({ scene, count: 55000, field: { z0: -31, depth: 46, stripes: 16 }, lines: (x, z) => {
-      if (z > -17.75 && z < -17.0) return true;   // (a little more space on the camera side, so the blades do not hide the line)
       const d = Math.hypot(x / 11.72, (z - 0.45) / 13.48); return Math.abs(d - 1) < 0.03;
     } });
     if (grass && lastTh) grass.paint(lastTh.ground[0], lastTh.ground[1], grassOn && !BLOCK && !['beach', 'street', 'snow'].includes(lastTh.extra));   // no blades on sand, snow or the street
@@ -541,7 +542,7 @@ async function main() {
       const sea = new THREE.Mesh(new THREE.PlaneGeometry(300, 120), new THREE.MeshStandardMaterial({ color: '#1e88c7', roughness: 0.25, metalness: 0.1 }));
       sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.05, -90); extras.add(sea);
       const foam = new THREE.Mesh(new THREE.PlaneGeometry(300, 1.2), new THREE.MeshBasicMaterial({ color: '#e8fbff' })); foam.rotation.x = -Math.PI / 2; foam.position.set(0, 0.0, -31); extras.add(foam);
-      const sand = new THREE.Mesh(new THREE.PlaneGeometry(300, 30), lam('#e9cf98')); sand.rotation.x = -Math.PI / 2; sand.position.set(0, -0.02, -16); extras.add(sand);
+      /* (no separate sand piece: the whole ground is sand on the beach) */
       for (const [x, z, h] of [[-13, -25, 7], [-8.5, -28, 8.5], [9, -26, 7.5], [14, -23, 6.5], [-17, -21, 6]]) {   // palm trees
         const p = new THREE.Group(); p.position.set(x, 0, z);
         for (let k = 0; k < 8; k++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, h / 8 + 0.05, 8), lam(k % 2 ? '#8a5a2b' : '#9b6a35')); seg.position.set(Math.sin(k / 8) * 0.8, (k + 0.5) * h / 8, 0); p.add(seg); }
@@ -592,7 +593,7 @@ async function main() {
     hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2];
     renderer.toneMappingExposure = th.exp;
     if (field.material.map) field.material.map.dispose();
-    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], th.ground[3], th.wmc); field.material.needsUpdate = true; if (apron) { if (stripeMap) stripeMap.dispose(); stripeMap = stripeTex(th.ground[0], th.ground[1]); apron.position.y = th.extra === 'beach' ? -0.1 : -0.004; } setGround();
+    field.material.map = groundTex(th.ground[0], th.ground[1], th.ground[2], null, th.wmc); field.material.needsUpdate = true; if (apron) { if (stripeMap) stripeMap.dispose(); stripeMap = stripeTex(th.ground[0], th.ground[1], th.ground[3]); apron.position.y = th.extra === 'beach' ? -0.1 : -0.004; } setGround();
     stadium.visible = th.stadium; lamps.visible = !!th.lamps;
     if (th.stand) standMat.color.set(th.stand);
     if (th.roof) roof.material.color.set(th.roof);
