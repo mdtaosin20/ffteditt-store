@@ -17,6 +17,9 @@ page_start('Clubs (Club Kick)', 'clubs', $admin);
 .ck-r{display:flex;gap:6px;align-items:center;font-size:12px;flex-wrap:wrap}.ck-r input[type=color]{width:34px;height:28px;border:1px solid #2a3a6a;border-radius:6px;background:none;padding:1px;flex:none}
 .ck-bs{display:flex;gap:6px}.ck-bs button,.ck-bs label{flex:1;text-align:center;border:1px solid #2a3a6a;background:#16203f;color:#fff;border-radius:8px;padding:7px 0;font-size:13px;cursor:pointer}
 .ck-bs .x{flex:.5;color:#f87171}.ck-save{position:sticky;bottom:10px;margin-top:14px;display:flex;gap:10px;align-items:center;background:#0b1024ee;border:1px solid #2a3a6a;border-radius:12px;padding:10px}
+.ck-zip{background:#111a3a;border:1px solid #2563eb;border-radius:14px;padding:12px;margin:0 0 14px}.ck-zip code{background:#0b1024;padding:1px 5px;border-radius:5px}
+.ck-zb{background:#2563eb;color:#fff;border:0;border-radius:10px;padding:9px 14px;font-weight:700;font-size:14px;cursor:pointer}.ck-zb.g{background:#16203f;border:1px solid #2a3a6a}
+#ckList{background:#0b1024;border-radius:10px;padding:10px;font-size:13px;max-height:320px;overflow:auto;margin:10px 0 0;white-space:pre-wrap}
 .ck-save button{background:#16a34a;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:800;font-size:15px;cursor:pointer}#ckMsg{font-size:13px;font-weight:700;color:#fbbf24}
 </style>
 <h1 style="margin:4px 0 2px">🛡️ ক্লাব — Club Kick</h1>
@@ -24,7 +27,13 @@ page_start('Clubs (Club Kick)', 'clubs', $admin);
 <div class="ck-top">
   <a class="p" href="/clubkick/" target="_blank" rel="noopener">⚽ গেম খোলো ↗</a>
   <button type="button" id="ckAdd">➕ নতুন ক্লাব</button>
-  <button type="button" id="ckReset">↺ শুরুর ১২টা ক্লাব</button>
+  <button type="button" id="ckReset">↺ শুরুর ৫০টা ক্লাব</button>
+</div>
+<div class="ck-zip">
+  <b>📦 সব লোগো একসাথে (ZIP)</b>
+  <p class="ck-n" style="margin:4px 0 8px">লোগোগুলো একটা ZIP-এ ভরে এখানে দাও (বা অনেকগুলো ছবি একসাথে বেছে নাও)। <b>ফাইলের নাম = ক্লাবের ছোট নাম</b>, যেমন <code>RMA.png</code>, <code>BAR.png</code> (পুরো নামও চলবে: <code>Real Madrid.png</code>)। মাপ: চারকোনা, <b>512×512</b> (কমপক্ষে 256), স্বচ্ছ ব্যাকগ্রাউন্ডের <b>PNG</b> সবচেয়ে সুন্দর।</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="ck-zb">📦 ZIP / ছবি বেছে নাও<input type="file" id="ckZip" accept=".zip,application/zip,image/png,image/jpeg,image/webp" multiple hidden></label><button type="button" class="ck-zb g" id="ckNames">📄 ফাইলের নামের তালিকা</button></div>
+  <pre id="ckList" hidden></pre>
 </div>
 <div class="ck-g" id="ckG"></div>
 <div class="ck-save"><button type="button" id="ckSave">💾 সেভ</button><span id="ckMsg"></span></div>
@@ -61,22 +70,63 @@ page_start('Clubs (Club Kick)', 'clubs', $admin);
     if (e.target.closest('[data-dl]')) { const r = await api({ do: 'dellogo', id: c.id }); if (r.ok) { delete L[c.id]; draw(); msg('✅ লোগো মুছে গেছে'); } else msg('⚠️ ' + r.error); }
   });
   // 🖼 a logo: made smaller here (max 512 px, the see-through parts stay), then sent
+  const putLogo = async (c, blob) => {
+    const im = new Image(); im.src = URL.createObjectURL(blob); await im.decode().catch(() => {});
+    if (!im.naturalWidth) return 'এটা ছবি না';
+    const k = Math.min(1, 512 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+    cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(im.src);
+    const r = await api({ do: 'logo', id: c.id, data: cv.toDataURL('image/png') });
+    if (r.ok) { L[c.id] = { v: r.v }; return null; } return r.error || 'error';
+  };
   $('#ckG').addEventListener('change', async (e) => {
     if (!e.target.matches('[data-up]') || !e.target.files[0]) return;
     const c = C[+e.target.closest('.ck-c').dataset.i]; msg('⏳ লোগো যাচ্ছে…');
-    const im = new Image(); im.src = URL.createObjectURL(e.target.files[0]); await im.decode().catch(() => {});
-    if (!im.naturalWidth) return msg('⚠️ এটা ছবি না');
-    const k = Math.min(1, 512 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
-    cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-    if (!C.some((x) => x.id === c.id)) return;
     await api({ do: 'roster', clubs: C });   // a new club must exist before its logo
-    const r = await api({ do: 'logo', id: c.id, data: cv.toDataURL('image/png') });
-    if (r.ok) { L[c.id] = { v: r.v }; draw(); msg('✅ ' + c.name + '-এর লোগো বসেছে'); } else msg('⚠️ ' + r.error);
+    const err = await putLogo(c, e.target.files[0]); draw();
+    msg(err ? '⚠️ ' + err : '✅ ' + c.name + '-এর লোগো বসেছে');
   });
+  // 📦 a ZIP (opened here in the browser) or many pictures at once: the file name says which club (short name, id or full name)
+  const unzip = async (file) => {
+    const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), out = [];
+    let e = buf.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('ZIP খোলা গেল না');
+    let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+    for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+      const meth = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), lo = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl)); p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+      if (name.endsWith('/') || name.includes('__MACOSX') || !/\.(png|jpe?g|webp)$/i.test(name)) continue;
+      const st = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = buf.slice(st, st + size);
+      let data = null;
+      if (meth === 0) data = raw;
+      else if (meth === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      if (data) out.push({ name: name.split('/').pop(), blob: new Blob([data]) });
+    }
+    return out;
+  };
+  const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const findClub = (fname) => { const k = norm(fname.replace(/\.[a-z]+$/i, '')); return C.find((c) => norm(c.s) === k || norm(c.id) === k || norm(c.name) === k); };
+  $('#ckZip').addEventListener('change', async (e) => {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    let items = [];
+    try { for (const f of files) items = items.concat(/\.zip$/i.test(f.name) || f.type.includes('zip') ? await unzip(f) : [{ name: f.name, blob: f }]); }
+    catch (er) { return msg('⚠️ ' + er.message); }
+    if (!items.length) return msg('⚠️ ZIP-এ কোনো ছবি পাওয়া গেল না');
+    msg('⏳ সেভ হচ্ছে…'); const r0 = await api({ do: 'roster', clubs: C }); if (!r0.ok) return msg('⚠️ ' + r0.error);
+    let ok = 0; const miss = [], bad = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i], c = findClub(it.name); msg(`⏳ ${i + 1}/${items.length} — ${it.name}`);
+      if (!c) { miss.push(it.name); continue; }
+      const err = await putLogo(c, it.blob); if (err) bad.push(it.name + ' (' + err + ')'); else ok++;
+    }
+    draw();
+    msg(`✅ ${ok}টা লোগো বসেছে` + (miss.length ? ` · ⚠️ নাম মেলেনি: ${miss.join(', ')}` : '') + (bad.length ? ` · ⚠️ ${bad.join(', ')}` : ''));
+  });
+  $('#ckNames').onclick = () => { const el = $('#ckList'); el.hidden = !el.hidden; el.textContent = C.map((c) => `${c.s}.png  →  ${c.name}`).join('\n'); };
   $('#ckAdd').onclick = () => { const n = prompt('নতুন ক্লাবের নাম?'); if (!n || !n.trim()) return;
     let id = n.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) || 'club'; while (C.some((x) => x.id === id)) id += '1';
     C.push({ id, name: n.trim(), s: n.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'CLB', c1: '#ffffff', c2: '#111111', c3: '#111111', st: false, on: true }); draw(); msg('⚠️ রঙ ঠিক করে 💾 সেভ চাপো'); scrollTo(0, document.body.scrollHeight); };
-  $('#ckReset').onclick = async () => { if (!confirm('শুরুর ১২টা ক্লাবে ফিরে যাব? নিজের যোগ করা ক্লাব মুছে যাবে (শুরুর ক্লাবগুলোর লোগো থাকবে)।')) return; const r = await api({ do: 'reset' }); if (r.ok) location.reload(); else msg('⚠️ ' + r.error); };
+  $('#ckReset').onclick = async () => { if (!confirm('শুরুর ৫০টা ক্লাবে ফিরে যাব? নিজের যোগ করা ক্লাব মুছে যাবে (শুরুর ক্লাবগুলোর লোগো থাকবে)।')) return; const r = await api({ do: 'reset' }); if (r.ok) location.reload(); else msg('⚠️ ' + r.error); };
   $('#ckSave').onclick = async () => { msg('⏳ সেভ হচ্ছে…'); const r = await api({ do: 'roster', clubs: C }); msg(r.ok ? '✅ সেভ হয়েছে — গেম খুললেই নতুনগুলো আসবে' : '⚠️ ' + r.error); };
 })();
 </script>

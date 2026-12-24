@@ -18,7 +18,7 @@ if ($do === 'roster') {
     foreach (array_keys($d['logos']) as $id) if (!isset($ids[$id])) { @unlink(ck_dir('logos') . "/{$id}.img"); unset($d['logos'][$id]); }   // a deleted club takes its logo with it
     ck_save($d); $ok();
 }
-if ($do === 'reset') {   // the 12 clubs from the start again (uploaded logos of those clubs stay)
+if ($do === 'reset') {   // the clubs from the start again (uploaded logos of those clubs stay)
     $d = ck_load(); $def = ck_defaults(); $keep = array_flip(array_column($def, 'id'));
     foreach (array_keys($d['logos']) as $id) if (!isset($keep[$id])) { @unlink(ck_dir('logos') . "/{$id}.img"); unset($d['logos'][$id]); }
     $d['roster'] = $def; ck_save($d); $ok();
