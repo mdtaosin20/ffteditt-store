@@ -1320,7 +1320,7 @@ async function main() {
     lookInfo();
   };
   applyBall(false);
-  grassOn = $('grass3d').checked; paintGrass();
+  $('grass3d').checked = false; grassOn = false; paintGrass();   // 🌱 3D grass is switched off for good (the switch is hidden)
   $('grass3d').addEventListener('change', () => { grassOn = $('grass3d').checked; paintGrass(); });
   if ($('blockField')) {   // 🟩 the block field switch (remembered on this phone)
     $('blockField').checked = BLOCK;
