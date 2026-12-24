@@ -33,6 +33,8 @@ page_start('Clubs (Club Kick)', 'clubs', $admin);
   <b>📦 সব লোগো একসাথে (ZIP)</b>
   <p class="ck-n" style="margin:4px 0 8px">লোগোগুলো একটা ZIP-এ ভরে এখানে দাও (বা অনেকগুলো ছবি একসাথে বেছে নাও)। <b>ফাইলের নাম = ক্লাবের ছোট নাম</b>, যেমন <code>RMA.png</code>, <code>BAR.png</code> (পুরো নামও চলবে: <code>Real Madrid.png</code>)। মাপ: চারকোনা, <b>512×512</b> (কমপক্ষে 256), স্বচ্ছ ব্যাকগ্রাউন্ডের <b>PNG</b> সবচেয়ে সুন্দর।</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><label class="ck-zb">📦 ZIP / ছবি বেছে নাও<input type="file" id="ckZip" accept=".zip,application/zip,image/png,image/jpeg,image/webp" multiple hidden></label><button type="button" class="ck-zb g" id="ckNames">📄 ফাইলের নামের তালিকা</button></div>
+  <p class="ck-n" style="margin:12px 0 6px">✨ লোগো নেই? প্রতিটা ক্লাবের রঙে <b>নিজস্ব নতুন প্রতীক</b> বানানোর AI প্রম্পট (কোনো ক্লাবের লোগোর নকল না — প্রতিটা লাইনের শুরুতে ফাইলের নাম):</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ck-zb" id="ckPdl">⬇️ প্রম্পট ডাউনলোড (.txt)</button><button type="button" class="ck-zb g" id="ckPcp">📋 সব প্রম্পট কপি</button></div>
   <pre id="ckList" hidden></pre>
 </div>
 <div class="ck-g" id="ckG"></div>
@@ -122,6 +124,22 @@ page_start('Clubs (Club Kick)', 'clubs', $admin);
     draw();
     msg(`✅ ${ok}টা লোগো বসেছে` + (miss.length ? ` · ⚠️ নাম মেলেনি: ${miss.join(', ')}` : '') + (bad.length ? ` · ⚠️ ${bad.join(', ')}` : ''));
   });
+  // ✨ prompts for original emblems in each club's colours (no club logo, no text) — downloaded as a .txt or copied
+  const CN = { '#ffffff': 'white', '#111111': 'black', '#febe10': 'gold', '#a50044': 'deep garnet', '#004d98': 'royal blue', '#da291c': 'red', '#c8102e': 'red', '#f6eb61': 'yellow', '#6cabdd': 'sky blue', '#1c2c5b': 'navy', '#dc052d': 'red', '#004170': 'navy', '#ffd700': 'yellow', '#1e3a8a': 'blue', '#f7b5cd': 'pink', '#231f20': 'black', '#034694': 'blue', '#ef0107': 'red', '#fb090b': 'red', '#0068a8': 'blue', '#cb3524': 'red', '#fde100': 'yellow', '#132257': 'navy', '#005bac': 'blue', '#c4122e': 'red', '#103f79': 'blue', '#f3b229': 'gold', '#e30613': 'red', '#a90432': 'dark red', '#fdb912': 'orange-yellow', '#ffed00': 'yellow', '#0a1f5c': 'navy', '#e83030': 'red', '#00428c': 'blue', '#008057': 'green', '#d2122e': 'red', '#12a0d7': 'light blue', '#8e1f2f': 'maroon', '#f0bc42': 'orange-gold', '#2faee0': 'light blue', '#e32221': 'red', '#fdd116': 'yellow', '#018749': 'green', '#1b458f': 'blue', '#87d8f7': 'light sky blue', '#d71920': 'red', '#670e36': 'claret', '#95bfe5': 'light blue', '#7a263a': 'claret', '#1bb1e7': 'sky blue', '#003399': 'blue', '#006437': 'green', '#00245d': 'navy', '#ed1c24': 'red', '#e21b22': 'red', '#dd0741': 'red', '#e51b22': 'red' };
+  const SYM = ['a five-pointed star', 'a double chevron', 'a stylised football', 'a lightning bolt', 'three diagonal stripes', 'a bold ring', 'a pair of wings', 'a mountain peak', 'three waves', 'a diamond', 'sun rays', 'a flame', 'a shooting star', 'an arrow pointing up', 'a circle with a dot in the middle', 'two crossed lines', 'a hexagon', 'a tower silhouette (simple geometric)', 'a crescent shape', 'a bolt inside a circle'];
+  const SHP = ['shield', 'round', 'shield with a pointed bottom', 'rounded square'];
+  const prompts = () => C.map((c, i) => {
+    let main = c.c1, sec = c.c2; if (main === '#ffffff') { main = c.c2; sec = '#ffffff'; }
+    return `${c.s}.png — Original football team emblem, flat vector style, ${SHP[i % 4]} badge, main color ${CN[main] || main} (${main}), second color ${CN[sec] || sec}, one simple symbol: ${SYM[i % SYM.length]}, no text, no letters, no numbers, not a copy of any real club logo, centered, transparent background, 512x512, clean sharp edges`;
+  }).join('\n\n') + '\n';
+  $('#ckPdl').onclick = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([prompts()], { type: 'text/plain;charset=utf-8' })); a.download = 'club-emblem-prompts.txt';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); msg('⬇️ ডাউনলোড হয়েছে — ফোনের Downloads / Recent-এ দেখো');
+  };
+  $('#ckPcp').onclick = async () => {
+    try { await navigator.clipboard.writeText(prompts()); msg('📋 ' + C.length + 'টা প্রম্পট কপি হয়েছে'); }
+    catch (e) { const el = $('#ckList'); el.hidden = false; el.textContent = prompts(); msg('📋 কপি হলো না — নিচের লেখাটা চেপে ধরে কপি করো'); }
+  };
   $('#ckNames').onclick = () => { const el = $('#ckList'); el.hidden = !el.hidden; el.textContent = C.map((c) => `${c.s}.png  →  ${c.name}`).join('\n'); };
   $('#ckAdd').onclick = () => { const n = prompt('নতুন ক্লাবের নাম?'); if (!n || !n.trim()) return;
     let id = n.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) || 'club'; while (C.some((x) => x.id === id)) id += '1';
