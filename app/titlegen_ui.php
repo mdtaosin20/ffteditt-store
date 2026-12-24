@@ -5,7 +5,7 @@ $best = null; foreach ((array) ($GL['style'] ?? []) as $k => $r) if ($r !== null
 $bestTxt = ['question' => 'প্রশ্ন দিয়ে (?)', 'short' => 'ছোট (১–৩ শব্দ)', 'emoji' => 'ইমোজি সহ'];
 $mineAll = tg_mine(); $mineN = array_sum(array_map('count', $mineAll)); $usedF = array_flip(aus_used());
 $unused = 0; foreach ($mineAll as $l) foreach ($l as $t) if (!isset($usedF[aus_norm($t)])) $unused++;
-$GE = ['cupkick' => '🏆', 'herokick' => '🦸', 'numkick' => '🔢', 'actionkick' => '📣', 'playerkick' => '⚽']; ?>
+$GE = ['cupkick' => '🏆', 'herokick' => '🦸', 'numkick' => '🔢', 'clubkick' => '🛡️', 'actionkick' => '📣', 'playerkick' => '⚽']; ?>
 <div id="tg">
 <div class="dg-kpis tg-k">
   <div class="dg-kpi"><small>⭐ জমা আছে (সব গেম)</small><b><?= $mineN ?>টা</b><span class="dg-muted"><?= $unused ?>টা এখনো ভিডিওতে যায়নি</span></div>

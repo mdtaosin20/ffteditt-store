@@ -14,7 +14,7 @@ function shots_folders(): array
 {
     $base = shots_dir();
     if (!is_file($base . '/.made')) {
-        foreach (['Number Kick', 'Hero Kick', 'Action Kick', 'Cup Kick', 'Player Kick', 'Thumbnails'] as $n) shots_folder_make($n);
+        foreach (['Club Kick', 'Number Kick', 'Hero Kick', 'Action Kick', 'Cup Kick', 'Player Kick', 'Thumbnails'] as $n) shots_folder_make($n);
         @file_put_contents($base . '/.made', '1');
     }
     $out = [];

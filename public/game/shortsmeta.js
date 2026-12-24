@@ -118,7 +118,7 @@ export function setupMeta() {
     if (!info || !info.names || !info.names.length) return;
     const el = document.createElement('div'); el.className = 'smeta';
     el.innerHTML = `<h4>📝 Title · Description · Thumbnail</h4>
-      <div class="an">${info.names.length} ${info.kind === 'player' ? 'players' : info.kind === 'sign' ? 'signs' : 'countries'}: ${info.emojis.join(' ')} · answer: <b>${String(info.winner).replace(/</g, '')}</b> (never in the title)<br>
+      <div class="an">${info.names.length} ${info.kind === 'player' ? 'players' : info.kind === 'sign' ? 'signs' : info.kind === 'club' ? 'clubs' : 'countries'}: ${info.emojis.join(' ')} · answer: <b>${String(info.winner).replace(/</g, '')}</b> (never in the title)<br>
       Level: <b>${['Calm', 'Normal', 'Wild', 'Very hard', 'Extreme 🔥'][info.level] || info.level}</b> · ${info.secs.toFixed(1)} s${info.loop ? ' · 🔁 loop' : ''}</div>
       <div class="lb">🏷 Titles (never used before)<span><button type="button" data-a="more">🔄 New</button><button type="button" data-a="ai">✨ AI</button></span></div><div class="tl"></div>
       <div class="lb">📄 Description<span><button type="button" data-a="desc">🔄 New</button><button type="button" data-a="cdesc">📋 Copy</button></span></div><textarea spellcheck="false"></textarea>

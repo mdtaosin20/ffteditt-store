@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
 import { setupRecorder } from '/game/recorder.js?v=7';
-import { setupMeta, flagEmoji } from '/game/shortsmeta.js?v=2';
+import { setupMeta, flagEmoji } from '/game/shortsmeta.js?v=3';
 import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
@@ -15,7 +15,8 @@ import { makeHeroKit } from '/game/hero.js?v=2';
 import { makeNumKid } from '/game/numkid.js?v=1';
 const HERO = document.documentElement.dataset.hero === '1';
 const NUMK = document.documentElement.dataset.num === '1';   // 🔢 Number Kick: Number Buddies with only a number on the shirt
-const GAME = NUMK ? 'numkick' : HERO ? 'herokick' : document.documentElement.dataset.game || 'cupkick';
+const CLUB = document.documentElement.dataset.club === '1';   // 🛡️ Club Kick: football clubs (kit colours + the owner's logos) instead of countries
+const GAME = NUMK ? 'numkick' : HERO ? 'herokick' : CLUB ? 'clubkick' : document.documentElement.dataset.game || 'cupkick';
 // 📐 the big-field layout (Hero Kick style: up to 10 players, wide stadium, little sky, your own sizes); always on in Hero Kick, a menu switch elsewhere
 const LAY = HERO || (() => { try { return localStorage.getItem('fft_' + GAME + '_layout') !== '0'; } catch (e) { return true; } })();
 // 🧍 Hero Kick layout: big heroes, well apart, in a curve (a half-moon) around the trophy
@@ -59,6 +60,13 @@ const KITS = {   // known shirts; other countries get colours from their flag
   it: ['#1d4ed8', '#ffffff', '#ffffff', '#1d4ed8'], nl: ['#f97316', '#ffffff', '#f97316', '#f97316'], jp: ['#1e3a8a', '#ffffff', '#1e3a8a', '#1e3a8a'],
   mx: ['#15803d', '#ffffff', '#ffffff', '#dc2626'], ng: ['#16a34a', '#ffffff', '#16a34a', '#16a34a'], kr: ['#dc2626', '#111111', '#111111', '#dc2626'],
 };
+// 🛡️ Club Kick: the clubs from the start, used only when the website cannot be reached (the real list is admin → Clubs)
+const CLUB0 = [['realmadrid', 'Real Madrid', 'RMA', '#ffffff', '#febe10', '#ffffff', false], ['barcelona', 'Barcelona', 'BAR', '#a50044', '#004d98', '#004d98', true],
+  ['manutd', 'Man United', 'MUN', '#da291c', '#ffffff', '#ffffff', false], ['mancity', 'Man City', 'MCI', '#6cabdd', '#1c2c5b', '#ffffff', false],
+  ['liverpool', 'Liverpool', 'LIV', '#c8102e', '#f6eb61', '#c8102e', false], ['bayern', 'Bayern', 'BAY', '#dc052d', '#ffffff', '#dc052d', false],
+  ['psg', 'PSG', 'PSG', '#004170', '#da291c', '#004170', false], ['alnassr', 'Al Nassr', 'NAS', '#ffd700', '#1e3a8a', '#1e3a8a', false],
+  ['intermiami', 'Inter Miami', 'MIA', '#f7b5cd', '#231f20', '#231f20', false], ['juventus', 'Juventus', 'JUV', '#ffffff', '#111111', '#111111', true],
+  ['chelsea', 'Chelsea', 'CHE', '#034694', '#ffffff', '#034694', false], ['arsenal', 'Arsenal', 'ARS', '#ef0107', '#ffffff', '#ffffff', false]];
 const DEFAULT = ['fr', 'br', 'tr', 'ar', 'pl', 'ma', 'de', 'es', 'pt', 'it'];
 const POPULAR = ['tr', 'br', 'fr', 'ar', 'pl', 'ma', 'us', 'gb', 'de', 'es', 'pt', 'it', 'in', 'pk', 'bd', 'dz', 'eg', 'sa', 'id', 'jp', 'kr', 'mx', 'nl', 'ng', 'ca'];
 
@@ -332,7 +340,7 @@ async function main() {
         + '<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="snapSh" style="width:auto;margin:0"> with shadow</label>'
         + '<span id="snapMsg" style="font-size:13px;font-weight:700;color:#ffd43b;flex-basis:100%"></span>';
       btns.after(box);
-      const FOLDER = { cupkick: ['cup-kick', 'Cup Kick'], herokick: ['hero-kick', 'Hero Kick'], numkick: ['number-kick', 'Number Kick'], actionkick: ['action-kick', 'Action Kick'], playerkick: ['player-kick', 'Player Kick'] }[GAME] || [GAME, GAME];
+      const FOLDER = { cupkick: ['cup-kick', 'Cup Kick'], herokick: ['hero-kick', 'Hero Kick'], numkick: ['number-kick', 'Number Kick'], clubkick: ['club-kick', 'Club Kick'], actionkick: ['action-kick', 'Action Kick'], playerkick: ['player-kick', 'Player Kick'] }[GAME] || [GAME, GAME];
       box.querySelector('#snapBtn').addEventListener('click', async (e) => {
         e.stopPropagation(); const m = box.querySelector('#snapMsg'); m.textContent = '📸 …';
         const url = snapPNG(box.querySelector('#snapSh').checked), name = `${GAME}_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
@@ -494,7 +502,7 @@ async function main() {
   const roof = new THREE.Mesh(new THREE.BoxGeometry(44 * SWS, 0.8, 14), new THREE.MeshStandardMaterial({ color: '#141a2e' })); roof.position.set(0, 16.2, -32); stadium.add(roof);
   const lamps = new THREE.Group(); stadium.add(lamps);
   for (let k = 0; k < 9 * SWS; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.3), new THREE.MeshBasicMaterial({ color: '#fffbe6' })); l.position.set(-16 * SWS + k * 4, 15.6, -25.2); lamps.add(l); }
-  const makeLed = () => { const t = tex(2048, 128, (g, w, h) => { g.fillStyle = '#0b1230'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23a'; g.font = 'bold 74px Arial'; g.textBaseline = 'middle'; const lt = WM ? '★ ' + WM + ' ★' : '★ FLAG CUP ★', step = g.measureText(lt).width + 90; for (let x = 30; x < w; x += step) g.fillText(lt, x, h / 2); });
+  const makeLed = () => { const t = tex(2048, 128, (g, w, h) => { g.fillStyle = '#0b1230'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23a'; g.font = 'bold 74px Arial'; g.textBaseline = 'middle'; const lt = WM ? '★ ' + WM + ' ★' : (CLUB ? '★ CLUB KICK ★' : '★ FLAG CUP ★'), step = g.measureText(lt).width + 90; for (let x = 30; x < w; x += step) g.fillText(lt, x, h / 2); });
 
   t.wrapS = THREE.RepeatWrapping; t.repeat.set(2 * SWS, 1); return t; };
   const ledTex = makeLed();
@@ -573,16 +581,28 @@ async function main() {
   applyTheme('night');
 
   // flags
-  const atlas = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { im.onerror = null; im.src = '/flags/flags.png?v=2'; }; im.src = '/flags/flags_hd.webp?v=1'; });   // sharp flags (320×240 each)
-  const info = await (await fetch('/flags/flags.json?v=2')).json();
-  const C = info.countries, idx = new Map(C.map((c, i) => [c.code, i]));
+  let atlas = null, info = null, C;
+  const CLUBS = new Map(), LOGO = new Map();   // 🛡️ Club Kick: the clubs (admin → Clubs) and the logos the owner uploaded
+  if (CLUB) {
+    let cj = null; try { cj = await (await fetch('/api/ckclubs.php', { cache: 'no-store' })).json(); } catch (e) { /* offline: the clubs from the start */ }
+    const list = (cj && Array.isArray(cj.clubs) ? cj.clubs : CLUB0.map(([id, name, sh, c1, c2, c3, st]) => ({ id, name, s: sh, c1, c2, c3, st, on: true }))).filter((c) => c.on);
+    for (const c of list) CLUBS.set(c.id, c);
+    const lg = (cj && cj.logos) || {};
+    await Promise.all(list.filter((c) => lg[c.id]).map((c) => new Promise((res) => { const im = new Image(); im.onload = () => { LOGO.set(c.id, im); res(); }; im.onerror = () => res(); setTimeout(res, 8000); im.src = `/api/cklogo.php?id=${encodeURIComponent(c.id)}&v=${lg[c.id].v}`; })));
+    C = list.map((c) => ({ code: c.id, name: c.name }));
+  } else {
+    atlas = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { im.onerror = null; im.src = '/flags/flags.png?v=2'; }; im.src = '/flags/flags_hd.webp?v=1'; });   // sharp flags (320×240 each)
+    info = await (await fetch('/flags/flags.json?v=2')).json();
+    C = info.countries;
+  }
+  const idx = new Map(C.map((c, i) => [c.code, i]));
   const NAME = (code) => C[idx.get(code)].name;
   // 🏷 the country's name under its flag (menu → "Name under the flag"): name = full name, short = 3 letters (FIFA style), off
   const FIFA = { ar: 'ARG', br: 'BRA', fr: 'FRA', de: 'GER', es: 'ESP', pt: 'POR', it: 'ITA', gb: 'GBR', 'gb-eng': 'ENG', nl: 'NED', be: 'BEL', hr: 'CRO', ma: 'MAR', tr: 'TUR', pl: 'POL', us: 'USA', mx: 'MEX', jp: 'JPN', kr: 'KOR', cn: 'CHN', in: 'IND', id: 'IDN', bd: 'BAN', pk: 'PAK', sa: 'KSA', ae: 'UAE', qa: 'QAT', eg: 'EGY', ng: 'NGA', sn: 'SEN', gh: 'GHA', cm: 'CMR', za: 'RSA', au: 'AUS', ca: 'CAN', uy: 'URU', co: 'COL', cl: 'CHI', pe: 'PER', ec: 'ECU', py: 'PAR', ve: 'VEN', ch: 'SUI', at: 'AUT', se: 'SWE', no: 'NOR', dk: 'DEN', fi: 'FIN', ie: 'IRL', gr: 'GRE', ru: 'RUS', ua: 'UKR', rs: 'SRB', cz: 'CZE', ro: 'ROU', hu: 'HUN', ir: 'IRN', iq: 'IRQ', dz: 'ALG', tn: 'TUN', np: 'NEP', lk: 'SRI', my: 'MAS', th: 'THA', vn: 'VIE', ph: 'PHI', af: 'AFG', ci: 'CIV', ml: 'MLI', bf: 'BFA', jo: 'JOR', lb: 'LBN', sy: 'SYR', ps: 'PLE', nz: 'NZL', is: 'ISL', sc: 'SCO', 'gb-sct': 'SCO', 'gb-wls': 'WAL', pa: 'PAN', cr: 'CRC', jm: 'JAM', hn: 'HON', sv: 'SLV', bo: 'BOL', sk: 'SVK', si: 'SVN', bg: 'BUL', ba: 'BIH', al: 'ALB', ge: 'GEO', am: 'ARM', az: 'AZE', kz: 'KAZ', uz: 'UZB', kw: 'KUW', om: 'OMA', bh: 'BHR', ye: 'YEM', ke: 'KEN', et: 'ETH', tz: 'TAN', ug: 'UGA', ly: 'LBY', sd: 'SDN' };
   let FNAME = 'short'; try { FNAME = localStorage.getItem('fft_' + GAME + '_fname') || 'short'; } catch (e) { /* ignore */ }
   if (window.__FN) FNAME = window.__FN;
   if (NUMK) FNAME = 'off';   // no flags, no names
-  const tagText = (code) => (FNAME === 'short' ? FIFA[code] || NAME(code).replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() : NAME(code).toUpperCase());
+  const tagText = (code) => (CLUB ? (FNAME === 'short' ? CLUBS.get(code).s : CLUBS.get(code).name.toUpperCase()) : FNAME === 'short' ? FIFA[code] || NAME(code).replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() : NAME(code).toUpperCase());
   const TAGUP = () => (FNAME === 'off' ? 0 : 0.5);   // the flag goes up a little to make room for the name
   const nameTag = (code, y, p) => {   // a dark strip with white letters, just under the flag
     if (FNAME === 'off') return;
@@ -594,9 +614,16 @@ async function main() {
     }) }));
     m.position.set(0, y - 0.72, 0.005); m.scale.set(1 / HW(), 1 / HH(), 1); p.add(m);
   };
-  const drawFlag = (g, code, x, y, w, h) => { const i = idx.get(code); const fw = atlas.naturalWidth / info.cols, fh = fw * info.h / info.w; g.drawImage(atlas, (i % info.cols) * fw, Math.floor(i / info.cols) * fh, fw, fh, x, y, w, h); };
+  const drawFlag = (g, code, x, y, w, h) => {
+    if (CLUB) {   // 🛡️ the club's logo on white (if uploaded), otherwise its two colours
+      const c = CLUBS.get(code), im = LOGO.get(code);
+      if (im) { g.fillStyle = '#ffffff'; g.fillRect(x, y, w, h); const k = Math.min(w * 0.9 / im.naturalWidth, h * 0.9 / im.naturalHeight), dw = im.naturalWidth * k, dh = im.naturalHeight * k; g.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); return; }
+      g.fillStyle = c.c1; g.fillRect(x, y, w, h); g.fillStyle = c.c2; g.beginPath(); g.moveTo(x + w, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.closePath(); g.fill(); return;
+    }
+    const i = idx.get(code); const fw = atlas.naturalWidth / info.cols, fh = fw * info.h / info.w; g.drawImage(atlas, (i % info.cols) * fw, Math.floor(i / info.cols) * fh, fw, fh, x, y, w, h); };
   // a shirt for any country: the two main colours of its flag
   const flagKit = (code) => {
+    if (CLUB) { const c = CLUBS.get(code); return [c.c1, c.c2, c.c3 || c.c2, c.c1]; }   // 🛡️ the club's own kit
     if (KITS[code]) return KITS[code];
     const c = document.createElement('canvas'); c.width = 40; c.height = 30; const g = c.getContext('2d'); drawFlag(g, code, 0, 0, 40, 30);
     const d = g.getImageData(0, 0, 40, 30).data, count = new Map();
@@ -760,9 +787,11 @@ async function main() {
       p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); if (LAY && (!NRM || SH.arc > 0)) p.rotation.y = (NRM ? Math.min(1, SH.arc) : 1) * Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
       const shirt = std(sh === 'stripes' ? '#bae6fd' : sh);
       const shirtM = new THREE.MeshStandardMaterial({ roughness: 0.85, map: tex(256, 256, (g, w, h) => {
-        if (sh === 'stripes') { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#7dd3fc' : '#ffffff'; g.fillRect(k * 32, 0, 32, h); } } else { g.fillStyle = sh; g.fillRect(0, 0, w, h); }
+        const stc = CLUB && CLUBS.get(code).st;   // 🛡️ a striped club shirt
+        if (sh === 'stripes') { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#7dd3fc' : '#ffffff'; g.fillRect(k * 32, 0, 32, h); } } else if (stc) { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? trim : sh; g.fillRect(k * 32, 0, 32, h); } } else { g.fillStyle = sh; g.fillRect(0, 0, w, h); }
         g.fillStyle = trim; g.fillRect(0, 0, w, 22);
-        g.fillStyle = sh === 'stripes' ? '#111827' : trim; g.font = 'bold 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String([10, 7, 9, 11, 8, 5, 4, 6, 3, 2][i % 10]), w / 2, h / 2 + 14);
+        if (stc) { g.strokeStyle = '#111111'; g.lineWidth = 10; g.lineJoin = 'round'; g.font = 'bold 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(String([10, 7, 9, 11, 8, 5, 4, 6, 3, 2][i % 10]), w / 2, h / 2 + 14); }
+        g.fillStyle = stc ? '#ffffff' : sh === 'stripes' ? '#111827' : trim; g.font = 'bold 120px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String([10, 7, 9, 11, 8, 5, 4, 6, 3, 2][i % 10]), w / 2, h / 2 + 14);
       }) });
       const leg = (sx) => { const g = new THREE.Group(); g.position.set(sx, 1.0, 0);
         const a = box(0.36, 0.62, 0.38, std(sk)); a.position.y = -0.31; g.add(a);
@@ -1040,12 +1069,12 @@ async function main() {
 
   /* ---------- the menu ---------- */
   const menu = $('menu'), teamsEl = $('teams'), winEl = $('win');
-  const sorted = [...POPULAR.filter((c) => idx.has(c)), ...C.map((c) => c.code).filter((c) => !POPULAR.includes(c)).sort((a, b) => NAME(a).localeCompare(NAME(b)))];
-  const flagCss = (code) => { const i = idx.get(code), rows = Math.ceil(C.length / info.cols); return `background-size:${info.cols * 30}px ${rows * 22}px;background-position:${-(i % info.cols) * 30}px ${-Math.floor(i / info.cols) * 22}px`; };
-  let saved = DEFAULT;
-  try { const s = JSON.parse(localStorage.getItem(NUMK ? 'fft_numkick' : 'fft_cupkick') || 'null'); if (Array.isArray(s) && s.length >= 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
+  const sorted = CLUB ? C.map((c) => c.code) : [...POPULAR.filter((c) => idx.has(c)), ...C.map((c) => c.code).filter((c) => !POPULAR.includes(c)).sort((a, b) => NAME(a).localeCompare(NAME(b)))];
+  const flagCss = (code) => { if (CLUB) { const c = CLUBS.get(code), im = LOGO.get(code); return im ? `background:#fff url("${im.src}") center/contain no-repeat` : `background:linear-gradient(135deg,${c.c1} 50%,${c.c2} 50%)`; } const i = idx.get(code), rows = Math.ceil(C.length / info.cols); return `background-size:${info.cols * 30}px ${rows * 22}px;background-position:${-(i % info.cols) * 30}px ${-Math.floor(i / info.cols) * 22}px`; };
+  let saved = CLUB ? sorted.slice(0, MAXP) : DEFAULT;
+  try { const s = JSON.parse(localStorage.getItem(NUMK ? 'fft_numkick' : CLUB ? 'fft_clubkick' : 'fft_cupkick') || 'null'); if (Array.isArray(s) && s.length >= 6 && s.every((c) => idx.has(c))) saved = s; } catch (e) { /* ignore */ }
   const selects = [];
-  for (let i = saved.length; i < MAXP; i++) saved = [...saved, DEFAULT.find((c) => !saved.includes(c)) || 'us'];
+  for (let i = saved.length; i < MAXP; i++) saved = [...saved, CLUB ? sorted.find((c) => !saved.includes(c)) || sorted[i % sorted.length] : DEFAULT.find((c) => !saved.includes(c)) || 'us'];
   for (let i = 0; i < MAXP; i++) {
     const l = document.createElement('label'); const f = document.createElement('span'); f.className = 'fl';
     const s = document.createElement('select');
@@ -1232,17 +1261,18 @@ async function main() {
   $('shuffle').addEventListener('click', () => {
     // 🏭 Auto Shorts: countries with many football fans in the USA / Europe / Latin America (where Shorts earn most)
     const FANS = ['us', 'gb', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'br', 'ar', 'mx', 'ca', 'be', 'pl', 'se', 'no', 'hr', 'ch', 'dk', 'uy', 'co', 'jp'];
-    const pool = (AUTO ? FANS.filter((c) => idx.has(c)) : sorted.slice(0, 40)).sort(() => Math.random() - 0.5), pick = [];
+    const pool = (CLUB ? [...sorted] : AUTO ? FANS.filter((c) => idx.has(c)) : sorted.slice(0, 40)).sort(() => Math.random() - 0.5), pick = [];
+    while (CLUB && pool.length < MAXP) pool.push(sorted[pool.length % sorted.length]);   // fewer clubs than players: some come twice
     for (const c of pool) { if (pick.length >= MAXP) break; if (!pick.includes(c)) pick.push(c); }
     selects.forEach((s, i) => { s.value = pick[i]; s.dispatchEvent(new Event('change')); });
   });
   const mv = setupMyVoice({ game: 'cupkick', after: $('snd').closest('label'), stage });
   vr = voiceRun(mv, snd);
   const metaBox = setupMeta();
-  const metaInfo = () => (play && lastCodes ? { kind: NUMK ? 'number' : 'country', names: lastCodes.map((c) => DISP(c)), emojis: lastCodes.map((c) => (NUMK ? '🔢' : flagEmoji(c))), winner: DISP(lastCodes[play.winner]) + (play.second !== undefined ? ' & ' + DISP(lastCodes[play.second]) : ''), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
+  const metaInfo = () => (play && lastCodes ? { kind: NUMK ? 'number' : CLUB ? 'club' : 'country', names: lastCodes.map((c) => DISP(c)), emojis: lastCodes.map((c) => (NUMK ? '🔢' : CLUB ? '⚽' : flagEmoji(c))), winner: DISP(lastCodes[play.winner]) + (play.second !== undefined ? ' & ' + DISP(lastCodes[play.second]) : ''), level: ctl().mess, secs: endT + (LOOP ? 0.6 : 1.3), loop: LOOP } : null);
   let lastCodes = null, snapDone = false;
   rec = setupRecorder({
-    game: 'cupkick', ratio: () => [RAT.w, RAT.h], renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
+    game: CLUB ? 'clubkick' : 'cupkick', ratio: () => [RAT.w, RAT.h], renderer, canvas, stage, words, sub: () => mv.subNow(), Sound, snd, fit, after: $('snd').closest('label'),
     cssUrl: document.querySelector('link[href*="cupkick.css"]').href,
     loop: () => LOOP,
     // 📝 after a recording: titles, description and a thumbnail from the moment just before the cup is hit
@@ -1267,7 +1297,7 @@ async function main() {
     const codes = selects.slice(0, NP).map((s) => s.value);
     lastCodes = codes; snapDone = false;
     if (new Set(codes).size !== codes.length) { $('answer').textContent = `⚠️ Pick ${NP} different countries.`; return; }
-    try { localStorage.setItem(NUMK ? 'fft_numkick' : 'fft_cupkick', JSON.stringify(selects.map((s) => s.value))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(NUMK ? 'fft_numkick' : CLUB ? 'fft_clubkick' : 'fft_cupkick', JSON.stringify(selects.map((s) => s.value))); } catch (e) { /* ignore */ }
     snd.on = $('snd').checked; snd.start();
     LOOP = $('loop').checked; vt = 0;
     newLook();   // 🎲 a new stadium / new ball colours when chosen
@@ -1300,7 +1330,7 @@ main();
 /* ---------------------------------------------------------------- the phone app (install on the home screen, opens full screen) */
 (() => {
   const btn = $('install'), help = $('apphelp');
-  if (!HERO && 'serviceWorker' in navigator) navigator.serviceWorker.register('/cupkick/sw.js', { scope: '/cupkick/' }).catch(() => {});
+  if (!HERO && !CLUB && 'serviceWorker' in navigator) navigator.serviceWorker.register('/cupkick/sw.js', { scope: '/cupkick/' }).catch(() => {});
   const inApp = matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (inApp) { help.textContent = '✅ Running as the Cup Kick app (full screen).'; return; }
   let ask = null;

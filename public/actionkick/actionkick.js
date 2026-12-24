@@ -335,7 +335,7 @@ async function main() {
         + '<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="snapSh" style="width:auto;margin:0"> with shadow</label>'
         + '<span id="snapMsg" style="font-size:13px;font-weight:700;color:#ffd43b;flex-basis:100%"></span>';
       btns.after(box);
-      const FOLDER = { cupkick: ['cup-kick', 'Cup Kick'], herokick: ['hero-kick', 'Hero Kick'], numkick: ['number-kick', 'Number Kick'], actionkick: ['action-kick', 'Action Kick'], playerkick: ['player-kick', 'Player Kick'] }[GAME] || [GAME, GAME];
+      const FOLDER = { cupkick: ['cup-kick', 'Cup Kick'], herokick: ['hero-kick', 'Hero Kick'], numkick: ['number-kick', 'Number Kick'], clubkick: ['club-kick', 'Club Kick'], actionkick: ['action-kick', 'Action Kick'], playerkick: ['player-kick', 'Player Kick'] }[GAME] || [GAME, GAME];
       box.querySelector('#snapBtn').addEventListener('click', async (e) => {
         e.stopPropagation(); const m = box.querySelector('#snapMsg'); m.textContent = '📸 …';
         const url = snapPNG(box.querySelector('#snapSh').checked), name = `${GAME}_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;

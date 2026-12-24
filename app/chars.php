@@ -2,7 +2,7 @@
 // 🧍 Characters: your own 3D characters (Blender / Blockbench → .glb / .gltf) for the games.
 // Files live in DATA_DIR/chars; the games read them through /api/charfile.php and /api/chars.php.
 
-const CH_GAMES = ['cupkick' => 'Cup Kick', 'herokick' => 'Hero Kick', 'numkick' => 'Number Kick', 'playerkick' => 'Player Kick', 'actionkick' => 'Action Kick'];
+const CH_GAMES = ['cupkick' => 'Cup Kick', 'herokick' => 'Hero Kick', 'numkick' => 'Number Kick', 'clubkick' => 'Club Kick', 'playerkick' => 'Player Kick', 'actionkick' => 'Action Kick'];
 
 function ch_dir(string $sub = ''): string
 {

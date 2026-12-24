@@ -9,6 +9,7 @@ function tg_games(): array
         'cupkick'    => ['Cup Kick',    'country flag balls',                     ['flag', 'country', 'ball'],   'Which country'],
         'herokick'   => ['Hero Kick',   'cartoon heroes holding country flags',   ['hero', 'flag', 'country'],   'Which country'],
         'numkick'    => ['Number Kick', 'players with a big number on the shirt', ['number', 'player', 'shirt'], 'Which number'],
+        'clubkick'   => ['Club Kick',   'football club players in their club colours', ['club', 'team', 'football'], 'Which club'],
         'actionkick' => ['Action Kick', 'players holding SUBSCRIBE / LIKE / COMMENT / SHARE / SAVE / BELL signs', ['sign', 'player', 'ball'], 'Which sign'],
         'playerkick' => ['Player Kick', 'famous football players',                ['player', 'legend', 'star'],  'Which player'],
     ];
@@ -26,7 +27,7 @@ function tg_tags(string $game, ?array $c = null): array
     foreach (preg_split('/[\s,]+/u', (string) $c['tags']) as $t) { $t = preg_replace('/[^\p{L}\p{N}_]/u', '', $t); if ($t !== '') $own[] = '#' . $t; }
     $auto = [];
     if ($c['autotag']) {
-        $per = ['cupkick' => ['#flags', '#countries', '#worldcup'], 'herokick' => ['#flags', '#countries', '#gaming'], 'numkick' => ['#numbers', '#luckynumber', '#gaming'],
+        $per = ['cupkick' => ['#flags', '#countries', '#worldcup'], 'herokick' => ['#flags', '#countries', '#gaming'], 'numkick' => ['#numbers', '#luckynumber', '#gaming'], 'clubkick' => ['#footballclub', '#clubs', '#soccer'],
                 'actionkick' => ['#subscribe', '#gaming', '#fun'], 'playerkick' => ['#footballplayers', '#soccerplayer', '#legends']][$game] ?? ['#gaming'];
         $auto = array_merge(['#shorts', '#football', '#challenge'], $per, ['#puzzle', '#guess', '#soccer', '#viral']);
     }
@@ -40,7 +41,7 @@ function tg_desc(string $game, string $title, ?array $c = null): string
 {
     $c = $c ?? tg_cfg();
     $g = tg_games()[$game] ?? tg_games()['cupkick'];
-    $q = ['cupkick' => 'Which country', 'herokick' => 'Which country', 'numkick' => 'Which number', 'actionkick' => 'Which sign', 'playerkick' => 'Which player'][$game] ?? 'Which one';
+    $q = ['cupkick' => 'Which country', 'herokick' => 'Which country', 'numkick' => 'Which number', 'clubkick' => 'Which club', 'actionkick' => 'Which sign', 'playerkick' => 'Which player'][$game] ?? 'Which one';
     $A = ["{$g[1]} kick their balls at the golden trophy — only ONE ball touches it! {$q} will it be?",
           "One golden cup, many balls, only ONE hits it. {$q} wins this football puzzle?",
           "Watch closely: {$g[1]} race their balls to the golden cup. Only one makes it — " . lcfirst($q) . "?"];
@@ -53,7 +54,7 @@ function tg_desc(string $game, string $title, ?array $c = null): string
 /** short titles (1–3 words): word mixes, so there are hundreds per game (the AI makes them endless) */
 function tg_short(string $game, int $n, array $skip): array
 {
-    $W = ['cupkick' => ['Country', 'Flag'], 'herokick' => ['Hero', 'Flag'], 'numkick' => ['Number', 'Lucky Number'], 'actionkick' => ['Sign', 'Button'], 'playerkick' => ['Player', 'Legend']][$game] ?? ['Shot', 'Move'];
+    $W = ['cupkick' => ['Country', 'Flag'], 'herokick' => ['Hero', 'Flag'], 'numkick' => ['Number', 'Lucky Number'], 'clubkick' => ['Club', 'Team'], 'actionkick' => ['Sign', 'Button'], 'playerkick' => ['Player', 'Legend']][$game] ?? ['Shot', 'Move'];
     $fixed = ['99% Guess Wrong', 'Impossible To Guess', 'Don\'t Blink', 'Watch Closely', 'Nobody Saw This', 'Genius Test', 'Pick One Fast', 'Wait For It', 'Only 1% Know',
               'Eyes On Cup', 'Guess The Winner', 'No Way!', 'Trust Me', 'Last Second Twist', 'Can You Guess?', 'Choose Wisely', 'Too Close!', 'Lucky Or Smart?', 'You Lose',
               'Prove Me Wrong', 'Blink And Miss', 'Comment Your Pick', 'One Will Win', 'Who Wins?', 'Hardest Level', 'Brain Test', 'Final Kick'];

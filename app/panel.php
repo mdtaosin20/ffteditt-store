@@ -112,6 +112,11 @@ function games_list(): array
                     'tags' => ['football', 'numbers', 'arcade'], 'thumb' => '/assets/site/numkick.jpg',
                     'desc' => 'Number Buddies with a big number on the shirt kick their balls at the cup — only one touches it.',
                     'autoplay' => true, 'pace' => 'normal', 'detail' => '3D · Number Buddies (numbers only) · for short videos (not for 24/7 lives)'],
+        'clubkick' => ['id' => 16, 'key' => 'clubkick', 'name' => 'Club Kick', 'url' => '/clubkick/', 'settings' => '/clubkick/',
+                    'title' => 'Club Kick · Which Club Touches the Cup?', 'category' => 'football',
+                    'tags' => ['football', 'clubs', 'arcade'], 'thumb' => '/assets/site/clubkick.jpg',
+                    'desc' => 'Cup Kick with football clubs: players in their club colours (and your club logos) kick their balls at the cup — only one touches it.',
+                    'autoplay' => true, 'pace' => 'normal', 'detail' => '3D · clubs (kit colours + your logos) · for short videos (not for 24/7 lives)'],
         'bgtool' => ['id' => 15, 'key' => 'bgtool', 'name' => 'Background Remover', 'url' => '/bgtool/', 'settings' => '/bgtool/',
                     'title' => 'Background Remover · FFTEdit Tools', 'category' => 'tools',
                     'tags' => ['tools'], 'thumb' => '/assets/site/bgtool.jpg',
@@ -162,6 +167,7 @@ function game_of_url(string $url): string
     if (preg_match('#/actionkick/?(\?|$)#', $path)) return 'actionkick';
     if (preg_match('#/playerkick/?(\?|$)#', $path)) return 'playerkick';
     if (preg_match('#/numkick/?(\?|$)#', $path)) return 'numkick';
+    if (preg_match('#/clubkick/?(\?|$)#', $path)) return 'clubkick';
     if (preg_match('#/bgtool/?(\?|$)#', $path)) return 'bgtool';
     if (preg_match('#/herokick/?(\?|$)#', $path)) return 'herokick';
     if (preg_match('#/snake/?(\?|$)#', $path)) return 'snake';
