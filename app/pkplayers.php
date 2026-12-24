@@ -9,16 +9,43 @@ function pk_dir(string $sub = ''): string
     return $d;
 }
 
+const PK_DV = 2;   // the version of the start list (2 = + 12 legends and stars); a saved list gets the new ones once
+
+/** players added to the start list later: they go once into a list that was already saved (not again if deleted after) */
+function pk_new_players(): array
+{
+    return [
+        ['id' => 'beckham', 'name' => 'BECKHAM', 'c' => 'gb', 'n' => 7],
+        ['id' => 'ronaldinho', 'name' => 'RONALDINHO', 'c' => 'br', 'n' => 10],
+        ['id' => 'benzema', 'name' => 'BENZEMA', 'c' => 'fr', 'n' => 9],
+        ['id' => 'ramos', 'name' => 'RAMOS', 'c' => 'es', 'n' => 4],
+        ['id' => 'marcelo', 'name' => 'MARCELO', 'c' => 'br', 'n' => 12],
+        ['id' => 'james', 'name' => 'JAMES', 'c' => 'co', 'n' => 10],
+        ['id' => 'pogba', 'name' => 'POGBA', 'c' => 'fr', 'n' => 6],
+        ['id' => 'dybala', 'name' => 'DYBALA', 'c' => 'ar', 'n' => 21],
+        ['id' => 'suarez', 'name' => 'SUÁREZ', 'c' => 'uy', 'n' => 9],
+        ['id' => 'ibrahimovic', 'name' => 'IBRAHIMOVIĆ', 'c' => 'se', 'n' => 10],
+        ['id' => 'arda', 'name' => 'ARDA GÜLER', 'c' => 'tr', 'n' => 15],
+        ['id' => 'doue', 'name' => 'DOUÉ', 'c' => 'fr', 'n' => 14],
+    ];
+}
+
 function pk_load(): array
 {
     $d = json_decode((string) @file_get_contents(pk_dir() . '/players.json'), true);
-    return ['roster' => is_array($d['roster'] ?? null) ? $d['roster'] : null, 'photos' => is_array($d['photos'] ?? null) ? $d['photos'] : []];
+    $r = is_array($d['roster'] ?? null) ? $d['roster'] : null;
+    if ($r && (int) ($d['dv'] ?? 1) < PK_DV) {
+        $norm = fn ($t) => preg_replace('/[^a-z0-9]/', '', strtolower(iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', (string) $t) ?: (string) $t));
+        $ids = array_flip(array_column($r, 'id')); $names = array_flip(array_map($norm, array_column($r, 'name')));
+        foreach (pk_new_players() as $p) if (!isset($ids[$p['id']]) && !isset($names[$norm($p['name'])])) $r[] = $p;   // (not twice if the owner already added him by hand)
+    }
+    return ['roster' => $r, 'photos' => is_array($d['photos'] ?? null) ? $d['photos'] : []];
 }
 
 function pk_save(array $d): void
 {
     $f = pk_dir() . '/players.json';
-    file_put_contents($f . '.tmp', json_encode(['roster' => $d['roster'], 'photos' => (object) $d['photos']], JSON_UNESCAPED_UNICODE), LOCK_EX);
+    file_put_contents($f . '.tmp', json_encode(['dv' => PK_DV, 'roster' => $d['roster'], 'photos' => (object) $d['photos']], JSON_UNESCAPED_UNICODE), LOCK_EX);
     @rename($f . '.tmp', $f);
 }
 

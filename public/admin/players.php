@@ -65,7 +65,7 @@ page_start('Players & photos', 'players', $admin);
 <div class="pk-gen" id="pkGen" hidden><div id="pkGenIn"></div></div>
 
 <script type="module">
-import { PLAYERS } from '/playerkick/players.js?v=2';
+import { PLAYERS } from '/playerkick/players.js?v=3';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SRV = <?= json_encode(['roster' => $d['roster'], 'photos' => (object) array_map(fn ($p) => ['v' => (int) $p['v'], 'ai' => !empty($p['ai'])], $d['photos'])], JSON_UNESCAPED_UNICODE) ?>;

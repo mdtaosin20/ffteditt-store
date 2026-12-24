@@ -11,7 +11,7 @@ import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
 import { makeGrass } from '/game/grass.js?v=1';
-import { PLAYERS, DEFAULT_SIX } from '/playerkick/players.js?v=2';
+import { PLAYERS, DEFAULT_SIX } from '/playerkick/players.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const DT = 1 / 120;
@@ -1398,6 +1398,12 @@ async function main() {
       const exact = roster.filter((p) => norm(p.id) === k || norm(p.name) === k); if (exact.length === 1) return exact[0].id;
       const one = (arr) => { const u = [...new Set(arr.map((p) => p.id))]; return u.length === 1 ? u[0] : ''; };
       const full = roster.filter((p) => { const n = norm(p.name); return (n.length >= 4 && k.includes(n)) || (k.length >= 4 && n.startsWith(k)) || (norm(p.id).length >= 4 && k.includes(norm(p.id))); });
+      if (full.length > 1) {   // more than one name inside it ("James Rodríguez" has RODRI, "Ibrahimović" has BRAHIM): a whole word wins
+        const w = String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), whole = new Set(w);
+        for (let i = 0; i + 1 < w.length; i++) { whole.add(w[i] + w[i + 1]); if (i + 2 < w.length) whole.add(w[i] + w[i + 1] + w[i + 2]); }
+        const strong = full.filter((p) => whole.has(norm(p.name)) || whole.has(norm(p.id)));
+        if (strong.length) return one(strong);
+      }
       if (full.length) return one(full);
       const sur = roster.filter((p) => { const w = p.name.split(/[\s.]+/).filter((x) => norm(x).length >= 4).pop(); return w && k.includes(norm(w)); });
       return one(sur);
