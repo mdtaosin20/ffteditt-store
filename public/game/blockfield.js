@@ -51,5 +51,57 @@
     }
     cache[key] = c; return c;
   }
-  window.FFT_BLOCK = { list: Object.keys(B), info: B, tile: tile };
+  // a small picture of a field in perspective (for the field picker); '' = the normal striped grass
+  function thumb(kind, w, h) {
+    var c = document.createElement('canvas'), S = 2; c.width = w * S; c.height = h * S; var g = c.getContext('2d'); g.scale(S, S);
+    var T = kind ? tile(kind, 256) : null, y = 0, rh = 3, row = 0;
+    g.fillStyle = kind ? B[kind].base : '#55b553'; g.fillRect(0, 0, w, h);
+    while (y < h) {
+      if (T) { var tw = 8 * rh * 1.25, sy = (row % 8) * 32, x0 = w / 2 - Math.ceil(w / 2 / tw) * tw; for (var x = x0; x < w; x += tw) g.drawImage(T, 0, sy, 256, 32, x, y, tw + 0.5, rh + 0.5); }
+      else { g.fillStyle = Math.floor(row / 3) % 2 ? '#5fbf5d' : '#4fae4d'; g.fillRect(0, y, w, rh + 0.5); }
+      y += rh; rh *= 1.09; row++;
+    }
+    if (!kind) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.beginPath(); g.ellipse(w / 2, h * 0.62, w * 0.36, h * 0.2, 0, 0, Math.PI * 2); g.stroke(); }
+    return c;
+  }
+  // 🟩 the field picker: a button with the chosen field's picture; tap it → all fields as pictures; tap one → it is used.
+  // It drives the game's own (hidden) <select id="blockField">, so every game keeps its own saving and switching.
+  function picker(sel) {
+    if (!sel || sel.dataset.picker) return; sel.dataset.picker = '1'; sel.style.display = 'none';
+    var lab = sel.closest('label'); if (lab && lab.firstElementChild) lab.firstElementChild.textContent = '🟩 Field';
+    var name = function (k) { return k ? B[k].name : '⚽ Normal'; };
+    var btn = document.createElement('button'); btn.type = 'button';
+    btn.style.cssText = 'display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:14px;border:2px solid #ffd43b;background:#16204a;color:#fff;text-align:left;cursor:pointer;margin-top:4px';
+    var draw = function () {
+      btn.innerHTML = '';
+      var im = thumb(sel.value, 120, 76); im.style.cssText = 'width:120px;height:76px;border-radius:9px;flex:none';
+      var t = document.createElement('div'); t.innerHTML = '<div style="font-weight:800;font-size:18px"></div><div style="font-size:13px;color:#9fb0d6;margin-top:4px">tap to change ›</div>';
+      t.firstChild.textContent = name(sel.value); btn.append(im, t);
+    };
+    draw(); sel.after(btn); sel.addEventListener('change', draw);
+    btn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(3,6,20,.78);display:flex;align-items:center;justify-content:center;padding:14px';
+      var box = document.createElement('div');
+      box.style.cssText = 'background:#141b3a;border:1px solid #2a3a6a;border-radius:20px;padding:16px;width:100%;max-width:520px;max-height:92vh;overflow:auto;color:#fff;font-family:inherit';
+      box.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><b style="font-size:20px">Choose the field</b><button type="button" data-x style="background:none;border:0;color:#9fb0d6;font-size:26px;cursor:pointer;line-height:1">✕</button></div><div data-g style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px"></div>';
+      var grid = box.querySelector('[data-g]');
+      [''].concat(Object.keys(B)).forEach(function (k) {
+        var on = sel.value === k, cell = document.createElement('button'); cell.type = 'button';
+        cell.style.cssText = 'position:relative;padding:0;border-radius:12px;border:' + (on ? '4px solid #ffd43b' : '2px solid #2a3a6a') + ';background:#0f1530;color:#fff;cursor:pointer;overflow:hidden';
+        var im = thumb(k, 150, 112); im.style.cssText = 'display:block;width:100%;height:auto';
+        var lb = document.createElement('div'); lb.style.cssText = 'padding:6px 2px;font-weight:700;font-size:14px'; lb.textContent = name(k);
+        cell.append(im, lb);
+        if (on) { var ck = document.createElement('div'); ck.textContent = '✓'; ck.style.cssText = 'position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;background:#ffd43b;color:#141b3a;font-weight:900;display:flex;align-items:center;justify-content:center'; cell.append(ck); }
+        cell.addEventListener('click', function (ev) { ev.stopPropagation(); sel.value = k; sel.dispatchEvent(new Event('change')); ov.remove(); });
+        grid.append(cell);
+      });
+      box.querySelector('[data-x]').addEventListener('click', function (ev) { ev.stopPropagation(); ov.remove(); });
+      ov.addEventListener('click', function (ev) { ev.stopPropagation(); if (ev.target === ov) ov.remove(); });
+      ['pointerdown', 'touchstart', 'mousedown'].forEach(function (t) { ov.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+      ov.append(box); document.body.append(ov);
+    });
+  }
+  window.FFT_BLOCK = { list: Object.keys(B), info: B, tile: tile, thumb: thumb, picker: picker };
 })();

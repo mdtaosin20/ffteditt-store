@@ -588,6 +588,7 @@
     var bf = $('blockField');
     if (window.FFT_BLOCK) bf.innerHTML = '<option value="">Off — the normal field</option>' + window.FFT_BLOCK.list.map(function (k) { return '<option value="' + k + '">' + window.FFT_BLOCK.info[k].name + '</option>'; }).join('');
     bf.value = BLOCK;
+    if (window.FFT_BLOCK && window.FFT_BLOCK.picker) window.FFT_BLOCK.picker(bf);   // 🟩 the field as pictures
     bind('blockField', 'change', function () { BLOCK = bf.value; try { localStorage.setItem('fft_robloxkick_block', BLOCK || '0'); } catch (e) { /* ignore */ } });
   }
   bind('quality', 'change', function () {

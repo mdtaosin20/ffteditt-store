@@ -1319,6 +1319,7 @@ async function main() {
     const bf = $('blockField');
     if (window.FFT_BLOCK) bf.innerHTML = '<option value="">Off — the normal field</option>' + window.FFT_BLOCK.list.map((k) => `<option value="${k}">${window.FFT_BLOCK.info[k].name}</option>`).join('');
     bf.value = BLOCK;
+    if (window.FFT_BLOCK && window.FFT_BLOCK.picker) window.FFT_BLOCK.picker(bf);   // 🟩 the field as pictures
     bf.addEventListener('change', () => { BLOCK = bf.value; try { localStorage.setItem('fft_' + GAME + '_block', BLOCK || '0'); } catch (e) { /* ignore */ } setGround(); });
   }
   $('bcol').addEventListener('change', () => applyBall(true));
