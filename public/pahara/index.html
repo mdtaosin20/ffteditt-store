@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1229">
+<meta name="robots" content="noindex,nofollow">
+<title>FFT Pahara</title>
+<link rel="manifest" href="/pahara/manifest.json">
+<link rel="icon" href="/pahara/icon-192.png">
+<link rel="apple-touch-icon" href="/pahara/icon-192.png">
+<style>
+  :root{--bg:#0b1229;--card:#111a33;--line:#243154;--mut:#9fb0d6;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--y:#ffd24a}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:#e5e9f5;font-family:"Noto Sans Bengali","Hind Siliguri",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .top{padding:calc(14px + env(safe-area-inset-top)) 16px 14px;background:linear-gradient(135deg,#1d4ed8,#0f3d25)}
+  .top h1{margin:0;font-size:22px;display:flex;align-items:center;gap:8px}
+  .top h1 img{width:30px;height:30px;border-radius:8px}
+  .top small{color:#d1fae5;font-size:12.5px}
+  .top .rf{float:right;background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:10px;padding:7px 10px;font-size:14px}
+  .pg{display:none;padding-bottom:10px}.pg.on{display:block}
+  .big{margin:12px;border-radius:16px;padding:14px;display:flex;align-items:center;gap:12px;border:1px solid}
+  .big.ok{background:#0f3d25;border-color:#166534}.big.warn{background:#3d2e0b;border-color:#92400e}.big.bad{background:#4a1418;border-color:#991b1b}
+  .big .e{font-size:36px}.big b{font-size:18px}.big small{display:block;color:#d6e2ff;font-size:12.5px;margin-top:2px}
+  .k{display:flex;gap:8px;margin:0 12px}
+  .k div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center;font-size:11.5px;color:var(--mut)}
+  .k div b{display:block;font-size:19px;color:#fff}
+  .sec{margin:14px 12px 6px;font-size:14px;font-weight:800;color:var(--y)}
+  .card{margin:0 12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 12px}
+  .chk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #1d2747;font-size:13.5px}
+  .chk:last-child{border-bottom:0}
+  .pill{font-size:11.5px;padding:3px 9px;border-radius:999px;font-weight:700;white-space:nowrap}
+  .p-ok{background:#0f3d25;color:var(--ok)}.p-warn{background:#4a3410;color:var(--warn)}.p-bad{background:#4a1418;color:var(--bad)}
+  .al{margin:6px 12px;background:var(--card);border-radius:12px;padding:9px 11px;font-size:13px;line-height:1.5;border-left:4px solid #64748b;white-space:pre-line}
+  .al.bad,.al.down{border-color:#ef4444}.al.warn{border-color:#f59e0b}.al.ok{border-color:#22c55e}.al.report{border-color:#3b82f6}.al.test{border-color:#a855f7}
+  .al b{display:block;font-size:13.5px}.al .t{float:right;color:#7f8db0;font-size:11px;margin-left:8px}
+  .empty{color:var(--mut);text-align:center;padding:24px 12px;font-size:14px}
+  .nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0d1530;border-top:1px solid var(--line);padding:8px 0 calc(10px + env(safe-area-inset-bottom));z-index:5}
+  .nav button{flex:1;background:none;border:0;color:var(--mut);font:inherit;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px}
+  .nav button span{font-size:20px}.nav button.on{color:var(--y);font-weight:800}
+  .nav .dot{position:relative}.nav .dot i{position:absolute;top:-2px;right:-8px;background:#ef4444;color:#fff;font-style:normal;font-size:10px;border-radius:999px;padding:0 5px;font-weight:800}
+  .btn{display:block;width:calc(100% - 24px);margin:8px 12px;padding:12px;border-radius:12px;border:0;font:inherit;font-weight:800;font-size:15px;color:#fff;background:#2563eb}
+  .btn.g{background:#1e2a4a;border:1px solid #33406a}.btn.r{background:#7f1d1d}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #1d2747;font-size:14px;gap:10px}
+  .row:last-child{border-bottom:0}
+  .sw{appearance:none;width:44px;height:26px;border-radius:999px;background:#334155;position:relative;flex:none;transition:.2s}
+  .sw:checked{background:#22c55e}.sw:after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}.sw:checked:after{left:21px}
+  input[type=time]{background:#0b1229;border:1px solid #2b3a66;border-radius:10px;padding:7px 9px;color:#e5e9f5;font:inherit}
+  .note{margin:8px 12px;color:var(--mut);font-size:12.5px;line-height:1.5}
+  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1e293b;border:1px solid #334155;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:9;display:none;max-width:90%;text-align:center}
+  .connect{padding:30px 20px;text-align:center}.connect img{width:96px;height:96px;border-radius:22px}.connect h2{margin:14px 0 6px}.connect p{color:var(--mut);line-height:1.6;font-size:14.5px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script src="/pahara/app.js?v=1"></script>
+</body>
+</html>

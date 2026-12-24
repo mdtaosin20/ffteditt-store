@@ -45,6 +45,7 @@ require APP_DIR . '/zstats.php';
 require APP_DIR . '/vinsight.php';
 require APP_DIR . '/imggen.php';
 require APP_DIR . '/pkplayers.php';
+require APP_DIR . '/pahara.php';
 require APP_DIR . '/chars.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';

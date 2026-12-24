@@ -8,6 +8,7 @@ $log = bp_tick(60);
 $log = array_merge($log, gb_tick(50));
 $log = array_merge($log, ag_watch());
 $log = array_merge($log, zc_tick());
+if (function_exists('ph_tick_count')) ph_tick_count();   // 🛡️ the watchman counts the auto checks
 echo implode("\n", $log) ?: 'ok';
 // 💧 then the comment replies, one by one a minute or so apart (the cron already has its answer)
 ignore_user_abort(true); @set_time_limit(420);
