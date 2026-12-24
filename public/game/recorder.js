@@ -211,10 +211,10 @@ export function setupRecorder(o) {
   const dims = (q) => { const [w0, h0] = SIZES[q], rr = o.ratio ? o.ratio() : null; if (!rr || rr[0] * 16 === rr[1] * 9) return [w0, h0];
     const ev = (x) => 2 * Math.round(x / 2); return rr[0] <= rr[1] ? [w0, ev(w0 * rr[1] / rr[0])] : [ev(w0 * rr[0] / rr[1]), w0]; };
   let bufLow = 0;
-  const begin = (q) => {
+  const begin = (q, ss) => {   // ss: draw the 3D picture bigger than the video, then make it smaller (Perfect only: sharper far players, flags and edges)
     [TW, TH] = dims(q);
-    comp = document.createElement('canvas'); comp.width = TW; comp.height = TH; g = comp.getContext('2d', { alpha: false });
-    const r = o.setSize(TW, TH); bufLow = typeof r === 'number' && r < 0.98 ? r : 0;   // the phone drew a smaller 3D picture than the video
+    comp = document.createElement('canvas'); comp.width = TW; comp.height = TH; g = comp.getContext('2d', { alpha: false }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    const r = o.setSize(TW, TH, !!ss); bufLow = typeof r === 'number' && r < 0.98 ? r : 0;   // the phone drew a smaller 3D picture than the video
     wImg = null; popAt = clock(); wBusy = rasterWords().then(() => { wBusy = null; }); snap = null;
   };
   const end = () => { o.fit(); comp = g = null; vnow = null; wImg = null; };
@@ -257,7 +257,7 @@ export function setupRecorder(o) {
     const msg = pv.q < cfg.q ? `This phone could not make ${SIZE_NAME[cfg.q]}, so it is ${SIZE_NAME[pv.q]}.` : '';
     const wantSound = o.snd.on;
     const pa = wantSound ? await pickAudio() : null;
-    begin(pv.q); await wBusy;
+    begin(pv.q, true); await wBusy;
     ui('perfect');
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({ target, fastStart: 'in-memory', firstTimestampBehavior: 'offset', video: { codec: pv.mux, width: TW, height: TH, frameRate: fps }, ...(pa ? { audio: { codec: pa.mux, numberOfChannels: 2, sampleRate: 48000 } } : {}) });
