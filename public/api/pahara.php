@@ -21,8 +21,18 @@ if ($who === 'vps') {
         $since = (int) ($_GET['since'] ?? 0);
         $ev = array_values(array_filter($s['events'], fn ($e) => $e['id'] > $since && $e['push']));
         $out(['ok' => true, 'last' => $s['next'] - 1, 'events' => $since ? $ev : [],   // the very first poll only learns where the list is (no flood of old alerts)
-            'subs' => array_values(ph_subs()), 'cron' => 'https://' . bp_host() . '/api/bptick.php?k=' . bp_token(), 'app' => 'https://' . bp_host() . '/pahara/']);
+            'subs' => array_values(ph_subs()), 'cron' => 'https://' . bp_host() . '/api/bptick.php?k=' . bp_token(), 'app' => 'https://' . bp_host() . '/pahara/',
+            'job' => ph_frame_job(), 'drip' => function_exists('zc_drip_left') ? zc_drip_left() : 0]);
     }
+    if ($do === 'frames') $out(ph_frames_in($in));   // 🎞️ the frames the VPS cut
+    if ($do === 'drip') $out(zc_drip_one());          // 💬 one queued reply, now
+    if ($do === 'backup') {                            // 💾 the nightly backup (a zip, streamed)
+        @set_time_limit(300); $f = ph_backup_zip();
+        if (!$f) { http_response_code(500); $out(['error' => 'zip failed']); }
+        header('Content-Type: application/zip'); header('Content-Length: ' . filesize($f)); header('Content-Disposition: attachment; filename="ffteditt-' . date('Y-m-d') . '.zip"');
+        readfile($f); @unlink($f); exit;
+    }
+    if ($do === 'backup_done') { setting_set('ph_backup', json_encode(['at' => time(), 'size' => (int) ($in['size'] ?? 0), 'kept' => (int) ($in['kept'] ?? 0)])); $out(['ok' => true]); }
     if ($do === 'unsub') { ph_sub_del((string) ($in['endpoint'] ?? '')); $out(['ok' => true]); }
     $out(['error' => 'unknown']);
 }

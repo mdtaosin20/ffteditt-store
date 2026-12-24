@@ -59,7 +59,8 @@ page_start('Pahara', 'pahara', $admin);
   <div class="ph-cmd"><code id="phCmd"><?= e($cmd) ?></code><button class="ph-btn" type="button" onclick="phCopy('phCmd', this)">📋 কপি</button></div>
   <p class="ph-n">⚠️ এই লাইনে VPS-এর গোপন key আছে — কাউকে দিও না, চ্যাটেও না। ভুল করে কোথাও চলে গেলে নিচের বাটনে নতুন key বানাও, তারপর নতুন লাইনটা VPS-এ আবার চালাও (পুরনোটা কাজ করা বন্ধ করবে)।</p>
   <form method="post" onsubmit="return confirm('নতুন VPS key বানাব? পুরনো key আর কাজ করবে না — নতুন লাইনটা VPS-এ আবার চালাতে হবে।')"><?= csrf_field() ?><input type="hidden" name="a" value="newvps"><button class="ph-btn g">🔁 নতুন VPS key</button></form>
-  <p class="ph-n">VPS চালু হলে ওয়েবসাইটের অটো চেক <b>প্রতি মিনিটে</b> চলবে (cPanel-এর ১০ মিনিটের cron-টা যেমন আছে থাকুক — ব্যাকআপ হিসেবে)।</p>
+  <p class="ph-n">VPS চালু থাকলে যা করে: ⏱ অটো চেক <b>প্রতি মিনিটে</b> · 🎞️ নতুন ভিডিওর ছবি কাটা (হোস্টিংয়ে ffmpeg লাগে না) · 💬 কমেন্টের রিপ্লাই একটা একটা করে পাঠানো · 💾 প্রতি রাত ৩:৩০ AM-এ ব্যাকআপ (শেষ ৭টা থাকে) · 🔴 সাইট বন্ধ হলে জানানো। VPS বন্ধ থাকলে এগুলো আগের মতো হোস্টিং নিজেই করে। cPanel-এর ১০ মিনিটের cron-টা যেমন আছে থাকুক — ব্যাকআপ হিসেবে।</p>
+  <p class="ph-n">⚠️ আগে একবার ইনস্টল করে থাকলে, নতুন কাজগুলোর জন্য উপরের লাইনটা VPS-এ <b>আরেকবার চালাও</b> (key বদলায় না, শুধু প্রোগ্রাম নতুন হয়)।</p>
 </div>
 
 <div class="ph-c" id="app">

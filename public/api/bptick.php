@@ -13,4 +13,4 @@ echo implode("\n", $log) ?: 'ok';
 // 💧 then the comment replies, one by one a minute or so apart (the cron already has its answer)
 ignore_user_abort(true); @set_time_limit(420);
 if (function_exists('litespeed_finish_request')) litespeed_finish_request(); elseif (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else flush();
-zc_drip(150);
+if (!(function_exists('ph_vps_active') && ph_vps_active())) zc_drip(150);   // with the VPS on, the VPS sends them one by one (nothing waits here)

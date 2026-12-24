@@ -759,7 +759,7 @@ function bp_tick(int $budget = 40): array
         // 👀 look at the video right away (frames from the browser or the server) — so your agent knows what is in it long before the title is written
         if ($v['status'] === 'new' && empty($v['seen']) && empty($v['seen_try']) && bp_ai_ok() && time() - $t0 < $budget - 15) {
             $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
-            $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] ? bp_server_frames($v) : []);
+            $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && !(function_exists('ph_wait_frames') && ph_wait_frames($v)) ? bp_server_frames($v) : []);   // 🖥️ the VPS cuts them (the hosting waits up to 30 min)
             if ($jp) { if (!is_file($ff)) file_put_contents($ff, json_encode($jp)); $v['seen_try'] = time(); if (bp_describe($v, $jp)) $log[] = "👀 {$v['name']}: " . mb_substr($v['seen'], 0, 60); }
         }
         // 2) title + description — written only 5 hours before its time, so it uses the newest learning (what is going viral now)

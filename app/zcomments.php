@@ -169,6 +169,25 @@ function zc_drip(int $budget = 150): array
     return $log;
 }
 
+/** 💧 ONE queued auto reply, right now (the VPS calls this 45-100 s apart, so no PHP process waits on the hosting) */
+function zc_drip_one(): array
+{
+    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || zn_key() === '') return ['sent' => false, 'left' => 0];
+    if ((int) (setting_get('zc_drip_until') ?? 0) > time()) return ['sent' => false, 'left' => 1, 'busy' => true];   // the old way is still sending
+    $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) return ['sent' => false, 'left' => 0, 'limit' => true];
+    $q = []; foreach ($l as $i => $x) if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH) $q[] = $i;
+    if (!$q) return ['sent' => false, 'left' => 0];
+    $k = $q[0]; $e = zc_send($l[$k]); if ($e === null) unset($l[$k]['auto']);
+    zc_save($l);
+    return ['sent' => $e === null, 'left' => count($q) - 1, 'err' => $e];
+}
+function zc_drip_left(): int
+{
+    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto') return 0;
+    $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) return 0;
+    return count(array_filter($l, fn ($x) => $x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH));
+}
+
 /** ↩️ sends one reply through Zernio; null = sent, else the error (the item is updated) */
 function zc_send(array &$x): ?string
 {

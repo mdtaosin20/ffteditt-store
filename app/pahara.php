@@ -113,6 +113,11 @@ function ph_checks(): array
     if ($n) $p['files'] = ['lvl' => 'warn', 'short' => ph_bn($n) . 'টা থেকে গেছে', 'title' => '⚠️ পোস্টের পর ফাইল মোছেনি', 'body' => ph_bn($n) . 'টা পোস্ট হওয়া ভিডিওর ফাইল এখনো সার্ভারে আছে।'];
     $add('files', '🗑 পোস্টের পর ফাইল মুছেছে', $p);
 
+    // 8) the nightly backup on the VPS
+    $p = []; $b = json_decode((string) (setting_get('ph_backup') ?? ''), true);
+    if (is_array($b) && $now - (int) $b['at'] > 30 * 3600) $p['backup'] = ['lvl' => 'warn', 'short' => 'হয়নি', 'title' => '⚠️ রাতের ব্যাকআপ হয়নি', 'body' => 'শেষ ব্যাকআপ ' . ph_hours(($now - (int) $b['at']) / 3600) . ' আগে। VPS চালু আছে কিনা দেখো।'];
+    $add('backup', '💾 রাতের ব্যাকআপ (VPS-এ)' . (is_array($b) ? ' — শেষ: ' . date('j M, g:i A', (int) $b['at']) : ' — প্রথমটা আজ রাতে'), $p);
+
     // 7) AI spending is normal
     $p = []; $today = function_exists('ag_use') ? (float) ag_use()['usd'] : 0.0;
     $h = function_exists('ag_load') ? ag_load('costs') : []; $past = [];
@@ -182,3 +187,78 @@ function ph_sub_add(array $sub): bool
     return true;
 }
 function ph_sub_del(string $ep): void { $l = ph_subs(); unset($l[md5($ep)]); gb_store('ph_subs', $l); }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🖥️ jobs the VPS does so the hosting does not have to (only while the VPS answers; otherwise the hosting does them as before)
+
+/** the VPS asked within the last 5 minutes */
+function ph_vps_active(): bool { return time() - (int) (setting_get('ph_vps_seen') ?? 0) < 300; }
+
+/** 🎞️ 1) the next video whose frames the VPS should cut (3 for the AI's title + 8 small ones for Video Insights) */
+function ph_frame_job(): ?array
+{
+    if (!function_exists('bp_list')) return null;
+    $c = bp_cfg(); $claim = gb_load('ph_claims', []); $now = time();
+    foreach ($claim as $id => $t) if ($t < $now - 86400) unset($claim[$id]);
+    foreach (bp_list() as $v) {
+        if (!preg_match('/^b[a-f0-9]{10}$/', (string) $v['id']) || !empty($v['gone']) || !in_array($v['status'], ['new', 'ready', 'sent'], true) || !is_file(bp_file($v))) continue;
+        $ai = $v['status'] === 'new' && !empty($c['frames']) && empty($v['frames']) && !is_file(bp_dir('frames') . '/' . $v['id'] . '.json');
+        $keep = empty($v['kept']);
+        if (!$ai && !$keep) continue;
+        if (($claim[$v['id']] ?? 0) > $now - 600) continue;   // handed out less than 10 minutes ago
+        $claim[$v['id']] = $now; gb_store('ph_claims', $claim);
+        return ['id' => $v['id'], 'url' => bp_url($v), 'ai' => $ai, 'keep' => $keep, 'size' => (int) ($v['size'] ?? 0)];
+    }
+    gb_store('ph_claims', $claim);
+    return null;
+}
+
+/** has the VPS still not cut this video's frames? (the hosting waits up to 30 minutes for it, then cuts them itself) */
+function ph_wait_frames(array $v): bool
+{
+    return ph_vps_active() && (int) ($v['added'] ?? 0) > time() - 1800;
+}
+
+/** the frames the VPS sends back: saved exactly where the hosting's own ffmpeg would put them */
+function ph_frames_in(array $in): array
+{
+    $id = (string) ($in['id'] ?? ''); if (!preg_match('/^b[a-f0-9]{10}$/', $id)) return ['error' => 'bad id'];
+    $jpg = function ($b) { $d = base64_decode((string) $b, true); return $d !== false && strlen($d) > 500 && strlen($d) < 800000 && substr($d, 0, 3) === "\xFF\xD8\xFF" ? $d : null; };
+    $ai = []; foreach (array_slice((array) ($in['ai'] ?? []), 0, 4) as $b) if ($jpg($b) !== null) $ai[] = (string) $b;
+    $keep = []; foreach (array_slice((array) ($in['keep'] ?? []), 0, 8) as $i => $b) if (($d = $jpg($b)) !== null) $keep[$i] = $d;
+    $dur = round(max(0, min(3600, (float) ($in['dur'] ?? 0))), 1);
+    $done = ['ai' => 0, 'keep' => 0];
+    bp_mutate(function (array $l) use ($id, $ai, $keep, $dur, &$done) {
+        foreach ($l as &$v) if ($v['id'] === $id) {
+            if ($ai && $v['status'] === 'new' && !is_file(bp_dir('frames') . "/{$id}.json")) { file_put_contents(bp_dir('frames') . "/{$id}.json", json_encode($ai), LOCK_EX); $done['ai'] = count($ai); }
+            if ($keep && empty($v['kept']) && function_exists('vi_fdir')) { $dir = vi_fdir($id); foreach ($keep as $i => $d) file_put_contents("{$dir}/{$i}.jpg", $d); $v['kept'] = count($keep); if ($dur > 0) $v['dur'] = $dur; $done['keep'] = count($keep); }
+        }
+        unset($v);
+        return $l;
+    });
+    $claim = gb_load('ph_claims', []); unset($claim[$id]); gb_store('ph_claims', $claim);
+    return ['ok' => true] + $done;
+}
+
+/** 💾 3) the nightly backup for the VPS: the database (a clean copy) + settings, players, agent memory — not the big video files */
+function ph_backup_zip(): ?string
+{
+    if (!class_exists('ZipArchive')) return null;
+    $tmp = sys_get_temp_dir() . '/ph_backup_' . bin2hex(random_bytes(6));
+    $zip = new ZipArchive(); if ($zip->open($tmp . '.zip', ZipArchive::CREATE) !== true) return null;
+    $db = DATA_DIR . '/ffteditt.sqlite';
+    if (is_file($db)) {   // a consistent copy of the database even while it is in use
+        try { $p = new PDO('sqlite:' . $db); $p->exec('VACUUM INTO ' . $p->quote($tmp . '.sqlite')); } catch (Throwable $e) { @copy($db, $tmp . '.sqlite'); }
+        if (is_file($tmp . '.sqlite')) $zip->addFile($tmp . '.sqlite', 'ffteditt.sqlite');
+    }
+    $skipDir = '#/(bpost/(videos|inbox|parts|frames)|bin|tmp|cache|vframes)(/|$)#';
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(DATA_DIR, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $f) {
+        $rel = substr($f->getPathname(), strlen(DATA_DIR) + 1);
+        if (!$f->isFile() || preg_match('/\.sqlite(-\w+)?$/', $rel) || preg_match($skipDir, '/' . $rel) || $f->getSize() > 25 * 1048576) continue;
+        $zip->addFile($f->getPathname(), 'data/' . $rel);
+    }
+    $zip->setArchiveComment('FFTEdit Store backup ' . date('Y-m-d g:i A'));
+    $zip->close(); @unlink($tmp . '.sqlite');
+    return is_file($tmp . '.zip') ? $tmp . '.zip' : null;
+}
