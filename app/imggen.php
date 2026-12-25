@@ -42,6 +42,7 @@ function ig_generate(string $desc, int $n = 3): array
             $u = $j['usage'] ?? []; [$pin, $pout] = IG_PRICE[$m] ?? [5, 30];
             $usd = round(((int) ($u['input_tokens'] ?? 0) * $pin + (int) ($u['output_tokens'] ?? 0) * $pout) / 1e6, 3);
             setting_set('img_spend', (string) round((float) (setting_get('img_spend') ?? 0) + $usd, 3));
+            if (function_exists('cost_note')) cost_note('images', $usd, $m);   // 💵 the AI costs page
             return ['images' => $imgs, 'usd' => $usd, 'model' => $m];
         }
         $last = $code ? "HTTP {$code}" . ($msg !== '' ? ' — ' . mb_substr($msg, 0, 200) : '') : 'no connection to OpenAI';

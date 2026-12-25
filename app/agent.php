@@ -383,7 +383,7 @@ function ag_cost(array $c, int $in, int $out): void
     $b['usd'] += $usd; $b['calls']++; $b['in'] += $in; $b['out'] += $out; $b['model'] = $m; $u['by'][$t] = $b;
     setting_set('ag_use', json_encode($u));
     $h = ag_load('costs'); $d = date('Y-m-d');   // the last 14 days, per job
-    $h[$d][$t] = round(($h[$d][$t] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -14, null, true));
+    $h[$d][$t] = round(($h[$d][$t] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -60, null, true));
 }
 function ag_tag(string $t): void { $GLOBALS['ag_tag'] = $t; }
 

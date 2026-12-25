@@ -281,8 +281,9 @@ function as_call(array $msgs): array
     // cost
     $p = AS_MODELS[$c['model']];
     $u = as_use();
-    $u['usd'] += ((int) ($j['usage']['input_tokens'] ?? 0) * $p['in'] + (int) ($j['usage']['output_tokens'] ?? 0) * $p['out']) / 1e6;
-    $u['calls']++;
+    $usd = ((int) ($j['usage']['input_tokens'] ?? 0) * $p['in'] + (int) ($j['usage']['output_tokens'] ?? 0) * $p['out']) / 1e6;
+    $u['usd'] += $usd; $u['calls']++;
+    if (function_exists('cost_note')) cost_note('assistant', $usd, (string) $c['model']);   // 💵 the AI costs page
     setting_set('as_use', json_encode($u));
     return $j;
 }

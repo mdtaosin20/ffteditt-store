@@ -79,7 +79,7 @@ function zc_ai_call(string $p, string $sys, string $user, int $max): array
         if ($usd > 0 && function_exists('ag_use')) {   // 💵 counted with the agent's costs (and its daily limit)
             $u = ag_use(); $u['usd'] += $usd; $u['calls']++; $b = $u['by']['comments'] ?? ['usd' => 0.0, 'calls' => 0, 'in' => 0, 'out' => 0, 'model' => ''];
             $b['usd'] += $usd; $b['calls']++; $b['model'] = $model; $u['by']['comments'] = $b; setting_set('ag_use', json_encode($u));
-            $h = ag_load('costs'); $d = date('Y-m-d'); $h[$d]['comments'] = round(($h[$d]['comments'] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -14, null, true));
+            $h = ag_load('costs'); $d = date('Y-m-d'); $h[$d]['comments'] = round(($h[$d]['comments'] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -60, null, true));
         }
         return ['text' => $txt, 'usd' => $usd];
     }
