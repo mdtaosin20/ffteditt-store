@@ -304,10 +304,16 @@ function ag_call(array $c, string $system, array $msgs): array
     if ($p === 'anthropic') {
         foreach ($msgs as &$m) if (is_array($m['content'])) foreach ($m['content'] as &$b) if (($b['type'] ?? '') === 'tool_use' && empty($b['input'])) $b['input'] = new stdClass();
         unset($m, $b);
+        // 🧠 cache ("remember for 5 minutes"): the rules + tools, and the talk so far — the next step of the same check reads them at a tiny price
+        $send = $msgs; $li = count($send) - 1;
+        if ($li >= 0) {
+            if (!is_array($send[$li]['content'])) $send[$li]['content'] = [['type' => 'text', 'text' => (string) $send[$li]['content']]];
+            $bi = count($send[$li]['content']) - 1; if ($bi >= 0) $send[$li]['content'][$bi]['cache_control'] = ['type' => 'ephemeral'];
+        }
         [$code, $j, $raw] = yt_http('POST', $P['url'], ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
-            json_encode(['model' => $model, 'max_tokens' => 1500, 'system' => $system, 'tools' => ag_tools(), 'messages' => $msgs], JSON_UNESCAPED_UNICODE), 90);
+            json_encode(['model' => $model, 'max_tokens' => 1500, 'system' => [['type' => 'text', 'text' => $system, 'cache_control' => ['type' => 'ephemeral']]], 'tools' => ag_tools(), 'messages' => $send], JSON_UNESCAPED_UNICODE), 90);
         if ($code !== 200 || !isset($j['content'])) return ['error' => ag_err($code, $j, $raw)];
-        ag_cost($c, (int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0));
+        ag_cost($c, (int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0), (int) ($j['usage']['cache_creation_input_tokens'] ?? 0), (int) ($j['usage']['cache_read_input_tokens'] ?? 0));
         return ['content' => array_values(array_filter($j['content'], fn ($b) => in_array($b['type'] ?? '', ['text', 'tool_use'], true)))];
     }
     // OpenAI-style (ChatGPT, Gemini, DeepSeek)
@@ -372,18 +378,22 @@ function ag_err(int $code, $j, string $raw): string
     if (stripos($m, 'credit') !== false || stripos($m, 'balance') !== false || stripos($m, 'quota') !== false) return 'No credit left on the AI account: ' . mb_substr($m, 0, 140);
     return 'The AI did not answer (' . ($code ?: 'no connection') . ($m ? ': ' . mb_substr($m, 0, 160) : '') . ')';
 }
-function ag_cost(array $c, int $in, int $out): void
+function ag_cost(array $c, int $in, int $out, int $cw = 0, int $cr = 0): void
 {
     $m = ag_model($c);
     $pr = AG_PROVIDERS[$c['provider']]['models'][$m] ?? array_values(AG_PROVIDERS[$c['provider']]['models'])[0];
-    $usd = ($in * $pr[0] + $out * $pr[1]) / 1e6;
-    $u = ag_use(); $u['usd'] += $usd; $u['calls']++;
+    // 🧠 cache: writing = 1.25× the input price, reading = 0.05× (Sonnet / Opus 5.5) or 0.1× (other Claude models)
+    $rr = preg_match('/(sonnet|opus)-5-[56]/', $m) ? 0.05 : 0.1;
+    $usd = ($in * $pr[0] + $cw * $pr[0] * 1.25 + $cr * $pr[0] * $rr + $out * $pr[1]) / 1e6;
+    $saved = max(0.0, (($cw + $cr) * $pr[0] - ($cw * $pr[0] * 1.25 + $cr * $pr[0] * $rr)) / 1e6);   // what the same reading would cost without the cache, minus what it cost
+    $u = ag_use(); $u['usd'] += $usd; $u['calls']++; $u['saved'] = round((float) ($u['saved'] ?? 0) + $saved, 5);
     $t = (string) ($GLOBALS['ag_tag'] ?? 'other');   // 💵 which job spent it
     $b = $u['by'][$t] ?? ['usd' => 0.0, 'calls' => 0, 'in' => 0, 'out' => 0, 'model' => ''];
     $b['usd'] += $usd; $b['calls']++; $b['in'] += $in; $b['out'] += $out; $b['model'] = $m; $u['by'][$t] = $b;
     setting_set('ag_use', json_encode($u));
     $h = ag_load('costs'); $d = date('Y-m-d');   // the last 14 days, per job
     $h[$d][$t] = round(($h[$d][$t] ?? 0) + $usd, 5); ksort($h); ag_store('costs', array_slice($h, -60, null, true));
+    if ($cw || $cr) { $s = ag_load('saved'); $s[$d] = round(($s[$d] ?? 0) + $saved, 5); ksort($s); ag_store('saved', array_slice($s, -60, null, true)); }
 }
 function ag_tag(string $t): void { $GLOBALS['ag_tag'] = $t; }
 
@@ -459,15 +469,16 @@ function ag_watch(bool $force = false): array
         $u = ag_use(); $u['skipped'] = (int) ($u['skipped'] ?? 0) + 1; setting_set('ag_use', json_encode($u));
         return ['🤖 nothing new — check skipped (no cost)'];
     }
-    $strong = $force || $fullDue || $F['big'] || $newVid;
-    if ($strong) setting_set('ag_full_at', (string) time());
+    $strongGap = time() - (int) (setting_get('ag_strong_at') ?? 0) >= 2 * 3600 - 120;   // 💵 the strong (expensive) model at most every 2 hours …
+    $strong = $force || $fullDue || (($F['big'] || $newVid) && ($strongGap || $c['provider'] !== 'anthropic'));   // … the quick check calls it at once if something must be done
+    if ($strong) { setting_set('ag_full_at', (string) time()); setting_set('ag_strong_at', (string) time()); }
     setting_set('ag_fp', json_encode(['fp' => $F['fp'], 'vids' => $F['vids']]));
     $GLOBALS['ag_light'] = !$strong && ($c['provider'] === 'anthropic'); $GLOBALS['ag_escalate'] = false; $GLOBALS['ag_handoff'] = [];
     $need = ag_writes_titles() ? count(ag_titles_waiting()) : 0;
     $msgs = [['role' => 'user', 'content' => 'Scheduled check now. Look at uploads, numbers and comments, act within your permissions, then give the short Bangla summary.' . ($need ? " FIRST: {$need} video(s) wait for YOUR title + description + hashtags (WRITE_ITS_TITLE_NOW)." : '')]];
     $err = ag_loop($msgs, true);
     if (!$err && !empty($GLOBALS['ag_escalate'])) {   // the cheap check found something to decide → the strong model decides
-        $GLOBALS['ag_light'] = false; setting_set('ag_full_at', (string) time());
+        $GLOBALS['ag_light'] = false; setting_set('ag_full_at', (string) time()); setting_set('ag_strong_at', (string) time());
         $seen = ''; $l = end($msgs); foreach ((array) ($l['content'] ?? []) as $b) if (($b['type'] ?? '') === 'text') $seen .= $b['text'];
         $msgs = [['role' => 'user', 'content' => "HANDOFF from the quick check (small model). It saw:\n" . mb_substr(trim($seen), 0, 1200)
             . "\nIt wanted to do (NOT done): " . implode(' | ', (array) ($GLOBALS['ag_handoff'] ?? []))

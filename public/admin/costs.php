@@ -15,6 +15,8 @@ $limit = function_exists('ag_cfg') ? (float) ag_cfg()['daily'] : 0;
 $agToday = function_exists('ag_use') ? (float) ag_use()['usd'] : 0;
 $daysWith = count(array_filter(array_slice($tot, -7), fn ($v) => $v > 0)) ?: 1;
 $month = $sum7 / $daysWith * 30;
+$sv = function_exists('ag_load') ? ag_load('saved') : []; $svToday = (float) ($sv[date('Y-m-d')] ?? 0);
+$sv7 = 0.0; for ($i = 0; $i < 7; $i++) $sv7 += (float) ($sv[date('Y-m-d', strtotime("-{$i} days"))] ?? 0);
 $money = fn ($v) => '$' . number_format((float) $v, $v > 0 && $v < 0.01 ? 4 : 2);
 $lab = fn ($t) => COST_LABEL[$t] ?? [$t, ''];
 $max = max(0.0001, max($tot));
@@ -42,6 +44,7 @@ page_start('AI খরচ (Costs)', 'costs', $admin);
   <div class="co-k">
     <div><span class="co-m">আজ মোট</span><b><?= $money($todayUsd) ?></b><span class="co-m">এজেন্টের সীমা <?= $money($limit) ?>/দিন<?= $limit > 0 ? ' · ব্যবহার ' . min(999, round($agToday / $limit * 100)) . '%' : '' ?></span></div>
     <div><span class="co-m">গত ৭ দিন</span><b><?= $money($sum7) ?></b><span class="co-m">মাসে আনুমানিক <?= $money($month) ?></span></div>
+    <div><span class="co-m">🧠 ক্যাশে বাঁচল আজ</span><b style="color:#4ade80"><?= $money($svToday) ?></b><span class="co-m">গত ৭ দিনে <?= $money($sv7) ?> · মান একই</span></div>
     <div><span class="co-m">গত ১৪ দিন</span><b><?= $money($sum14) ?></b><span class="co-m">দিনে গড়ে <?= $money($sum14 / max(1, count(array_filter($tot)))) ?></span></div>
   </div>
 
