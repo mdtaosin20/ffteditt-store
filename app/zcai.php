@@ -1,12 +1,15 @@
 <?php
 // 💬 Comment replies: free AIs first, then the cheap paid one, then the agent's own AI (Claude).
-// Gemini (free) → Groq (free) → ChatGPT nano (paid, very cheap) → Claude. When a free one says "today's limit is used",
+// Gemini (free) → Groq (free) → OpenRouter free models → NVIDIA (free) → ChatGPT nano on OpenRouter credit → ChatGPT nano (OpenAI) → Claude. When a free one says "today's limit is used",
 // it rests until its day starts again (Gemini: midnight in California, Groq / OpenAI: midnight UTC) and the next one writes.
 // Keys are kept on the website (Comments page) — never in the chat.
 
 const ZC_AI = [
     'gemini' => ['label' => '🆓 Gemini (Google, ফ্রি)', 'url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'model' => 'gemini-flash-latest', 'free' => true, 'tz' => 'America/Los_Angeles', 'get' => 'https://aistudio.google.com/apikey'],
     'groq'   => ['label' => '🆓 Groq (ফ্রি)',           'url' => 'https://api.groq.com/openai/v1/chat/completions',                        'model' => 'llama-3.3-70b-versatile', 'free' => true, 'tz' => 'UTC', 'get' => 'https://console.groq.com/keys'],
+    'openrouter' => ['label' => '🆓 OpenRouter (ফ্রি মডেল)', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'model' => 'openrouter/free', 'free' => true, 'tz' => 'UTC', 'get' => 'https://openrouter.ai/keys'],
+    'nvidia' => ['label' => '🆓 NVIDIA (ফ্রি)',          'url' => 'https://integrate.api.nvidia.com/v1/chat/completions',                   'model' => 'meta/llama-3.3-70b-instruct', 'free' => true, 'tz' => 'UTC', 'get' => 'https://build.nvidia.com/settings/api-keys'],
+    'orpaid' => ['label' => '💲 ChatGPT nano — OpenRouter-এর ক্রেডিট থেকে', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'model' => 'openai/gpt-5.4-nano', 'free' => false, 'tz' => 'UTC', 'in' => 0.20, 'out' => 1.25, 'keyof' => 'openrouter', 'get' => 'https://openrouter.ai/settings/credits'],
     'openai' => ['label' => '💲 ChatGPT nano (টাকা)',    'url' => 'https://api.openai.com/v1/chat/completions',                             'model' => 'gpt-5.4-nano', 'free' => false, 'tz' => 'UTC', 'in' => 0.20, 'out' => 1.25, 'get' => 'https://platform.openai.com/api-keys'],
 ];
 
@@ -15,7 +18,7 @@ function zc_ai_cfg(): array
     $c = json_decode((string) (setting_get('zc_ai') ?? ''), true); $c = is_array($c) ? $c : [];
     $m = (array) ($c['models'] ?? []);
     foreach (ZC_AI as $p => $P) $m[$p] = preg_match('/^[\w.:\/-]{2,80}$/', (string) ($m[$p] ?? '')) ? (string) $m[$p] : $P['model'];
-    return ['on' => (array) ($c['on'] ?? ['gemini' => true, 'groq' => true, 'openai' => true]) + ['gemini' => true, 'groq' => true, 'openai' => true], 'models' => $m, 'claude_last' => !isset($c['claude_last']) || !empty($c['claude_last'])];
+    return ['on' => (array) ($c['on'] ?? []) + array_fill_keys(array_keys(ZC_AI), true), 'models' => $m, 'claude_last' => !isset($c['claude_last']) || !empty($c['claude_last'])];
 }
 
 function zc_ai_save(array $in): void
@@ -24,8 +27,9 @@ function zc_ai_save(array $in): void
     foreach (ZC_AI as $p => $P) {
         if (isset($in['on_' . $p])) $c['on'][$p] = !empty($in['on_' . $p]) && $in['on_' . $p] !== '0';
         if (isset($in['model_' . $p]) && preg_match('/^[\w.:\/-]{2,80}$/', trim((string) $in['model_' . $p]))) $c['models'][$p] = trim((string) $in['model_' . $p]);
+        if (!empty(ZC_AI[$p]['keyof'])) continue;   // uses another one's key
         $k = trim((string) ($in['key_' . $p] ?? ''));
-        if ($k !== '' && preg_match('/^[\x21-\x7e]{10,300}$/', $k)) { setting_set('zc_key_' . $p, $k); zc_ai_rest($p, 0, ''); }   // a new key: try it again at once
+        if ($k !== '' && preg_match('/^[\x21-\x7e]{10,300}$/', $k)) { setting_set('zc_key_' . $p, $k); zc_ai_rest($p, 0, ''); foreach (ZC_AI as $q => $Q) if (($Q['keyof'] ?? '') === $p) zc_ai_rest($q, 0, ''); }   // a new key: try it again at once
         if (!empty($in['del_' . $p])) setting_set('zc_key_' . $p, '');
     }
     if (isset($in['claude_last'])) $c['claude_last'] = !empty($in['claude_last']) && $in['claude_last'] !== '0';
@@ -35,8 +39,9 @@ function zc_ai_save(array $in): void
 /** the key of one AI (ChatGPT: the comments key, else the one saved on My AI Agent) */
 function zc_ai_key(string $p): string
 {
+    $p = ZC_AI[$p]['keyof'] ?? $p;
     $k = (string) (setting_get('zc_key_' . $p) ?? '');
-    if ($k === '' && $p === 'openai' && function_exists('ag_key')) $k = (string) ag_key('openai');
+    if ($k === '' && in_array($p, ['openai', 'openrouter'], true) && function_exists('ag_key')) $k = (string) ag_key($p);   // the key saved on My AI Agent
     return $k;
 }
 
@@ -65,10 +70,12 @@ function zc_ai_call(string $p, string $sys, string $user, int $max): array
     if (in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('ZC_AI_TEST_URL')) $url = getenv('ZC_AI_TEST_URL') . '?p=' . $p;   // local tests only
     $body = ['model' => $model, 'messages' => [['role' => 'system', 'content' => $sys], ['role' => 'user', 'content' => $user]]];
     $body[$p === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = max($max, 4000);   // room for the "thinking" of newer models
-    [$code, $j, $raw] = yt_http('POST', $url, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'], json_encode($body, JSON_UNESCAPED_UNICODE), 90);
+    $hd = ['Authorization: Bearer ' . $key, 'Content-Type: application/json'];
+    if (str_contains($P['url'], 'openrouter.ai')) { $hd[] = 'HTTP-Referer: https://ffteditt.store'; $hd[] = 'X-Title: FFTEdit comments'; }
+    [$code, $j, $raw] = yt_http('POST', $url, $hd, json_encode($body, JSON_UNESCAPED_UNICODE), 90);
     $txt = (string) ($j['choices'][0]['message']['content'] ?? '');
     if ($code === 200 && trim($txt) !== '') {
-        $usd = $P['free'] ? 0.0 : ((int) ($j['usage']['prompt_tokens'] ?? 0) * $P['in'] + (int) ($j['usage']['completion_tokens'] ?? 0) * $P['out']) / 1e6;
+        $usd = $P['free'] ? 0.0 : (isset($j['usage']['cost']) ? (float) $j['usage']['cost'] : null) ?? ((int) ($j['usage']['prompt_tokens'] ?? 0) * $P['in'] + (int) ($j['usage']['completion_tokens'] ?? 0) * $P['out']) / 1e6;
         if ($usd > 0 && function_exists('ag_use')) {   // 💵 counted with the agent's costs (and its daily limit)
             $u = ag_use(); $u['usd'] += $usd; $u['calls']++; $b = $u['by']['comments'] ?? ['usd' => 0.0, 'calls' => 0, 'in' => 0, 'out' => 0, 'model' => ''];
             $b['usd'] += $usd; $b['calls']++; $b['model'] = $model; $u['by']['comments'] = $b; setting_set('ag_use', json_encode($u));

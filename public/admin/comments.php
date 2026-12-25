@@ -93,15 +93,15 @@ page_start('Comments', 'comments', $admin);
 
 <?php $AIC = zc_ai_cfg(); $AIS = zc_ai_state(); ?>
 <details class="dg-fold" open><summary>🤖 কমেন্টের AI — আগে ফ্রি, তারপর টাকার</summary><div class="dg-in"><section class="card zc-top" id="zcAi">
-  <div class="dg-muted">উপর থেকে নিচে চেষ্টা করে: <b>Gemini (ফ্রি) → Groq (ফ্রি) → ChatGPT nano (টাকা) → Claude</b>। ফ্রিটার আজকের সীমা শেষ হলে সেটা পরের দিন পর্যন্ত বিশ্রাম নেয়, পরেরটা লেখে। key এখানেই রাখো — চ্যাটে কখনো দিও না।</div>
+  <div class="dg-muted">উপর থেকে নিচে চেষ্টা করে: <b>Gemini → Groq → OpenRouter → NVIDIA (সব ফ্রি) → ChatGPT nano (টাকা) → Claude</b>। ফ্রিটার আজকের সীমা শেষ হলে সেটা পরের দিন পর্যন্ত বিশ্রাম নেয়, পরেরটা লেখে। key এখানেই রাখো — চ্যাটে কখনো দিও না।</div>
   <?php foreach (ZC_AI as $p => $P): $st = $AIS[$p] ?? []; $hasKey = zc_ai_key($p) !== ''; $rest = (int) ($st['rest'] ?? 0); $okT = ($st['day'] ?? '') === date('Y-m-d') ? (int) ($st['ok'] ?? 0) : 0; ?>
   <div class="zc-ai" data-p="<?= e($p) ?>">
     <div class="zc-ai-h"><label><input type="checkbox" class="aiOn" <?= !empty($AIC['on'][$p]) ? 'checked' : '' ?>> <b><?= e($P['label']) ?></b></label>
       <span class="dg-muted"><?= $hasKey ? '🔑 key আছে' : '⚪ key নেই' ?> · আজ ~<?= $okT * 10 ?>টা রিপ্লাই লিখেছে<?= !$P['free'] && $okT ? ' · $' . number_format((float) ($st['usd'] ?? 0), 4) : '' ?></span></div>
     <?php if ($rest > time()): ?><div class="zc-ai-w">⏸ বিশ্রামে — <?= e(date('d M g:i A', $rest)) ?> পর্যন্ত<?= ($st['err'] ?? '') !== '' ? ' · ' . e(mb_substr($st['err'], 0, 120)) : '' ?></div><?php elseif (($st['err'] ?? '') !== ''): ?><div class="zc-ai-w">⚠️ শেষবার: <?= e(mb_substr($st['err'], 0, 140)) ?></div><?php endif; ?>
-    <div class="zc-ai-r"><input type="password" class="aiKey" placeholder="<?= $hasKey ? 'নতুন key দিলে বদলাবে' : 'API key এখানে পেস্ট করো' ?>" autocomplete="off">
+    <div class="zc-ai-r"><?php if (!empty($P['keyof'])): ?><span class="dg-muted" style="flex:1">🔑 OpenRouter-এর key-ই কাজ করবে — শুধু OpenRouter-এ কিছু ক্রেডিট থাকতে হবে</span><?php else: ?><input type="password" class="aiKey" placeholder="<?= $hasKey ? 'নতুন key দিলে বদলাবে' : 'API key এখানে পেস্ট করো' ?>" autocomplete="off"><?php endif; ?>
       <input type="text" class="aiModel" value="<?= e($AIC['models'][$p]) ?>" title="মডেলের নাম" style="max-width:190px"></div>
-    <div class="zc-ai-r"><a href="<?= e($P['get']) ?>" target="_blank" rel="noopener" class="dg-muted">🔗 key কোথায় পাবে ↗</a><?= $p === 'openai' ? '<span class="dg-muted">(খালি রাখলে My AI Agent-এর OpenAI key)</span>' : '' ?>
+    <div class="zc-ai-r"><a href="<?= e($P['get']) ?>" target="_blank" rel="noopener" class="dg-muted">🔗 key কোথায় পাবে ↗</a><?= in_array($p, ['openai', 'openrouter'], true) ? '<span class="dg-muted">(খালি রাখলে My AI Agent-এর key)</span>' : '' ?>
       <button type="button" class="btn aiTest">🧪 পরীক্ষা</button><?php if ((string) (setting_get('zc_key_' . $p) ?? '') !== ''): ?><button type="button" class="btn aiDel" style="color:#f87171">key মুছো</button><?php endif; ?><span class="aiMsg dg-muted"></span></div>
   </div>
   <?php endforeach; ?>
@@ -145,11 +145,11 @@ page_start('Comments', 'comments', $admin);
   const aiRow = (el) => el.closest('.zc-ai');
   document.getElementById('aiSave')?.addEventListener('click', async () => {
     const d = { do: 'ai', claude_last: document.getElementById('aiClaude').checked ? 1 : 0 };
-    document.querySelectorAll('.zc-ai').forEach((r) => { const p = r.dataset.p; d['on_' + p] = r.querySelector('.aiOn').checked ? 1 : 0; d['model_' + p] = r.querySelector('.aiModel').value; const k = r.querySelector('.aiKey').value.trim(); if (k) d['key_' + p] = k; });
+    document.querySelectorAll('.zc-ai').forEach((r) => { const p = r.dataset.p; d['on_' + p] = r.querySelector('.aiOn').checked ? 1 : 0; d['model_' + p] = r.querySelector('.aiModel').value; const k = (r.querySelector('.aiKey')?.value || '').trim(); if (k) d['key_' + p] = k; });
     const j = await post(d); document.getElementById('aiSaved').textContent = j.ok ? '✅ সেভ হয়েছে' : '⚠️ ' + (j.error || 'সমস্যা'); if (j.ok) setTimeout(() => location.reload(), 700);
   });
   document.querySelectorAll('.aiTest').forEach((b) => b.addEventListener('click', async () => {
-    const r = aiRow(b), m = r.querySelector('.aiMsg'), k = r.querySelector('.aiKey').value.trim();
+    const r = aiRow(b), m = r.querySelector('.aiMsg'), k = (r.querySelector('.aiKey')?.value || '').trim();
     m.textContent = '⏳ …';
     if (k) await post({ do: 'ai', ['key_' + r.dataset.p]: k, ['model_' + r.dataset.p]: r.querySelector('.aiModel').value });   // a new key is saved first
     const j = await post({ do: 'ai_test', p: r.dataset.p }); m.textContent = j.ok ? j.msg : '⚠️ ' + (j.error || '?');
