@@ -99,7 +99,7 @@ function voice_texts(array $state, array $game): array
     $p1 = voice_name($game['players'][0]['name']);
     $p2 = voice_name($game['players'][1]['name']);
     $rep = ['{P1}' => $p1, '{P2}' => $p2, '{L1}' => substr($p1, 0, 1), '{L2}' => substr($p2, 0, 1),
-            '{Q}' => (string) flags_config()['target']];
+            '{Q}' => (string) (flags_config()['target'] ?? '')];
     $out = [];
     foreach (voice_default_lines() as $id => [$label, $text]) {
         $raw = trim((string) ($state['texts'][$id] ?? '')) ?: $text;
