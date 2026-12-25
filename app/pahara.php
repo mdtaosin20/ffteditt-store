@@ -14,14 +14,18 @@ function ph_new_token(string $who): string { setting_set('ph_tok_' . $who, ''); 
 function ph_cfg(): array
 {
     $c = json_decode((string) (setting_get('ph_cfg') ?? ''), true);
-    $c = array_merge(['urgent' => true, 'minor' => true, 'report' => true, 'report_at' => '09:00'], is_array($c) ? $c : []);
+    $c = array_merge(['urgent' => true, 'minor' => true, 'report' => true, 'report_at' => '09:00', 'idea' => true, 'quiet' => false], is_array($c) ? $c : []);
     if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $c['report_at'])) $c['report_at'] = '09:00';
     return $c;
 }
 function ph_cfg_save(array $in): array
 {
     $c = ph_cfg();
-    foreach (['urgent', 'minor', 'report'] as $k) if (array_key_exists($k, $in)) $c[$k] = !empty($in[$k]);
+    foreach (['urgent', 'minor', 'report', 'idea', 'quiet'] as $k) if (array_key_exists($k, $in)) $c[$k] = !empty($in[$k]);
+    // the v3 app's switches
+    if (array_key_exists('n_idea', $in)) $c['idea'] = !empty($in['n_idea']);
+    if (array_key_exists('n_problem', $in)) $c['urgent'] = $c['minor'] = !empty($in['n_problem']);
+    if (array_key_exists('n_report', $in)) $c['report'] = !empty($in['n_report']);
     if (isset($in['report_at']) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $in['report_at'])) $c['report_at'] = (string) $in['report_at'];
     setting_set('ph_cfg', json_encode($c));
     return $c;

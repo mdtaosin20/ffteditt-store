@@ -77,13 +77,13 @@ function nv_message(array $P): array
 }
 
 /** makes the plan and sends it to the app (and keeps it for the panel) */
-function nv_send(string $because = '', string $game = ''): array
+function nv_send(string $because = '', string $game = '', bool $push = true): array
 {
     $P = nv_plan();
     if ($game !== '') { $T = (array) (gb_load('learn')['topics'] ?? []); $P['game'] = ['text' => $game, 'why' => 'তুমি এটা চেয়েছ' . (isset($T[$game]) ? ' · সাধারণত ' . $T[$game]['avg'] . ' গুণ চলে (' . $T[$game]['n'] . 'টা ভিডিও)' : ''), 'test' => false]; }
     $M = nv_message($P);
-    if (function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
-    $h = gb_load('nv_hist', []); $h[] = ['at' => time(), 'game' => $P['game']['text'], 'top' => $P['top']['text'], 'end' => $P['end']['text'], 'because' => $because, 'title' => $M['title'], 'body' => $M['body']];
+    if ($push && function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
+    $h = gb_load('nv_hist', []); $h[] = ['at' => time(), 'game' => $P['game']['text'], 'top' => $P['top']['text'], 'end' => $P['end']['text'], 'because' => $because, 'title' => $M['title'], 'body' => $M['body'], 'alt' => $M['alt'], 'why_game' => $P['game']['why']];
     gb_store('nv_hist', array_slice($h, -60));
     return $M;
 }

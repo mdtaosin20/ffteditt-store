@@ -41,6 +41,7 @@ require APP_DIR . '/zernio.php';
 require APP_DIR . '/gbrain.php';
 require APP_DIR . '/viraltitle.php';
 require APP_DIR . '/nextvid.php';
+require APP_DIR . '/appapi.php';
 require APP_DIR . '/agent.php';
 require APP_DIR . '/zcomments.php';
 require APP_DIR . '/zcai.php';

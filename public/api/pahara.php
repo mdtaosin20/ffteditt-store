@@ -4,6 +4,9 @@
 require __DIR__ . '/../_boot.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+// the v3 app may run from its own files (another origin): it sends only its key, never cookies
+header('Access-Control-Allow-Origin: *'); header('Access-Control-Allow-Headers: Content-Type, X-Pahara-Key'); header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 $k = (string) ($_GET['k'] ?? ($_SERVER['HTTP_X_PAHARA_KEY'] ?? ''));
 $who = hash_equals(ph_token('vps'), $k) ? 'vps' : (hash_equals(ph_token('app'), $k) ? 'app' : '');
 if ($who === '') { http_response_code(403); exit(json_encode(['error' => 'wrong key'])); }
@@ -40,9 +43,21 @@ if ($who === 'vps') {
 // 📱 the app
 if ($do === 'ev') {   // the Android app, every minute: only the new alerts (a few bytes when nothing happened)
     $s = ph_run(); $since = max(0, (int) ($_GET['since'] ?? 0));
-    $ev = array_values(array_filter($s['events'], fn ($e) => $e['id'] > $since && $e['push']));
-    $out(['ok' => true, 'last' => $s['next'] - 1, 'events' => $since ? array_slice($ev, -10) : [], 'open' => count($s['open'])]);
+    $C = ph_cfg(); $h = (int) date('G');
+    $ev = array_values(array_filter($s['events'], fn ($e) => $e['id'] > $since && $e['push']
+        && !($e['lvl'] === 'idea' && empty($C['idea'])) && !($C['quiet'] && $h < 8 && !in_array($e['lvl'], ['bad', 'down', 'test'], true))));   // 🌙 night: only big problems
+    $all = isset($_GET['all']) ? array_reverse(array_slice(array_map(fn ($e) => $e + ['at_iso' => date('c', (int) $e['at'])], $s['events']), -60)) : null;   // the v3 app's 🔔 history
+    $out(['ok' => true, 'last' => $s['next'] - 1, 'events' => $all ?? ($since ? array_slice($ev, -10) : []), 'open' => count($s['open'])]);
 }
+// 📱 the v3 app's tabs
+if ($do === 'app_home') $out(app_home() + ['settings' => (function () { $c = ph_cfg(); return ['n_idea' => !empty($c['idea']), 'n_problem' => !empty($c['urgent']), 'n_report' => !empty($c['report']), 'quiet' => !empty($c['quiet'])]; })()]);
+if ($do === 'app_idea') $out(app_idea());
+if ($do === 'app_growth') $out(app_growth(in_array($_GET['range'] ?? '', ['today', '7d', '30d'], true) ? $_GET['range'] : 'today'));
+if ($do === 'app_videos') $out(app_videos());
+if ($do === 'app_agent') $out(app_agent());
+if ($do === 'idea_new') { nv_send('app-new', '', false); $out(app_idea()); }
+if ($do === 'idea_done') $out(app_idea_done((string) ($in['id'] ?? '')));
+if ($do === 'agent_ask') { @set_time_limit(300); $out(app_agent_ask(mb_substr((string) ($in['text'] ?? ''), 0, 2000))); }
 if ($do === 'status') {
     $s = ph_run(!empty($_GET['fresh']));
     $out(['ok' => true, 'checks' => $s['checks'], 'stats' => $s['stats'], 'checked' => $s['checked'], 'open' => count($s['open']),
