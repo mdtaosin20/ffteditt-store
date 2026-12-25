@@ -146,17 +146,19 @@ function gb_scored(): array
 }
 
 function gb_avg(array $xs): float { return $xs ? array_sum($xs) / count($xs) : 0.0; }
+/** 📊 the TYPICAL value (median): one viral video does not pull a whole group up (5 videos: 1K 1K 1K 1K 200K → typical 1K, not 41K) */
+function gb_med(array $xs): float { if (!$xs) return 0.0; $xs = array_values($xs); sort($xs); $n = count($xs); return $n % 2 ? (float) $xs[intdiv($n, 2)] : ($xs[$n / 2 - 1] + $xs[$n / 2]) / 2; }
 
 /** groups → average score, only groups with enough videos */
 function gb_rank(array $groups, int $min = 2): array
 {
     $out = [];
-    foreach ($groups as $k => $xs) if (count($xs) >= $min) $out[$k] = ['avg' => round(gb_avg($xs), 2), 'n' => count($xs)];
+    foreach ($groups as $k => $xs) if (count($xs) >= $min) $out[$k] = ['avg' => round(gb_med($xs), 2), 'n' => count($xs)];   // 'avg' = the typical video of the group (median)
     uasort($out, fn ($a, $b) => $b['avg'] <=> $a['avg']);
     return $out;
 }
 
-const GB_LEARN_V = 3;   // 🔢 the way of counting — when it changes, everything is learned again at once (no waiting for the next pull)
+const GB_LEARN_V = 4;   // 🔢 the way of counting — when it changes, everything is learned again at once (no waiting for the next pull)
 function gb_learn(): array
 {
     $ps = gb_scored();
@@ -175,7 +177,7 @@ function gb_learn(): array
         if (trim($p['about']) !== '') $g['topics'][mb_strtolower(trim(explode(' — ', $p['about'])[0]))][] = $p['score'];   // the game part of "game — what happens"
         $g['svc'][$p['svc']][] = (float) ($p['m']['views'] ?? 0);
     }
-    $ratio = fn ($a, $b) => (count($a) >= 2 && count($b) >= 2 && gb_avg($b) > 0) ? round(gb_avg($a) / gb_avg($b), 2) : null;
+    $ratio = fn ($a, $b) => (count($a) >= 2 && count($b) >= 2 && gb_med($b) > 0) ? round(gb_med($a) / gb_med($b), 2) : null;   // typical vs typical
     $L['style'] = ['question' => $ratio($q, $nq), 'short' => $ratio($sh, $lg), 'emoji' => $ratio($em, $ne)];
     $L['hours'] = gb_rank($g['hours']);
     $L['tags'] = gb_rank(array_filter($g['tags'], fn ($xs) => count($xs) < 0.8 * count($ps)));   // a tag on almost every video (#shorts) tells nothing
@@ -197,7 +199,7 @@ function gb_learn(): array
     if (function_exists('vt_fmt')) {
         $fa = []; $fp = [];
         foreach ($ps as $p) { $f = vt_fmt($p['title']); $fa[$f][] = $p; $fp[$p['svc']][$f][] = $p; }
-        $sum = fn ($xs) => ['n' => count($xs), 'score' => round(gb_avg(array_column($xs, 'score')), 2), 'views' => (int) round(gb_avg(array_map(fn ($p) => (float) ($p['m']['views'] ?? 0), $xs)))];
+        $sum = fn ($xs) => ['n' => count($xs), 'score' => round(gb_med(array_column($xs, 'score')), 2), 'views' => (int) round(gb_med(array_map(fn ($p) => (float) ($p['m']['views'] ?? 0), $xs))), 'best' => round(max(array_column($xs, 'score')), 2)];   // score/views = the TYPICAL video of the format; best = its luckiest one
         $L['formats'] = array_map($sum, $fa); uasort($L['formats'], fn ($a, $b) => $b['score'] <=> $a['score']);
         $L['formats_by_platform'] = array_map(function ($g) use ($sum) { $o = array_map($sum, $g); uasort($o, fn ($a, $b) => $b['score'] <=> $a['score']); return $o; }, $fp);
         // 🏆 winners: the titles that did clearly better than usual (they may be used again as a series)
