@@ -130,6 +130,7 @@ function ag_tools(): array
         ['name' => 'skip_video', 'description' => 'ACTION: do not post this video (deletes it from Auto Upload and its scheduled Buffer posts).', 'input_schema' => $obj(['id' => $vid, 'why' => $why], ['id', 'why'])],
         ['name' => 'set_brain_mode', 'description' => 'ACTION: Growth Brain mode: auto (new titles follow the plan) or suggest (only suggestions).', 'input_schema' => $obj(['mode' => ['type' => 'string', 'enum' => ['auto', 'suggest']], 'why' => $why], ['mode', 'why'])],
         ['name' => 'set_comment_replies', 'description' => 'ACTION: YouTube comment auto-replies on/off and max per day.', 'input_schema' => $obj(['on' => ['type' => 'boolean'], 'max_per_day' => ['type' => 'integer'], 'why' => $why], ['on', 'why'])],
+        ['name' => 'send_next_video_plan', 'description' => 'Send the NEXT VIDEO PLAN to the owner\'s FFT Pahara phone app (a notification): which game to make, the TOP hook text and the END text to put on the video, with options and tips — chosen from this channel\'s numbers. Use it when the owner asks for the next video idea / plan / notification in the app. Only in a chat with the owner (it is sent by itself when a new video comes in). game = optional, only if the owner named one (e.g. "cup kick").', 'input_schema' => $obj(['game' => ['type' => 'string']], [])],
         ['name' => 'remember', 'description' => 'Save a short note for your future checks (what you learned or decided). Keep notes few and useful.', 'input_schema' => $obj(['note' => ['type' => 'string']], ['note'])],
     ];
 }
@@ -423,6 +424,11 @@ function ag_loop(array &$msgs, bool $watch): ?string
             if ($light && isset(AG_ACTIONS[$name])) { $GLOBALS['ag_escalate'] = true; $GLOBALS['ag_handoff'][] = $name . ' ' . mb_substr(json_encode($in, JSON_UNESCAPED_UNICODE), 0, 400); $out = 'NOT DONE: quick check — stop here and write one line about what needs a decision; the stronger check will decide.'; }
             elseif (in_array($name, ['edit_video', 'new_title', 'set_posting_times'], true) && $miss) {   // 🛑 no decision without looking at the numbers first
                 $out = 'NOT DONE: first read ' . implode(' and ', $miss) . ' (what worked, which titles were weak, where viewers leave), then decide again and say in "why" which numbers you used.';
+            }
+            elseif ($name === 'send_next_video_plan') {   // 🎬 the owner asked in the chat → the plan goes to his phone app
+                if ($watch) $out = 'NOT DONE: not in automatic checks — the plan is sent by itself when a new video comes in.';
+                elseif (!function_exists('nv_send')) $out = 'NOT DONE: the next video plan is not installed.';
+                else { $M = nv_send('agent', mb_strtolower(trim((string) ($in['game'] ?? '')))); ag_log('did', '📲 পরের ভিডিওর পরামর্শ অ্যাপে পাঠালাম: ' . $M['title'], []); $out = "SENT to the owner's FFT Pahara app (he gets a notification). Tell him briefly what it says:\n" . $M['body']; }
             }
             elseif ($name === 'remember') { $n = ag_load('notes'); $n[] = date('m-d') . ': ' . mb_substr((string) ($in['note'] ?? ''), 0, 200); ag_store('notes', array_slice($n, -60)); $out = 'Saved.'; }
             elseif (isset(AG_ACTIONS[$name])) {
