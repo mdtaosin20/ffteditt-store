@@ -13,6 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); zs_snap(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
     elseif ($do === 'report') { if (time() - (int) (setting_get('gb_pulled') ?? 0) > 600) gb_pull(); gb_report(); }
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
+    elseif ($do === 'st_cfg') { st_cfg_save($_POST); }
+    elseif ($do === 'st_now') { $d = st_run(true); $L0 = st_state()['log']; $out['msg'] = $d ? '⏰ ' . (end($L0)['msg'] ?? 'changed') : '⏰ এখন বদলানোর মতো কিছু নেই (পরীক্ষা চলছে বা আরও ভিডিও দরকার)।'; }
     elseif ($do === 'replies') { $out['msg'] = implode(' · ', gb_comments_tick(60)) ?: '✓ checked'; }
     else $out = ['error' => 'unknown'];
     echo json_encode($out, JSON_UNESCAPED_UNICODE); exit;
@@ -167,6 +169,38 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   <details class="card gb-fold"><summary>📊 কোথা থেকে কত ভিউ</summary>
     <div class="gb-chart sm"><canvas id="gbBar" role="img" aria-label="Views by channel and platform">Views by channel.</canvas></div>
   </details>
+  <?php $STT = st_table(); $SC = st_cfg(); ?>
+  <section class="card" id="smartTimes">
+    <h2 style="margin-top:0">⏰ স্মার্ট পোস্টিং টাইম <span class="muted small">— সময় নিজে শেখে আর বদলায়</span></h2>
+    <form method="post" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 10px">
+      <?= csrf_field() ?><input type="hidden" name="do" value="st_cfg">
+      <label style="display:flex;gap:6px;align-items:center"><input type="hidden" name="on" value="0"><input type="checkbox" name="on" value="1" <?= $SC['on'] ? 'checked' : '' ?> onchange="stPost(this.form)"> নিজে নিজে সময় বদলাবে</label>
+      <label>নতুন সময় পরীক্ষা: প্রতি <select name="every" onchange="stPost(this.form)"><?php foreach ([2, 3, 4, 5, 7] as $dv): ?><option value="<?= $dv ?>" <?= $SC['every'] === $dv ? 'selected' : '' ?>><?= $bn($dv) ?> দিনে</option><?php endforeach; ?></select></label>
+    </form>
+    <form method="post" style="margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="st_now"><button class="btn" style="background:#2563eb;color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:700">⏰ এখনই দেখো</button><span id="stMsg" class="small" style="font-weight:700;color:#fbbf24"></span></form>
+    <script>
+      function stPost(f) {   // the page answers in JSON: show the answer, then reload to see the new table
+        const m = document.getElementById('stMsg'); if (m) m.textContent = '⏳ …';
+        fetch(location.href, { method: 'POST', body: new FormData(f), credentials: 'same-origin' }).then((r) => r.json()).then((j) => {
+          if (m) m.textContent = j.error ? '⚠️ ' + j.error : (j.msg || '✅ সেভ হয়েছে'); setTimeout(() => location.reload(), j.msg ? 2500 : 600);
+        }).catch(() => { if (m) m.textContent = '⚠️ ইন্টারনেট দেখো'; });
+      }
+    </script>
+    <p class="muted small" style="margin:0 0 8px">প্রতিটা ভিডিওর <b>পোস্ট হওয়ার ২৪ ঘণ্টা পরের ভিউ</b> দিয়ে মাপে (আরও পুরনো ভিডিও শুধু পুরনোদের সাথে তুলনা)। <b>১০০ = তোমার চ্যানেলের সাধারণ</b> — ১৫০ মানে দেড়গুণ ভিউ। নতুন সময়ে ৩টা ভিডিও যাওয়ার পর ২০% বেশি ভালো হলে রাখে, না হলে আগের সময়ে ফিরে যায়।</p>
+    <?php if (!$STT['hours']): ?><p class="muted small">এখনো হিসাব নেই — ভিডিও যাওয়ার ২৪ ঘণ্টা পর থেকে আসবে।</p><?php else: ?>
+    <div style="overflow-x:auto"><table class="small" style="width:100%;border-collapse:collapse">
+      <tr style="text-align:left"><th>সময় (বাংলাদেশ)</th><th>কারা জেগে</th><th>New York · London</th><th>ভিডিও</th><th>স্কোর</th><th>অবস্থা</th></tr>
+      <?php foreach ($STT['hours'] as $r): $scv = $r['score'] === null ? null : (int) round($r['score'] * 100); ?>
+      <tr style="border-top:1px solid #24305e">
+        <td><b><?= e(date('g:i A', strtotime('2000-01-01 ' . $r['hour_bd']))) ?></b></td><td><?= e($r['who']) ?></td>
+        <td class="muted"><?= e($r['clocks']['New York'] . ' · ' . $r['clocks']['London']) ?></td><td><?= $bn($r['videos']) ?></td>
+        <td><?= $scv === null ? '—' : '<b style="color:' . ($scv >= 120 ? '#4ade80' : ($scv < 85 ? '#f87171' : '#e5e7eb')) . '">' . $bn($scv) . '</b>' ?></td>
+        <td><?= $r['testing'] ? '🧪 পরীক্ষা চলছে' : ($r['now'] ? '⭐ এখনকার সময়' : ($r['tried_bad'] ? '❌ ভালো হয়নি' : ($scv !== null && $scv >= 120 ? '✅ ভালো' : ''))) ?></td>
+      </tr>
+      <?php endforeach; ?>
+    </table></div><?php endif; ?>
+    <?php if ($STT['changes']): ?><p class="muted small" style="margin:10px 0 0"><b>শেষ বদলগুলো:</b><br><?= implode('<br>', array_map(fn ($x) => e(date('d M g:i A', $x['at']) . ' — ' . $x['msg']), $STT['changes'])) ?></p><?php endif; ?>
+  </section>
   <details class="card gb-fold"><summary>🏆 সেরা ভিডিও আর সেরা সময়</summary>
   <div class="gb-two">
     <section><h2>🏆 সেরা ভিডিও</h2>

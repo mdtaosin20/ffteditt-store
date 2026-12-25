@@ -277,6 +277,7 @@ function gb_report(): array
 function gb_apply_times(array $L): ?string
 {
     $c = gb_cfg(); if (!$c['times'] || ($L['n'] ?? 0) < 10) return null;
+    if (function_exists('st_cfg') && st_cfg()['on']) return null;   // ⏰ the smart posting time does this now (fairer numbers, tries new hours)
     if (function_exists('ag_cfg') && ($a = ag_cfg())['full'] && ag_active($a)) return null;   // the agent has full freedom: it decides the times
     $hours = $L['hours'] ?? []; if (count($hours) < 2) return null;
     $bc = bp_cfg(); $times = $bc['times'];
@@ -419,6 +420,7 @@ function gb_tick(int $budget = 40): array
     $log = []; $t0 = time();
     if (bp_key() === '') return $log;
     if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); if (function_exists('vi_tick')) $log = array_merge($log, vi_tick()); }   // ⚡ every hour · 🎬 video insights
+    if (function_exists('st_run')) foreach (st_run() as $tg) $log[] = '⏰ posting time' . ($tg !== '' ? ' @' . $tg : '');   // ⏰ smart posting time (once a day)
     // the daily report at about 23:00 Bangladesh time (once a day)
     if ((int) date('G') >= 23 && (string) (setting_get('gb_report_day') ?? '') !== date('Y-m-d')) { setting_set('gb_report_day', date('Y-m-d')); gb_report(); $log[] = '📝 daily report'; }
     if (time() - $t0 < $budget) $log = array_merge($log, gb_comments_tick(max(5, $budget - (time() - $t0))));
