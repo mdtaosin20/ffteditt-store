@@ -116,7 +116,12 @@ page_start('Comments', 'comments', $admin);
     <label><input type="radio" name="zcMode" value="auto" <?= $c['mode'] === 'auto' ? 'checked' : '' ?>> 🤖 নিজে পাঠাবে</label>
   </div>
   <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই (২০০০ = সব) <input type="number" id="zcPd" min="1" max="2000" inputmode="numeric" value="<?= (int) $c['per_day'] ?>"> <button class="btn btn-green btn-sm" id="zcPdSave" type="button">💾 সেভ</button> <span id="zcPdOk" class="muted small"></span></label>
-  <?php if ($chans): ?><div class="zc-chans"><?php foreach ($chans as $ch): ?><label><input type="checkbox" class="zcCh" value="<?= e($ch['id']) ?>" <?= in_array($ch['id'], $c['skip'], true) ? '' : 'checked' ?>> ▶️ <?= e($ch['name']) ?></label><?php endforeach; ?></div><?php endif; ?>
+  <?php if ($chans): $CS = zc_chan_st(); $today = date('Y-m-d'); ?><div class="zc-chans"><?php foreach ($chans as $ch): $id = $ch['id']; $st = $CS[$id] ?? null; $off = in_array($id, $c['skip'], true);
+      $nSent = count(array_filter($l, fn ($x) => ($x['acct'] ?? '') === $id && $x['st'] === 'sent' && date('Y-m-d', (int) ($x['sent_at'] ?? 0)) === $today));
+      $nWait = count(array_filter($l, fn ($x) => ($x['acct'] ?? '') === $id && in_array($x['st'], ['new', 'draft'], true))); ?>
+    <label style="display:flex;flex-direction:column;align-items:flex-start;gap:2px"><span><input type="checkbox" class="zcCh" value="<?= e($id) ?>" <?= $off ? '' : 'checked' ?>> ▶️ <b><?= e($ch['name']) ?></b></span>
+      <small class="dg-muted"><?= $off ? '⛔ বন্ধ — টিক দিলে এই চ্যানেলেও রিপ্লাই যাবে' : 'আজ রিপ্লাই ' . $nSent . 'টা · অপেক্ষায় ' . $nWait . 'টা' . ($st ? ' · শেষ চেক ' . e(date('g:i A', (int) $st['at'])) . ' (' . (int) ($st['videos'] ?? 0) . 'টা ভিডিও, নতুন কমেন্ট ' . (int) $st['found'] . 'টা)' : ' · এখনো চেক হয়নি') ?></small>
+      <?php if ($st && ($st['err'] ?? '') !== ''): ?><small style="color:#f87171">⚠️ <?= e($st['err']) ?></small><?php endif; ?></label><?php endforeach; ?></div><?php endif; ?>
   <div class="dg-muted">শুধু গত ৩ দিনের কমেন্টে রিপ্লাই হয়। একই কমেন্টে কখনো দুইবার না।</div>
 </section></div></details>
 

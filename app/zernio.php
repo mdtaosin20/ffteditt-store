@@ -11,7 +11,8 @@ function zn_api(string $method, string $path, ?array $body = null, ?string $key 
 {
     $key = $key ?? zn_key();
     if ($key === '') return [0, ['error' => 'No Zernio API key saved.']];
-    [$code, $j] = yt_http($method, 'https://zernio.com/api/v1' . $path, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+    $base = in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('ZN_TEST_URL') ? getenv('ZN_TEST_URL') : 'https://zernio.com/api/v1';   // local tests only
+    [$code, $j] = yt_http($method, $base . $path, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
         $body === null ? null : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 40);
     return [$code, is_array($j) ? $j : []];
 }

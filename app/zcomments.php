@@ -43,17 +43,24 @@ function zc_save(array $l): void
 function zc_sent_today(array $l): int { $d = date('Y-m-d'); return count(array_filter($l, fn ($x) => $x['st'] === 'sent' && date('Y-m-d', (int) ($x['sent_at'] ?? 0)) === $d)); }
 
 /** 📥 new comments from Zernio → items with st "new" */
-function zc_pull(int $budget = 25): array
+function zc_chan_st(): array { $s = json_decode((string) (setting_get('zc_chan_st') ?? ''), true); return is_array($s) ? $s : []; }
+function zc_pull(int $budget = 50): array
 {
     $t0 = time(); $log = []; $c = zc_cfg();
     $l = zc_items(); $known = array_flip(array_column($l, 'id'));
     $since = gmdate('Y-m-d\TH:i:s\Z', time() - ZC_FRESH);
-    foreach (zn_chans() as $ch) {
-        if (in_array($ch['id'], $c['skip'], true) || time() - $t0 > $budget) continue;
+    // ⚖️ every channel gets its own share of the time, and the one checked longest ago goes first (before: the first channel used all the time and the second was never reached)
+    $chans = array_values(array_filter(zn_chans(), fn ($ch) => !in_array($ch['id'], $c['skip'], true)));
+    $CS = zc_chan_st(); usort($chans, fn ($a, $b) => ((int) ($CS[$a['id']]['at'] ?? 0)) <=> ((int) ($CS[$b['id']]['at'] ?? 0)));
+    foreach ($chans as $ci => $ch) {
+        $left = $budget - (time() - $t0); if ($left < 4) break;
+        $share = max(8, intdiv($left, count($chans) - $ci)); $tc = time(); $found = 0; $posts = 0;
         [$code, $j] = zn_api('GET', '/inbox/comments?platform=youtube&accountId=' . rawurlencode($ch['id']) . '&since=' . rawurlencode($since) . '&limit=25');
-        if ($code !== 200) { $log[] = '⚠️ ' . $ch['name'] . ': ' . zn_err($code, $j); continue; }
+        if ($code !== 200) { $e = zn_err($code, $j); $log[] = '⚠️ ' . $ch['name'] . ': ' . $e; $CS[$ch['id']] = ['at' => time(), 'err' => mb_substr($e, 0, 200), 'found' => 0, 'posts' => 0]; continue; }
         foreach ((array) ($j['data'] ?? []) as $row) {
-            if ((int) ($row['commentCount'] ?? 0) < 1 || time() - $t0 > $budget) continue;
+            if ((int) ($row['commentCount'] ?? 0) < 1) continue;
+            if (time() - $tc > $share) break;
+            $posts++;
             $pid = (string) ($row['id'] ?? ''); if ($pid === '') continue;
             [$c2, $j2] = zn_api('GET', '/inbox/comments/' . rawurlencode($pid) . '?accountId=' . rawurlencode($ch['id']) . '&limit=50');
             if ($c2 !== 200) continue;
@@ -66,10 +73,12 @@ function zc_pull(int $budget = 25): array
                         'who' => mb_substr((string) ($cm['from']['name'] ?? $cm['from']['username'] ?? 'someone'), 0, 60), 'text' => mb_substr($text, 0, 1500),
                         'at' => ($ts = strtotime((string) ($cm['createdTime'] ?? ''))) ? $ts : time(), 'st' => $answered ? 'done' : 'new', 'reply' => '', 'why' => $answered ? 'you already answered on YouTube' : ''];
                 $known[$cid] = 1;
-                if (!$answered) $log[] = "💬 {$ch['name']}: " . mb_substr($text, 0, 60);
+                if (!$answered) { $log[] = "💬 {$ch['name']}: " . mb_substr($text, 0, 60); $found++; }
             }
         }
+        $CS[$ch['id']] = ['at' => time(), 'err' => '', 'found' => $found, 'posts' => $posts, 'videos' => count((array) ($j['data'] ?? []))];
     }
+    setting_set('zc_chan_st', json_encode($CS, JSON_UNESCAPED_UNICODE));
     zc_save($l);
     return $log;
 }
@@ -105,7 +114,8 @@ function zc_write_batch(): ?array
 {
     if (function_exists('ag_tag')) ag_tag('comments');
     $l = zc_items(); $todo = [];
-    foreach ($l as $k => $x) if ($x['st'] === 'new' && count($todo) < 10) $todo[$k] = $x;
+    $by = []; foreach ($l as $k => $x) if ($x['st'] === 'new') $by[(string) ($x['acct'] ?? '')][$k] = $x;   // ⚖️ the channels take turns
+    while (count($todo) < 10 && $by) foreach ($by as $a => $xs) { if (count($todo) >= 10) break; if (!$xs) { unset($by[$a]); continue; } $k = array_key_first($xs); $todo[$k] = $xs[$k]; unset($by[$a][$k]); }
     if (!$todo) return null;
     $aud = AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide audience';
     $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
@@ -149,6 +159,18 @@ function zc_write_batch(): ?array
 
 /** 💧 auto mode: sends the queued replies ONE BY ONE with a random 45–100 s pause, so they never all arrive at the same moment
  *  (runs after every cron call, for at most $budget seconds; the next call goes on) */
+/** ⚖️ the next reply to send: from the channel that got the fewest replies today (so one busy channel never uses up the day's limit alone) */
+function zc_next_draft(array $l): ?int
+{
+    $d = date('Y-m-d'); $sent = []; foreach ($l as $x) if ($x['st'] === 'sent' && date('Y-m-d', (int) ($x['sent_at'] ?? 0)) === $d) $sent[$x['acct'] ?? ''] = ($sent[$x['acct'] ?? ''] ?? 0) + 1;
+    $best = null; $bs = null;
+    foreach ($l as $i => $x) {
+        if ($x['st'] !== 'draft' || empty($x['auto']) || !empty($x['err']) || $x['at'] < time() - ZC_FRESH) continue;
+        $s = [$sent[$x['acct'] ?? ''] ?? 0, (int) $x['at']];
+        if ($bs === null || $s < $bs) { $bs = $s; $best = $i; }
+    }
+    return $best;
+}
 function zc_drip(int $budget = 150): array
 {
     $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || zn_key() === '') return [];
@@ -157,7 +179,7 @@ function zc_drip(int $budget = 150): array
     $log = []; $first = true;
     while (time() < $end) {
         $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) break;
-        $k = null; foreach ($l as $i => $x) if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH) { $k = $i; break; }
+        $k = zc_next_draft($l);
         if ($k === null) break;
         if (!$first) { $w = random_int(45, 100); if (time() + $w > $end) break; sleep($w); $l = zc_items(); if (($l[$k]['st'] ?? '') !== 'draft') continue; }
         $first = false;
@@ -177,7 +199,7 @@ function zc_drip_one(): array
     $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) return ['sent' => false, 'left' => 0, 'limit' => true];
     $q = []; foreach ($l as $i => $x) if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH) $q[] = $i;
     if (!$q) return ['sent' => false, 'left' => 0];
-    $k = $q[0]; $e = zc_send($l[$k]); if ($e === null) unset($l[$k]['auto']);
+    $k = zc_next_draft($l) ?? $q[0]; $e = zc_send($l[$k]); if ($e === null) unset($l[$k]['auto']);
     zc_save($l);
     return ['sent' => $e === null, 'left' => count($q) - 1, 'err' => $e];
 }
@@ -194,7 +216,8 @@ function zc_send(array &$x): ?string
     if ($x['st'] === 'sent') return null;
     $body = ['accountId' => $x['acct'], 'message' => $x['reply'], 'commentId' => $x['id']];
     $key = zn_key(); if ($key === '') return $x['err'] = 'No Zernio key saved.';
-    [$code, $j] = yt_http('POST', 'https://zernio.com/api/v1/inbox/comments/' . rawurlencode($x['post']), ['Authorization: Bearer ' . $key, 'Content-Type: application/json', 'Idempotency-Key: zc-' . md5($x['id'] . '|' . $x['reply'])],
+    $base = in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('ZN_TEST_URL') ? getenv('ZN_TEST_URL') : 'https://zernio.com/api/v1';   // local tests only
+    [$code, $j] = yt_http('POST', $base . '/inbox/comments/' . rawurlencode($x['post']), ['Authorization: Bearer ' . $key, 'Content-Type: application/json', 'Idempotency-Key: zc-' . md5($x['id'] . '|' . $x['reply'])],
         json_encode($body, JSON_UNESCAPED_UNICODE), 30);
     if (in_array($code, [200, 201], true) && (!is_array($j) || !isset($j['success']) || $j['success'])) { $x['st'] = 'sent'; $x['sent_at'] = time(); $x['err'] = ''; return null; }
     return $x['err'] = zn_err($code, is_array($j) ? $j : []);
