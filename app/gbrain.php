@@ -156,10 +156,11 @@ function gb_rank(array $groups, int $min = 2): array
     return $out;
 }
 
+const GB_LEARN_V = 3;   // 🔢 the way of counting — when it changes, everything is learned again at once (no waiting for the next pull)
 function gb_learn(): array
 {
     $ps = gb_scored();
-    $L = ['n' => count($ps), 'at' => time()];
+    $L = ['n' => count($ps), 'at' => time(), 'ver' => GB_LEARN_V];
     if (!$ps) return $L;
     $g = ['question' => [], 'short' => [], 'emoji' => [], 'hours' => [], 'tags' => [], 'words' => [], 'topics' => [], 'svc' => []];
     $q = $nq = $sh = $lg = $em = $ne = [];
@@ -442,6 +443,7 @@ function gb_tick(int $budget = 40): array
     $log = []; $t0 = time();
     if (bp_key() === '') return $log;
     if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); if (function_exists('vi_tick')) $log = array_merge($log, vi_tick()); }   // ⚡ every hour · 🎬 video insights
+    elseif ((int) (gb_load('learn')['ver'] ?? 0) !== GB_LEARN_V) { gb_learn(); $log[] = '🧠 learned again (new way of counting)'; }
     if (function_exists('st_run')) foreach (st_run() as $tg) $log[] = '⏰ posting time' . ($tg !== '' ? ' @' . $tg : '');   // ⏰ smart posting time (once a day)
     // the daily report at about 23:00 Bangladesh time (once a day)
     if ((int) date('G') >= 23 && (string) (setting_get('gb_report_day') ?? '') !== date('Y-m-d')) { setting_set('gb_report_day', date('Y-m-d')); gb_report(); $log[] = '📝 daily report'; }

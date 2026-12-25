@@ -158,6 +158,7 @@ function ag_read(string $name, array $in): string
                 'videos' => $vids, 'copies_stopped' => array_slice(json_decode((string) @file_get_contents(bp_dir() . '/dups.json'), true) ?: [], 0, 10),
                 'title_settings' => tg_cfg(), 'ai_for_titles' => ai_ready()]);
         case 'growth_report':
+            if ((int) (gb_load('learn')['ver'] ?? 0) !== GB_LEARN_V) gb_learn();   // a new way of counting → learn again now
             $L = gb_load('learn'); $R = gb_load('reports'); $R = $R ? end($R) : null;
             return $j(['learned' => array_diff_key($L, ['at' => 1]), 'today' => gb_today(), 'report' => $R['text'] ?? null, 'report_day' => $R['day'] ?? null,
                 'plan' => json_decode((string) (setting_get('gb_plan') ?? ''), true), 'brain_mode' => gb_cfg()['mode'], 'smart_posting_times' => function_exists('st_table') ? st_table() : null, 'numbers_updated' => date('Y-m-d H:i', (int) (setting_get('gb_pulled') ?? 0))]);

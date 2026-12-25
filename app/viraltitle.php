@@ -17,9 +17,11 @@ function vt_fmt(string $t): string
     if (preg_match('/^(every|each|lowest|highest|ranking|from worst|worst to|low iq|high iq)\b/u', $s)) return 'every';
     if (preg_match("/^(when|me when|pov)\b/u", $s)) return 'when';
     if (str_contains($s, '?')) return 'question';
+    $w = count(preg_split('/\s+/u', trim(preg_replace('/[^\p{L}\p{N}\s\']/u', ' ', $s))) ?: []);
+    if ($w <= 5 && preg_match('/(…|\.\.\.|!)\s*$/u', $s)) return 'suspense';   // "Last Second…", "So Close…", "Almost There…"
     return 'statement';
 }
-const VT_FMT_NAME = ['who' => 'Who / Which …?', 'can_you' => 'Can You …?', 'percent' => 'Only 1% Can …', 'vs' => 'X vs Y', 'every' => 'Every … / Lowest To Highest', 'when' => "When I'm … / POV", 'question' => 'other question', 'statement' => 'statement'];
+const VT_FMT_NAME = ['who' => 'Who / Which …?', 'can_you' => 'Can You …?', 'percent' => 'Only 1% Can …', 'vs' => 'X vs Y', 'every' => 'Every … / Lowest To Highest', 'when' => "When I'm … / POV", 'suspense' => 'short suspense line (Last Second…)', 'question' => 'other question', 'statement' => 'statement'];
 
 /** the channel's signature emoji ('' = none) */
 function vt_emoji(): string { return function_exists('tg_cfg') ? (string) (tg_cfg()['emoji'] ?? '😳') : '😳'; }
@@ -47,11 +49,20 @@ function vt_rules(bool $short): string
     $L = function_exists('gb_load') ? gb_load('learn') : []; $F = (array) ($L['formats'] ?? []);
     $good = []; foreach ($F as $k => $x) if (($x['n'] ?? 0) >= 3 && ($x['score'] ?? 0) >= 1.15) $good[] = (VT_FMT_NAME[$k] ?? $k) . ' (' . $x['score'] . '×)';
     $bad = []; foreach ($F as $k => $x) if (($x['n'] ?? 0) >= 3 && ($x['score'] ?? 9) <= 0.8) $bad[] = (VT_FMT_NAME[$k] ?? $k);
+    // 📱 each platform has its own taste (score 1.0 = a normal video ON THAT platform — compare formats inside one platform only)
+    $plat = [];
+    foreach ((array) ($L['formats_by_platform'] ?? []) as $sv => $G) {
+        $best = array_slice(array_filter($G, fn ($x) => ($x['n'] ?? 0) >= 2), 0, 2, true);
+        if ($best) $plat[] = $sv . ': ' . implode(', ', array_map(fn ($k, $x) => (VT_FMT_NAME[$k] ?? $k) . ' ' . $x['score'] . '×', array_keys($best), $best));
+    }
+    $ytTop = array_slice(array_column((array) ($L['by_platform']['youtube']['best_titles'] ?? []), 't'), 0, 3);
     return "TITLE RULES (learned from viral Shorts channels):\n"
         . '- ' . ($short ? '2 TO 6 WORDS' : 'max 60 characters') . ", Title Case, one clear idea, simple English.\n"
         . "- Turn the video's CHALLENGE into a question the viewer answers by watching to the end, e.g. \"Which Country Survives?\", \"Who Wins The Cup?\", \"Who Scores First?\", \"Can You Guess The Winner?\", \"Can You See Who Scored?\", \"Only 1% Can Guess This\", \"Brazil vs The World\", \"1 vs 100\", \"Every Country Tries This\".\n"
-        . "- Formats to rotate: Who / Which …? · Can You …? · Only 1% Can … · X vs Y · Every … / Lowest To Highest … · a short line spoken to the video (\"Don't Miss This Shot!\").\n"
-        . "- Name the challenge — NEVER a generic reaction alone (\"No Way\", \"Insane\", \"Wait For It\", \"Watch Till The End\").\n"
+        . "- Formats to rotate: Who / Which …? · Can You …? · Only 1% Can … · X vs Y · Every … / Lowest To Highest … · a SHORT SUSPENSE LINE of 2-4 words that ends with \"…\" and points at the tense moment (\"Last Second…\", \"So Close…\", \"Almost There…\", \"One Kick Left…\") — on THIS channel these did very well on YouTube.\n"
+        . "- Never a bare reaction word that says nothing about the moment (\"No Way\", \"Insane\", \"Crazy\", \"Watch Till The End\").\n"
+        . ($plat ? '- Best formats per platform (use the YouTube line for the title, the Facebook / Instagram lines for their captions): ' . implode(' · ', $plat) . "\n" : '')
+        . ($ytTop ? '- This channel\'s best YouTube titles so far: "' . implode('", "', $ytTop) . "\" — follow their style.\n" : '')
         . "- Country / club / player names are optional in the title (they are visible in the video and go in the description); use one only when it makes the hook stronger.\n"
         . ($e !== '' ? "- END the title with the channel's signature emoji {$e} and use NO other emoji in the title (the same emoji every time = the channel's brand).\n" : "- At most one emoji.\n")
         . ($good ? '- Formats that win on THIS channel: ' . implode(', ', $good) . " — use them more.\n" : '')
