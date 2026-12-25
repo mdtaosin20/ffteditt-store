@@ -6,7 +6,7 @@
 
 const AG_PROVIDERS = [
     'anthropic' => ['label' => 'Claude (Anthropic)', 'url' => 'https://api.anthropic.com/v1/messages', 'models' => ['claude-sonnet-5-5' => [2.0, 10.0], 'claude-haiku-5-5' => [0.10, 0.50], 'claude-opus-5-5' => [4.0, 20.0]], 'key_hint' => 'sk-ant-…  (console.anthropic.com)'],
-    'openai'    => ['label' => 'ChatGPT (OpenAI)', 'url' => 'https://api.openai.com/v1/chat/completions', 'models' => ['gpt-4.1-mini' => [0.40, 1.60], 'gpt-4.1' => [2.0, 8.0]], 'key_hint' => 'sk-…  (platform.openai.com)'],
+    'openai'    => ['label' => 'ChatGPT (OpenAI)', 'url' => 'https://api.openai.com/v1/chat/completions', 'models' => ['gpt-5.4-nano' => [0.20, 1.25], 'gpt-4.1-mini' => [0.40, 1.60], 'gpt-4.1' => [2.0, 8.0]], 'key_hint' => 'sk-…  (platform.openai.com)'],
     'gemini'    => ['label' => 'Gemini (Google)', 'url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'models' => ['gemini-2.5-flash' => [0.30, 2.50], 'gemini-2.5-pro' => [1.25, 10.0]], 'key_hint' => 'AIza…  (aistudio.google.com)'],
     'deepseek'  => ['label' => 'DeepSeek', 'url' => 'https://api.deepseek.com/chat/completions', 'models' => ['deepseek-chat' => [0.27, 1.10]], 'key_hint' => 'sk-…  (platform.deepseek.com)'],
     'openrouter' => ['label' => 'OpenRouter (many models, one key)', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'models' => ['openrouter/free' => [0.0, 0.0], 'openai/gpt-4.1-mini' => [0.40, 1.60], 'anthropic/claude-haiku-5-5' => [0.10, 0.50], 'google/gemini-2.5-flash' => [0.30, 2.50], 'deepseek/deepseek-chat' => [0.27, 1.10]], 'key_hint' => 'sk-or-…  (openrouter.ai)'],

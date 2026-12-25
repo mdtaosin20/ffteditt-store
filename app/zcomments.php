@@ -15,7 +15,7 @@ function zc_cfg(): array
     $c = json_decode((string) (setting_get('zc_cfg') ?? ''), true);
     $c = array_merge(['on' => false, 'mode' => 'review', 'per_day' => 50, 'skip' => []], is_array($c) ? $c : []);
     $c['mode'] = $c['mode'] === 'auto' ? 'auto' : 'review';
-    $c['per_day'] = max(1, min(300, (int) $c['per_day']));
+    $c['per_day'] = max(1, min(2000, (int) $c['per_day']));   // 2000 = every comment of the day
     $c['skip'] = array_values(array_filter(array_map('strval', (array) $c['skip'])));   // Zernio channels to leave alone
     return $c;
 }
@@ -111,9 +111,9 @@ function zc_write_batch(): ?array
     $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
         . "For EACH comment decide one kind:\n"
         . "- \"reply\": a short, warm, natural reply (max 140 characters, 0-2 emojis) in the SAME language as the comment; answer what they said, thank or ask a small question back to keep the talk going. Never reveal the ending of a video, never promise dates or prizes, no links, no selling, no asking for subscribes in every reply, never pretend to be a real footballer or celebrity.\n"
-        . "- \"skip\": spam, scams, links, bots, hate, rude or adult comments, or comments that need no answer (only emojis are fine to answer with a short emoji reply).\n"
+        . "- \"skip\": ONLY spam, scams, links, bots, hate, rude or adult comments. Every real viewer gets a reply — the owner wants EVERY comment answered.\n"
         . "- \"ask\": the owner should answer himself (personal questions, business offers, collaboration, complaints, copyright, anything you are not sure about).\n"
-        . "Comments that are ONLY a number, a flag, a country name or emojis (answers to a question in the video): reply to at most a few of them with a short varied reaction, \"skip\" the rest — many tiny replies look like a bot.\n"
+        . "Comments that are ONLY a number, a flag, a country name or emojis (answers to a question in the video): reply to EVERY one with a very short, different reaction (2-6 words, an emoji is fine, use their pick: \"Brazil all the way 🇧🇷\", \"7 is lucky! 🍀\") — never the same words twice.\n"
         . "THE GOAL: the viewer feels seen and happy — like the creator really read THEIR comment and is glad they watched.\n"
         . "- Pick up their exact words: their player, country, number or guess (\"Brazil! Bold pick 🇧🇷\"), agree or play along, praise a good guess, comfort a sad one, laugh with a funny one.\n"
         . "- Sound like one real, friendly person — casual, not salesy, not over the top; sometimes very short (\"Haha true 😂\").\n"
@@ -124,7 +124,7 @@ function zc_write_batch(): ?array
     $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
     $recent = [];   // 🔁 the AI does not remember earlier batches — show it the last replies so it never repeats them
     foreach (array_reverse($l) as $x) if (in_array($x['st'], ['sent', 'draft'], true) && ($x['reply'] ?? '') !== '' && count($recent) < 25) $recent[] = mb_substr($x['reply'], 0, 90);
-    $r = ag_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 3000);
+    $r = zc_ai_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 3000);
     if (isset($r['error'])) { setting_set('zc_err', $r['error']); return null; }
     setting_set('zc_err', '');
     $out = zc_parse((string) $r['text']);
@@ -208,5 +208,5 @@ function zc_tick(bool $force = false): array
     if (!$force && time() - (int) (setting_get('zc_last') ?? 0) < 1800) return [];
     setting_set('zc_last', (string) time());
     $log = zc_pull();
-    return array_merge($log, zc_write());
+    return array_merge($log, zc_write(6));   // up to 60 comments every 30 minutes
 }

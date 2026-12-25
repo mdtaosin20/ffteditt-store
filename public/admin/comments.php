@@ -9,6 +9,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json = function (array $a) { echo json_encode($a, JSON_UNESCAPED_UNICODE); exit; };
     $do = (string) ($_POST['do'] ?? '');
     if ($do === 'cfg') { zc_cfg_save(['on' => !empty($_POST['on']), 'mode' => (string) ($_POST['mode'] ?? 'review'), 'per_day' => (int) ($_POST['per_day'] ?? 50), 'skip' => (array) json_decode((string) ($_POST['skip'] ?? '[]'), true)]); $json(['ok' => true, 'cfg' => zc_cfg()]); }
+    if ($do === 'ai') { zc_ai_save($_POST); $json(['ok' => true]); }
+    if ($do === 'ai_test') {   // 🧪 one AI only, a tiny question
+        $p = (string) ($_POST['p'] ?? ''); if (!isset(ZC_AI[$p])) $json(['error' => 'unknown']);
+        $r = zc_ai_call($p, 'Reply with one short friendly sentence.', 'Say hello to a football fan in 6 words.', 200);
+        if (isset($r['text'])) { zc_ai_rest($p, 0, ''); $json(['ok' => true, 'msg' => '✅ কাজ করছে: ' . mb_substr(trim($r['text']), 0, 80)]); }
+        $json(['error' => $r['error']]);
+    }
     if ($do === 'check') { @set_time_limit(120); $log = zc_tick(true); $json(['ok' => true, 'log' => $log]); }
     if (in_array($do, ['send', 'skip', 'redo'], true)) {
         $l = zc_items(); $id = (string) ($_POST['id'] ?? ''); $k = null;
@@ -83,12 +90,32 @@ page_start('Comments', 'comments', $admin);
   </div><?php endforeach; ?>
 </section>
 
+
+<?php $AIC = zc_ai_cfg(); $AIS = zc_ai_state(); ?>
+<details class="dg-fold" open><summary>🤖 কমেন্টের AI — আগে ফ্রি, তারপর টাকার</summary><div class="dg-in"><section class="card zc-top" id="zcAi">
+  <div class="dg-muted">উপর থেকে নিচে চেষ্টা করে: <b>Gemini (ফ্রি) → Groq (ফ্রি) → ChatGPT nano (টাকা) → Claude</b>। ফ্রিটার আজকের সীমা শেষ হলে সেটা পরের দিন পর্যন্ত বিশ্রাম নেয়, পরেরটা লেখে। key এখানেই রাখো — চ্যাটে কখনো দিও না।</div>
+  <?php foreach (ZC_AI as $p => $P): $st = $AIS[$p] ?? []; $hasKey = zc_ai_key($p) !== ''; $rest = (int) ($st['rest'] ?? 0); $okT = ($st['day'] ?? '') === date('Y-m-d') ? (int) ($st['ok'] ?? 0) : 0; ?>
+  <div class="zc-ai" data-p="<?= e($p) ?>">
+    <div class="zc-ai-h"><label><input type="checkbox" class="aiOn" <?= !empty($AIC['on'][$p]) ? 'checked' : '' ?>> <b><?= e($P['label']) ?></b></label>
+      <span class="dg-muted"><?= $hasKey ? '🔑 key আছে' : '⚪ key নেই' ?> · আজ ~<?= $okT * 10 ?>টা রিপ্লাই লিখেছে<?= !$P['free'] && $okT ? ' · $' . number_format((float) ($st['usd'] ?? 0), 4) : '' ?></span></div>
+    <?php if ($rest > time()): ?><div class="zc-ai-w">⏸ বিশ্রামে — <?= e(date('d M g:i A', $rest)) ?> পর্যন্ত<?= ($st['err'] ?? '') !== '' ? ' · ' . e(mb_substr($st['err'], 0, 120)) : '' ?></div><?php elseif (($st['err'] ?? '') !== ''): ?><div class="zc-ai-w">⚠️ শেষবার: <?= e(mb_substr($st['err'], 0, 140)) ?></div><?php endif; ?>
+    <div class="zc-ai-r"><input type="password" class="aiKey" placeholder="<?= $hasKey ? 'নতুন key দিলে বদলাবে' : 'API key এখানে পেস্ট করো' ?>" autocomplete="off">
+      <input type="text" class="aiModel" value="<?= e($AIC['models'][$p]) ?>" title="মডেলের নাম" style="max-width:190px"></div>
+    <div class="zc-ai-r"><a href="<?= e($P['get']) ?>" target="_blank" rel="noopener" class="dg-muted">🔗 key কোথায় পাবে ↗</a><?= $p === 'openai' ? '<span class="dg-muted">(খালি রাখলে My AI Agent-এর OpenAI key)</span>' : '' ?>
+      <button type="button" class="btn aiTest">🧪 পরীক্ষা</button><?php if ((string) (setting_get('zc_key_' . $p) ?? '') !== ''): ?><button type="button" class="btn aiDel" style="color:#f87171">key মুছো</button><?php endif; ?><span class="aiMsg dg-muted"></span></div>
+  </div>
+  <?php endforeach; ?>
+  <label><input type="checkbox" id="aiClaude" <?= $AIC['claude_last'] ? 'checked' : '' ?>> সবগুলো না পারলে শেষে <b>Claude</b> (এজেন্টের AI) লিখবে</label>
+  <div><button type="button" class="btn btn-green" id="aiSave">💾 সেভ</button> <span id="aiSaved" class="dg-muted"></span></div>
+</section></div></details>
+<style>.zc-ai{border:1px solid #2a3a6a;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}.zc-ai-h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.zc-ai-r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.zc-ai-r input{flex:1;min-width:150px}.zc-ai-w{font-size:13px;color:#fbbf24}</style>
 <details class="dg-fold"><summary>⚙️ সেটিং — মোড, দিনে কয়টা, চ্যানেল</summary><div class="dg-in"><section class="card zc-top">
   <div class="zc-modes">
     <label><input type="radio" name="zcMode" value="review" <?= $c['mode'] === 'review' ? 'checked' : '' ?>> 👀 আমি দেখে পাঠাব</label>
     <label><input type="radio" name="zcMode" value="auto" <?= $c['mode'] === 'auto' ? 'checked' : '' ?>> 🤖 নিজে পাঠাবে</label>
   </div>
-  <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই <input type="number" id="zcPd" min="1" max="300" inputmode="numeric" value="<?= (int) $c['per_day'] ?>"> <button class="btn btn-green btn-sm" id="zcPdSave" type="button">💾 সেভ</button> <span id="zcPdOk" class="muted small"></span></label>
+  <label class="zc-pd">দিনে সর্বোচ্চ রিপ্লাই (২০০০ = সব) <input type="number" id="zcPd" min="1" max="2000" inputmode="numeric" value="<?= (int) $c['per_day'] ?>"> <button class="btn btn-green btn-sm" id="zcPdSave" type="button">💾 সেভ</button> <span id="zcPdOk" class="muted small"></span></label>
   <?php if ($chans): ?><div class="zc-chans"><?php foreach ($chans as $ch): ?><label><input type="checkbox" class="zcCh" value="<?= e($ch['id']) ?>" <?= in_array($ch['id'], $c['skip'], true) ? '' : 'checked' ?>> ▶️ <?= e($ch['name']) ?></label><?php endforeach; ?></div><?php endif; ?>
   <div class="dg-muted">শুধু গত ৩ দিনের কমেন্টে রিপ্লাই হয়। একই কমেন্টে কখনো দুইবার না।</div>
 </section></div></details>
@@ -112,7 +139,22 @@ page_start('Comments', 'comments', $admin);
 (() => {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
   const post = async (d) => { const f = new FormData(); f.append('csrf', csrf); Object.entries(d).forEach(([k, v]) => f.append(k, v));
+
     const r = await fetch('comments.php', { method: 'POST', body: f, credentials: 'same-origin' }); return r.json().catch(() => ({ error: 'The website did not answer (' + r.status + ')' })); };
+  // 🤖 the comment AIs: save keys / order, test one
+  const aiRow = (el) => el.closest('.zc-ai');
+  document.getElementById('aiSave')?.addEventListener('click', async () => {
+    const d = { do: 'ai', claude_last: document.getElementById('aiClaude').checked ? 1 : 0 };
+    document.querySelectorAll('.zc-ai').forEach((r) => { const p = r.dataset.p; d['on_' + p] = r.querySelector('.aiOn').checked ? 1 : 0; d['model_' + p] = r.querySelector('.aiModel').value; const k = r.querySelector('.aiKey').value.trim(); if (k) d['key_' + p] = k; });
+    const j = await post(d); document.getElementById('aiSaved').textContent = j.ok ? '✅ সেভ হয়েছে' : '⚠️ ' + (j.error || 'সমস্যা'); if (j.ok) setTimeout(() => location.reload(), 700);
+  });
+  document.querySelectorAll('.aiTest').forEach((b) => b.addEventListener('click', async () => {
+    const r = aiRow(b), m = r.querySelector('.aiMsg'), k = r.querySelector('.aiKey').value.trim();
+    m.textContent = '⏳ …';
+    if (k) await post({ do: 'ai', ['key_' + r.dataset.p]: k, ['model_' + r.dataset.p]: r.querySelector('.aiModel').value });   // a new key is saved first
+    const j = await post({ do: 'ai_test', p: r.dataset.p }); m.textContent = j.ok ? j.msg : '⚠️ ' + (j.error || '?');
+  }));
+  document.querySelectorAll('.aiDel').forEach((b) => b.addEventListener('click', async () => { if (!confirm('এই key মুছে দেব?')) return; await post({ do: 'ai', ['del_' + aiRow(b).dataset.p]: 1 }); location.reload(); }));
   const save = async () => {
     const j = await post({ do: 'cfg', on: $('zcOn').checked ? 1 : '', mode: document.querySelector('[name=zcMode]:checked').value, per_day: $('zcPd').value,
       skip: JSON.stringify([...document.querySelectorAll('.zcCh')].filter((c) => !c.checked).map((c) => c.value)) });

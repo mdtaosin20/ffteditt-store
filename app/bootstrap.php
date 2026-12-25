@@ -41,6 +41,7 @@ require APP_DIR . '/zernio.php';
 require APP_DIR . '/gbrain.php';
 require APP_DIR . '/agent.php';
 require APP_DIR . '/zcomments.php';
+require APP_DIR . '/zcai.php';
 require APP_DIR . '/zstats.php';
 require APP_DIR . '/smarttime.php';
 require APP_DIR . '/vinsight.php';
