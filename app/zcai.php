@@ -5,19 +5,21 @@
 // Keys are kept on the website (Comments page) — never in the chat.
 
 const ZC_AI = [
-    'gemini' => ['label' => '🆓 Gemini (Google, ফ্রি)', 'url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'model' => 'gemini-flash-latest', 'free' => true, 'tz' => 'America/Los_Angeles', 'get' => 'https://aistudio.google.com/apikey'],
-    'groq'   => ['label' => '🆓 Groq (ফ্রি)',           'url' => 'https://api.groq.com/openai/v1/chat/completions',                        'model' => 'llama-3.3-70b-versatile', 'free' => true, 'tz' => 'UTC', 'get' => 'https://console.groq.com/keys'],
+    'gemini' => ['label' => '🆓 Gemini (Google, ফ্রি)', 'url' => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'model' => 'gemini-flash-latest', 'alts' => ['gemini-flash-lite-latest', 'gemini-2.5-flash'], 'free' => true, 'tz' => 'America/Los_Angeles', 'get' => 'https://aistudio.google.com/apikey'],
+    'groq'   => ['label' => '🆓 Groq (ফ্রি)',           'url' => 'https://api.groq.com/openai/v1/chat/completions',                        'model' => 'openai/gpt-oss-120b', 'alts' => ['qwen/qwen3.6-27b', 'openai/gpt-oss-20b'], 'free' => true, 'tz' => 'UTC', 'get' => 'https://console.groq.com/keys'],
     'openrouter' => ['label' => '🆓 OpenRouter (ফ্রি মডেল)', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'model' => 'openrouter/free', 'free' => true, 'tz' => 'UTC', 'get' => 'https://openrouter.ai/keys'],
-    'nvidia' => ['label' => '🆓 NVIDIA (ফ্রি)',          'url' => 'https://integrate.api.nvidia.com/v1/chat/completions',                   'model' => 'meta/llama-3.3-70b-instruct', 'free' => true, 'tz' => 'UTC', 'get' => 'https://build.nvidia.com/settings/api-keys'],
+    'nvidia' => ['label' => '🆓 NVIDIA (ফ্রি)',          'url' => 'https://integrate.api.nvidia.com/v1/chat/completions',                   'model' => 'openai/gpt-oss-120b', 'alts' => ['meta/llama-3.3-70b-instruct', 'qwen/qwen3-next-80b-a3b-instruct'], 'free' => true, 'tz' => 'UTC', 'get' => 'https://build.nvidia.com/settings/api-keys'],
     'orpaid' => ['label' => '💲 ChatGPT nano — OpenRouter-এর ক্রেডিট থেকে', 'url' => 'https://openrouter.ai/api/v1/chat/completions', 'model' => 'openai/gpt-5.4-nano', 'free' => false, 'tz' => 'UTC', 'in' => 0.20, 'out' => 1.25, 'keyof' => 'openrouter', 'get' => 'https://openrouter.ai/settings/credits'],
     'openai' => ['label' => '💲 ChatGPT nano (টাকা)',    'url' => 'https://api.openai.com/v1/chat/completions',                             'model' => 'gpt-5.4-nano', 'free' => false, 'tz' => 'UTC', 'in' => 0.20, 'out' => 1.25, 'get' => 'https://platform.openai.com/api-keys'],
 ];
+
+const ZC_AI_GONE = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'meta-llama/llama-4-scout-17b-16e-instruct'];   // retired by Groq (Aug 2026) — a saved one is replaced by the new default
 
 function zc_ai_cfg(): array
 {
     $c = json_decode((string) (setting_get('zc_ai') ?? ''), true); $c = is_array($c) ? $c : [];
     $m = (array) ($c['models'] ?? []);
-    foreach (ZC_AI as $p => $P) $m[$p] = preg_match('/^[\w.:\/-]{2,80}$/', (string) ($m[$p] ?? '')) ? (string) $m[$p] : $P['model'];
+    foreach (ZC_AI as $p => $P) $m[$p] = preg_match('/^[\w.:\/-]{2,80}$/', (string) ($m[$p] ?? '')) && !in_array($m[$p], ZC_AI_GONE, true) ? (string) $m[$p] : $P['model'];
     return ['on' => (array) ($c['on'] ?? []) + array_fill_keys(array_keys(ZC_AI), true), 'models' => $m, 'claude_last' => !isset($c['claude_last']) || !empty($c['claude_last'])];
 }
 
@@ -64,7 +66,21 @@ function zc_ai_reset(string $tz): int { $d = new DateTime('tomorrow', new DateTi
 /** one AI → ['text'] or ['error', 'rest' => seconds or 'day'] */
 function zc_ai_call(string $p, string $sys, string $user, int $max): array
 {
-    $P = ZC_AI[$p]; $key = zc_ai_key($p); $model = zc_ai_cfg()['models'][$p];
+    $model = zc_ai_cfg()['models'][$p];
+    $r = zc_ai_req($p, $model, $sys, $user, $max);
+    // 🔁 the model is gone / renamed → try the others that work there, and keep the one that answers
+    if (!empty($r['model_gone'])) foreach ((array) (ZC_AI[$p]['alts'] ?? []) as $alt) {
+        if ($alt === $model) continue;
+        $r2 = zc_ai_req($p, $alt, $sys, $user, $max);
+        if (isset($r2['text'])) { $c = json_decode((string) (setting_get('zc_ai') ?? ''), true) ?: []; $c['models'][$p] = $alt; setting_set('zc_ai', json_encode($c)); return $r2; }
+        if (empty($r2['model_gone'])) return $r2;
+    }
+    return $r;
+}
+
+function zc_ai_req(string $p, string $model, string $sys, string $user, int $max): array
+{
+    $P = ZC_AI[$p]; $key = zc_ai_key($p);
     if ($key === '') return ['error' => 'no key'];
     $url = $P['url'];
     if (in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('ZC_AI_TEST_URL')) $url = getenv('ZC_AI_TEST_URL') . '?p=' . $p;   // local tests only
@@ -72,7 +88,7 @@ function zc_ai_call(string $p, string $sys, string $user, int $max): array
     $body[$p === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = max($max, 4000);   // room for the "thinking" of newer models
     $hd = ['Authorization: Bearer ' . $key, 'Content-Type: application/json'];
     if (str_contains($P['url'], 'openrouter.ai')) { $hd[] = 'HTTP-Referer: https://ffteditt.store'; $hd[] = 'X-Title: FFTEdit comments'; }
-    [$code, $j, $raw] = yt_http('POST', $url, $hd, json_encode($body, JSON_UNESCAPED_UNICODE), 90);
+    [$code, $j, $raw] = yt_http('POST', $url, $hd, json_encode($body, JSON_UNESCAPED_UNICODE), 55);
     $txt = (string) ($j['choices'][0]['message']['content'] ?? '');
     if ($code === 200 && trim($txt) !== '') {
         $usd = $P['free'] ? 0.0 : (isset($j['usage']['cost']) ? (float) $j['usage']['cost'] : null) ?? ((int) ($j['usage']['prompt_tokens'] ?? 0) * $P['in'] + (int) ($j['usage']['completion_tokens'] ?? 0) * $P['out']) / 1e6;
@@ -88,9 +104,10 @@ function zc_ai_call(string $p, string $sys, string $user, int $max): array
     if ($code === 429) return ['error' => 'limit: ' . $msg, 'rest' => $daily ? 'day' : 120];
     if ($code === 402 || ($p === 'openai' && preg_match('/insufficient_quota|billing/i', $msg))) return ['error' => 'no money / credit: ' . $msg, 'rest' => 6 * 3600];
     if ($code === 401 || $code === 403) return ['error' => 'the key is wrong: ' . $msg, 'rest' => 6 * 3600];
-    if ($code === 400 || $code === 404) return ['error' => "HTTP {$code}: " . $msg, 'rest' => 3600];   // usually a model name that does not exist (any more)
+    if ($code === 400 || $code === 404) return ['error' => "HTTP {$code}: " . $msg, 'rest' => 3600, 'model_gone' => (bool) preg_match('/model|does not exist|not found|decommission|deprecat|no endpoints/i', $msg)];   // usually a model name that does not exist (any more)
     if ($code === 200) return ['error' => 'empty answer', 'rest' => 0];
-    return ['error' => ($code ? "HTTP {$code}" : 'no connection') . ($msg !== '' ? ': ' . $msg : ''), 'rest' => 0];   // busy / down: try the next one, this one again next time
+    if (!$code) return ['error' => 'no answer in time (' . ($msg !== '' ? $msg : 'no connection') . ') — resting 30 minutes', 'rest' => 1800];   // a hang costs every batch a minute — rest, the next one writes
+    return ['error' => "HTTP {$code}" . ($msg !== '' ? ': ' . $msg : ''), 'rest' => 0];   // busy / down: try the next one, this one again next time
 }
 
 /** 💬 the reply writer: every AI in order until one answers; ['text', 'by'] or ['error'] */
