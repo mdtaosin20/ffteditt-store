@@ -131,14 +131,16 @@ function gb_scored(): array
 {
     $since = gb_since();
     $posts = array_values(array_filter(gb_load('posts'), fn ($p) => time() - $p['sent'] > 3 * 3600 && time() - $p['sent'] < 120 * 86400 && $p['sent'] >= $since));   // at least 3 hours old, from the chosen start
+    // 0 views = the platform did not give its numbers (yet) — such posts would make the "normal video" 0 and every other score huge (17000×), so they are left out
+    $posts = array_values(array_filter($posts, fn ($p) => (float) ($p['m']['views'] ?? 0) > 0));
     $by = [];
     foreach ($posts as $p) $by[$p['svc']][] = (float) ($p['m']['views'] ?? 0);
     $med = [];
-    foreach ($by as $s => $vals) { sort($vals); $med[$s] = max(1.0, $vals[intdiv(count($vals), 2)] ?? 1.0); }
+    foreach ($by as $s => $vals) { sort($vals); $n = count($vals); $med[$s] = max(1.0, $n % 2 ? $vals[intdiv($n, 2)] : ($vals[$n / 2 - 1] + $vals[$n / 2]) / 2); }
     foreach ($posts as &$p) {
         $v = (float) ($p['m']['views'] ?? 0);
         $eng = (float) ($p['m']['likes'] ?? 0) + 3 * (float) ($p['m']['comments'] ?? 0) + 4 * (float) ($p['m']['shares'] ?? 0);
-        $p['score'] = ($v / $med[$p['svc']]) * (1 + min(1.0, $v > 0 ? $eng / $v * 5 : 0));
+        $p['score'] = min(30.0, ($v / $med[$p['svc']]) * (1 + min(1.0, $v > 0 ? $eng / $v * 5 : 0)));   // one viral video counts as at most 30× (so it does not drown every average)
     }
     return $posts;
 }
@@ -203,6 +205,8 @@ function gb_learn(): array
             $k = function_exists('tg_key') ? tg_key($p['title']) : mb_strtolower($p['title']);
             if (isset($seen[$k]) || trim($p['title']) === '') continue; $seen[$k] = 1;
             if ($p['score'] < 1.4 || count($ps) < 8) break;
+            $words = count(preg_split('/\s+/u', trim(preg_replace('/[^\p{L}\p{N}\s\']/u', ' ', $p['title']))) ?: []);
+            if ($words > 8 || mb_strlen($p['title']) > 70 || (int) ($p['m']['views'] ?? 0) < 1000) continue;   // a title must be short to come back as a title (long Facebook captions do not), and really seen
             $w[] = ['t' => $p['title'], 'v' => (int) ($p['m']['views'] ?? 0), 's' => round($p['score'], 2), 'svc' => $p['svc'], 'fmt' => vt_fmt($p['title'])];
             if (count($w) >= 12) break;
         }
