@@ -515,7 +515,7 @@ function bp_write(array &$v, array $jpgs = []): bool
 {
     if (function_exists('ag_tag')) ag_tag('titles');
     $GLOBALS['bp_ai_err'] = '';
-    $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = bp_used();
+    $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = array_diff_key(bp_used(), vt_winner_keys());   // 🔁 viral winners may come again (a series)
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
     bp_seen_fix($v);
     $game = bp_game_v($v);
@@ -525,22 +525,22 @@ function bp_write(array &$v, array $jpgs = []): bool
     if (bp_ai_ok()) {
         $aud = function_exists('ag_cfg') ? (AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide English-speaking audience') : 'a worldwide English-speaking audience';
         $sys = 'You write YouTube Shorts / Instagram Reels / Facebook Reels titles and descriptions for ' . $aud . ' (English). '
-            . 'Title: a 100% curiosity hook that makes people stop scrolling, ' . ($short ? 'ONLY 1 TO 3 WORDS plus 1 emoji' : 'max 70 characters with 1-2 emojis')
-            . ', family-friendly, true to the video, never reveal the ending. Description: 2-3 short lines about what happens in the video with natural search keywords, '
+            . 'Title: a 100% curiosity hook that makes people stop scrolling — follow the TITLE RULES below. Description: 2-3 short lines about what happens in the video with natural search keywords, '
             . 'then a line asking viewers to comment. SEO: the FIRST line of the description must hold the main search words (the game name, football / soccer, and the countries, clubs or names in the video), '
             . 'and every country or club seen in the video must be named once in the description, naturally. '
             . 'Hashtags: one hashtag for EACH country or club seen (e.g. #brazil, #realmadrid), one for each name clearly written on screen, plus 2-3 football / soccer keyword hashtags (lowercase, no spaces). '
             . 'ALSO write one caption for each other platform, in the style that works THERE: '
-            . 'Facebook Reels = 1-2 friendly conversational lines that start a discussion (a question people want to answer), 2-3 hashtags; '
+            . 'Facebook Reels = the FIRST LINE is a scroll-stopping hook (the same challenge-question idea as the title, may be a little longer, ending with the channel emoji), then ONE friendly line that asks people to comment their pick, then 2-3 hashtags; '
             . 'Instagram Reels = a strong first-line hook, short lines with a few emojis, a "save / share with a friend" nudge — NO hashtags (5 are added for you; Instagram allows only 5). '
             . 'Never use real people\'s names (players, celebrities) in titles or hashtags unless they are really in the video. '
             . 'Pinned comment (YouTube, posted by the creator and pinned on top): ONE short, friendly line (max 150 characters, 1-2 emojis) that asks viewers an easy question about THIS video they can answer in one word or emoji — e.g. their pick of country / player / number, or "did you see it coming?" — so they reply under it. Never reveal the ending, no links, no "subscribe" begging. '
             . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…","pinned":"…"}.';
+        $sys .= "\n" . vt_rules($short);   // 🔥 what viral Shorts channels do + this channel's winning formats
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
             . ($cl ? 'Football clubs seen in the video (Club Kick — clubs, not countries): ' . implode(', ', $cl) . "\n" : '') . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
-            . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '')
+            . (!empty($v['seen_winner']) ? "Who wins (do NOT reveal it in the title): {$v['seen_winner']}\n" : '') . vt_winners_text()
             . (($les = (string) (setting_get('vi_lessons') ?? '')) !== '' ? "Lessons from this channel's own videos (retention + views) — follow them:\n{$les}\n" : '') . ($game !== '' ? 'The game: ' . tg_games()[$game][0] . "\n" : '') . "Do not reuse these titles: " . implode(' | ', array_slice(array_keys($used), -40));
         $txt = $jpgs ? bp_ai_vision($sys, $user . "\nThe pictures are frames from the video — describe what really happens.", $jpgs, 1400, true) : null;
         if ($txt && !preg_match('/\{.*"title".*\}/s', $txt)) $txt = null;   // the picture-AI did not answer in the right shape
@@ -554,7 +554,7 @@ function bp_write(array &$v, array $jpgs = []): bool
         }
         if (is_array($r) && trim((string) ($r['title'] ?? '')) !== '') {
             $all = bp_hashtags($v, $game, $tg, (array) ($r['hashtags'] ?? []), $P);
-            $v['title'] = mb_substr(trim((string) $r['title']), 0, 95);
+            $v['title'] = mb_substr(vt_brand((string) $r['title']), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
             $v['pin'] = mb_substr(trim(bp_cap_tags((string) ($r['pinned'] ?? ''), 0)), 0, 300) ?: bp_pin_default($v, $game);

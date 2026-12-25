@@ -39,6 +39,7 @@ require APP_DIR . '/titlegen.php';
 require APP_DIR . '/bpost.php';
 require APP_DIR . '/zernio.php';
 require APP_DIR . '/gbrain.php';
+require APP_DIR . '/viraltitle.php';
 require APP_DIR . '/agent.php';
 require APP_DIR . '/zcomments.php';
 require APP_DIR . '/zcai.php';

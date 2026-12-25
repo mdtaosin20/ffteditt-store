@@ -16,8 +16,9 @@ function tg_games(): array
 }
 
 /** settings: len short|normal, autotag (#️⃣ auto hashtags), desc (📝 description), tags (my own hashtags) */
-function tg_cfg(): array { $c = json_decode((string) (setting_get('tg_cfg') ?? ''), true); return array_merge(['len' => 'short', 'autotag' => true, 'desc' => true, 'tags' => ''], is_array($c) ? $c : []); }
-function tg_cfg_save(array $c): void { $d = tg_cfg(); setting_set('tg_cfg', json_encode(['len' => ($c['len'] ?? $d['len']) === 'normal' ? 'normal' : 'short', 'autotag' => !empty($c['autotag']), 'desc' => !empty($c['desc']), 'tags' => mb_substr(trim((string) ($c['tags'] ?? '')), 0, 500)])); }
+function tg_cfg(): array { $c = json_decode((string) (setting_get('tg_cfg') ?? ''), true); return array_merge(['len' => 'short', 'autotag' => true, 'desc' => true, 'tags' => '', 'emoji' => '😳', 'reuse' => true], is_array($c) ? $c : []); }
+function tg_cfg_save(array $c): void { $d = tg_cfg(); setting_set('tg_cfg', json_encode(['len' => ($c['len'] ?? $d['len']) === 'normal' ? 'normal' : 'short', 'autotag' => !empty($c['autotag']), 'desc' => !empty($c['desc']), 'tags' => mb_substr(trim((string) ($c['tags'] ?? '')), 0, 500),
+        'emoji' => array_key_exists('emoji', $c) ? mb_substr(trim(preg_replace('/[\p{L}\p{N}<>"\']/u', '', (string) $c['emoji'])), 0, 4) : $d['emoji'], 'reuse' => array_key_exists('reuse', $c) ? !empty($c['reuse']) : $d['reuse']])); }
 
 /** #️⃣ the hashtags of a game: my own first, then the game's own set (when auto is on) — at most 8, all about the video */
 function tg_tags(string $game, ?array $c = null): array
@@ -157,7 +158,7 @@ function tg_generate(string $game, int $n, array $already, array $styles, bool $
         $txt = tg_ai(
             'You write viral YouTube Shorts titles for a WORLDWIDE English-speaking audience (USA, UK, India, Europe, Africa, Asia). The video: ' . $g[1]
             . ' kick balls at a golden trophy and only ONE touches it — viewers guess which before the end. Every title must be a 100% curiosity hook that makes people stop scrolling and comment: '
-            . 'simple English anyone understands, ' . ($short ? 'ONLY 1 TO 3 WORDS (plus 1 emoji) — short, punchy, like "Impossible To Guess 🤯" or "Which Number Wins? 🔢",' : 'max 70 characters, 1-2 emojis,') . ' family-friendly, no clickbait lies, NEVER reveal the answer, every title different in words and structure. '
+            . 'simple English anyone understands, ' . ($short ? '2 TO 6 WORDS — short, punchy, a question about the challenge like "Which Number Wins?" or "Can You Guess The Winner?",' : 'max 70 characters, 1-2 emojis,') . ' family-friendly, no clickbait lies, NEVER reveal the answer, every title different in words and structure. '
             . "Hook styles to use: {$styleTxt}. Reply ONLY with JSON {\"titles\":[\"…\"]} with exactly {$n} titles.",
             'Game: ' . $g[0] . "\nDo not repeat or closely copy these: " . implode(' | ', array_slice(array_merge($already, array_slice(array_keys($skip), -40)), -60)),
             min(2000, 60 + $n * 40), 40);

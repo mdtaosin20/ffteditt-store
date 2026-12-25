@@ -22,7 +22,10 @@ $GE = ['cupkick' => '🏆', 'herokick' => '🦸', 'numkick' => '🔢', 'clubkick
   <div class="dg-h">✏️ কেমন টাইটেল</div>
   <div class="dg-muted">দৈর্ঘ্য</div>
   <select id="tgLen" hidden><option value="short" <?= $tgc['len'] === 'short' ? 'selected' : '' ?>>short</option><option value="normal" <?= $tgc['len'] === 'normal' ? 'selected' : '' ?>>normal</option></select>
-  <div class="tg-seg" data-for="tgLen"><button type="button" data-v="short">ছোট (১–৩ শব্দ)</button><button type="button" data-v="normal">স্বাভাবিক বাক্য</button></div>
+  <div class="tg-seg" data-for="tgLen"><button type="button" data-v="short">ছোট (২–৬ শব্দ)</button><button type="button" data-v="normal">স্বাভাবিক বাক্য</button></div>
+  <div class="dg-muted" style="margin-top:10px">চ্যানেলের ইমোজি <small>(সব টাইটেলের শেষে একই ইমোজি — চ্যানেলের পরিচয়। খালি রাখলে নেই)</small></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input id="tgEmoji" value="<?= e($tgc['emoji']) ?>" maxlength="4" style="width:70px;font-size:22px;text-align:center">
+    <?php foreach (['😳', '😱', '👀', '🤯', '🔥'] as $em): ?><button type="button" class="btn tgEm" data-e="<?= $em ?>" style="font-size:20px;padding:4px 10px"><?= $em ?></button><?php endforeach; ?></div>
   <div class="dg-muted" style="margin-top:10px">ধরন <small>(কিছু না বাছলে সব মিশিয়ে)</small></div>
   <div class="tg-chips"><?php foreach (['challenge' => '❓ প্রশ্ন / বাছাই', 'shock' => '😱 চমক', 'impossible' => '🤯 অসম্ভব / ৯৯% পারে না', 'iq' => '🧠 বুদ্ধির পরীক্ষা', 'watch' => '👀 ভালো করে দেখো'] as $k => $n): ?>
     <label><input type="checkbox" class="tgSt" value="<?= $k ?>"><span><?= $n ?></span></label><?php endforeach; ?></div>
@@ -32,6 +35,7 @@ $GE = ['cupkick' => '🏆', 'herokick' => '🦸', 'numkick' => '🔢', 'clubkick
   <div class="tg-sw">
     <label><span>✨ AI দিয়ে বানাও <small class="dg-muted"><?= $tgAi ? '(সবচেয়ে ভালো)' : '(AI key নেই — নিজস্ব হুক মিক্স চলবে)' ?></small></span><input type="checkbox" id="tgAi" <?= $tgAi ? 'checked' : 'disabled' ?>><i></i></label>
     <label><span>#️⃣ নিজে থেকে হ্যাশট্যাগ <small class="dg-muted">(#shorts #football …)</small></span><input type="checkbox" id="tgAuto" <?= $tgc['autotag'] ? 'checked' : '' ?>><i></i></label>
+    <label><span>🔁 ভাইরাল টাইটেল আবার ব্যবহার করো <small class="dg-muted">(বেশি ভিউ পাওয়া টাইটেল সিরিজের মতো আবার আসবে)</small></span><input type="checkbox" id="tgReuse" <?= $tgc['reuse'] ? 'checked' : '' ?>><i></i></label>
     <label><span>📝 ডেসক্রিপশনও লেখো</span><input type="checkbox" id="tgDesc" <?= $tgc['desc'] ? 'checked' : '' ?>><i></i></label>
   </div>
   <button class="btn btn-blue tg-big" id="tgGo" type="button">✨ টাইটেল বানাও</button>
@@ -138,8 +142,10 @@ $GE = ['cupkick' => '🏆', 'herokick' => '🦸', 'numkick' => '🔢', 'clubkick
     } catch (e) { $('tgMsg').textContent = 'কিছু একটা ভুল হয়েছে — আবার চেষ্টা করো।'; }
     finally { $('tgGo').disabled = $('tgMore').disabled = false; }
   };
-  const saveCfg = async () => { await post({ do: 'tgcfg', len: $('tgLen').value, tags: $('tgTags').value, autotag: $('tgAuto').checked ? 1 : '', desc: $('tgDesc').checked ? 1 : '' }); };
-  ['tgLen', 'tgAuto', 'tgDesc'].forEach((id) => $(id).addEventListener('change', async () => { await saveCfg(); $('tgMsg').textContent = '✓ সেভ হয়েছে — ✨ বানাও চাপো।'; }));
+  const saveCfg = async () => { await post({ do: 'tgcfg', len: $('tgLen').value, tags: $('tgTags').value, autotag: $('tgAuto').checked ? 1 : '', desc: $('tgDesc').checked ? 1 : '', emoji: $('tgEmoji').value, reuse: $('tgReuse').checked ? 1 : '' }); };
+  document.querySelectorAll('.tgEm').forEach((b) => b.addEventListener('click', async () => { $('tgEmoji').value = b.dataset.e; await saveCfg(); $('tgMsg').textContent = '✓ চ্যানেলের ইমোজি: ' + b.dataset.e; }));
+  $('tgEmoji').addEventListener('change', async () => { await saveCfg(); $('tgMsg').textContent = '✓ সেভ হয়েছে'; });
+  ['tgLen', 'tgAuto', 'tgDesc', 'tgReuse'].forEach((id) => $(id).addEventListener('change', async () => { await saveCfg(); $('tgMsg').textContent = '✓ সেভ হয়েছে — ✨ বানাও চাপো।'; }));
   let tt = 0; $('tgTags').addEventListener('input', () => { clearTimeout(tt); tt = setTimeout(saveCfg, 600); });
   $('tgGo').addEventListener('click', async () => { await saveCfg(); gen(false); });
   const goTxt = () => { $('tgGo').textContent = `✨ ${bn($('tgN').value)}টা টাইটেল বানাও`; }; $('tgN').addEventListener('change', goTxt); goTxt();

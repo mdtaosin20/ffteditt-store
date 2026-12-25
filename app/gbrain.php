@@ -190,6 +190,24 @@ function gb_learn(): array
     }
     $L['top'] = array_map(fn ($p) => ['t' => $p['title'], 's' => round($p['score'], 2), 'v' => (int) ($p['m']['views'] ?? 0), 'svc' => $p['svc']], array_slice($ps, 0, 8));
     $L['low'] = array_map(fn ($p) => ['t' => $p['title'], 's' => round($p['score'], 2), 'v' => (int) ($p['m']['views'] ?? 0), 'svc' => $p['svc']], array_slice(array_reverse($ps), 0, 5));
+    // 🔥 title formats (Who …?, Can You …?, Only 1% …, X vs Y …): how each does — all platforms and per platform (score 1.0 = a normal video)
+    if (function_exists('vt_fmt')) {
+        $fa = []; $fp = [];
+        foreach ($ps as $p) { $f = vt_fmt($p['title']); $fa[$f][] = $p; $fp[$p['svc']][$f][] = $p; }
+        $sum = fn ($xs) => ['n' => count($xs), 'score' => round(gb_avg(array_column($xs, 'score')), 2), 'views' => (int) round(gb_avg(array_map(fn ($p) => (float) ($p['m']['views'] ?? 0), $xs)))];
+        $L['formats'] = array_map($sum, $fa); uasort($L['formats'], fn ($a, $b) => $b['score'] <=> $a['score']);
+        $L['formats_by_platform'] = array_map(function ($g) use ($sum) { $o = array_map($sum, $g); uasort($o, fn ($a, $b) => $b['score'] <=> $a['score']); return $o; }, $fp);
+        // 🏆 winners: the titles that did clearly better than usual (they may be used again as a series)
+        $w = []; $seen = [];
+        foreach ($ps as $p) {   // best first
+            $k = function_exists('tg_key') ? tg_key($p['title']) : mb_strtolower($p['title']);
+            if (isset($seen[$k]) || trim($p['title']) === '') continue; $seen[$k] = 1;
+            if ($p['score'] < 1.4 || count($ps) < 8) break;
+            $w[] = ['t' => $p['title'], 'v' => (int) ($p['m']['views'] ?? 0), 's' => round($p['score'], 2), 'svc' => $p['svc'], 'fmt' => vt_fmt($p['title'])];
+            if (count($w) >= 12) break;
+        }
+        $L['winners'] = $w;
+    }
     gb_store('learn', $L);
     return $L;
 }
@@ -313,7 +331,7 @@ function gb_hint_text(array $P): string
     $map = ['question' => 'titles written as a question work best', 'statement' => 'statement titles work better than questions', 'short' => 'very short titles (1-3 words) work best',
             'longer' => 'slightly longer titles work better', 'emoji' => 'an emoji in the title helps'];
     $s = array_map(fn ($k) => $map[$k] ?? $k, $P['style']);
-    return "\nWHAT WORKS ON THIS CHANNEL (learned from its own numbers — follow it, but do not copy):\n"
+    return "\nWHAT WORKS ON THIS CHANNEL (learned from its own numbers — follow it" . (function_exists('vt_reuse') && vt_reuse() ? '; proven winners may be reused' : ', but do not copy') . "):\n"
         . ($s ? '- ' . implode('; ', $s) . "\n" : '')
         . ($P['top'] ? '- best titles so far: ' . implode(' | ', array_slice($P['top'], 0, 5)) . "\n" : '')
         . ($P['add_tags'] ? '- hashtags that work: ' . implode(' ', $P['add_tags']) . "\n" : '')
