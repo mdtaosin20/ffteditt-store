@@ -349,9 +349,9 @@ function bp_server_frames(array $v): array
     $fp = bp_bin('ffprobe'); $out = [];
     $dur = $fp !== '' ? (float) trim((string) @shell_exec(escapeshellarg($fp) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(bp_file($v)) . ' 2>/dev/null')) : 0.0;
     if ($dur <= 0) $dur = 10.0;
-    foreach ([0.15, 0.5, 0.85] as $i => $p) {
+    foreach ([0.15, 0.5, 0.85, 0.97] as $i => $p) {   // 0.97 = the final beat (the owner's END text, like "UNSOLVABLE")
         $jpg = bp_dir('frames') . "/{$v['id']}_{$i}.jpg";
-        @shell_exec(escapeshellarg($ff) . ' -y -ss ' . number_format(max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
+        @shell_exec(escapeshellarg($ff) . ' -y -ss ' . number_format($p > 0.9 ? max(0.5, $dur - 0.5) : max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
         if (is_file($jpg) && filesize($jpg) > 1000) { $out[] = base64_encode((string) file_get_contents($jpg)); @unlink($jpg); }
     }
     return $out;
@@ -428,12 +428,14 @@ function bp_describe(array &$v, array $jpgs): bool
 {
     if (function_exists('ag_tag')) ag_tag('frames');
     if (!$jpgs || !empty($v['seen'])) return false;
+    if (count($jpgs) < 4 && function_exists('vi_fdir') && is_file($ef = vi_fdir($v['id']) . '/7.jpg') && filesize($ef) > 1000) $jpgs[] = base64_encode((string) file_get_contents($ef));   // the final beat (97%)
     $clubs = function_exists('ck_load') ? implode(', ', array_map(fn ($c) => $c['s'] . ' = ' . $c['name'], array_filter(ck_load()['roster'], fn ($c) => !empty($c['on'])))) : '';
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
         . 'the game type, which countries / flags / clubs / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
         . ($clubs !== '' ? 'Club Kick (one of our games) shows FOOTBALL CLUBS, not countries: each player wears his club\'s kit and has a board with the club\'s emblem (our own design) and its name or short name under it. The short names: ' . $clubs . '. When you see these, the video is Club Kick and they are clubs (write the full club name), not countries. ' : '')
         . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English — not clubs"],"clubs":["every football club whose name or short name you can clearly see, full club name — empty if none"],'
-        . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty"}',
+        . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty",'
+        . '"top":"the big hook text banner at the TOP of the video during the game (exact words as written, e.g. MOMENT BEFORE SHOCK) — empty if none","end":"the big text shown at the very END of the video (the LAST image; exact words, e.g. UNSOLVABLE) — empty if none"}. The images are in time order; the last one is from the final second.',
         'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
     $v['seen'] = $t; bp_seen_fix($v);
@@ -482,6 +484,10 @@ function bp_seen_fix(array &$v): void
     $v['seen_names'] = array_slice($clean($r['names'] ?? []), 0, 6);
     $v['seen_clubs'] = array_slice($clean($r['clubs'] ?? []), 0, 12);
     $v['seen_winner'] = mb_substr(trim((string) ($r['winner'] ?? '')), 0, 40);
+    if (!isset($r['top']) && preg_match('/"top"\s*:\s*"([^"]*)"/', $t, $m)) $r['top'] = $m[1];
+    if (!isset($r['end']) && preg_match('/"end"\s*:\s*"([^"]*)"/', $t, $m)) $r['end'] = $m[1];
+    $v['seen_top'] = mb_substr(trim((string) ($r['top'] ?? '')), 0, 60);   // 🎬 the owner's hook banner (for the hook list and the next video plan)
+    $v['seen_end'] = mb_substr(trim((string) ($r['end'] ?? '')), 0, 60);
 }
 
 /** #️⃣ keep only the first $max hashtags in a text (Instagram: 5 · YouTube: 15 — above that YouTube ignores them all) */

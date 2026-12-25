@@ -35,7 +35,7 @@
   }
 
   let S = null, tab = (location.hash.replace('#', '') || 'now');
-  const LV = { bad: 'বড় সমস্যা', warn: 'ছোট সমস্যা', ok: 'ঠিক হয়েছে', report: 'রিপোর্ট', test: 'টেস্ট', down: 'সাইট বন্ধ' };
+  const LV = { bad: 'বড় সমস্যা', warn: 'ছোট সমস্যা', ok: 'ঠিক হয়েছে', report: 'রিপোর্ট', test: 'টেস্ট', down: 'সাইট বন্ধ', idea: 'পরের ভিডিও' };
   const alertCard = (e) => `<div class="al ${esc(e.lvl)}"><span class="t">${when(e.at)}</span><b>${esc(e.title)}</b>${esc(e.body)}</div>`;
 
   const pages = {
@@ -45,7 +45,8 @@
       const vpsAge = S.vps_seen ? S.now - S.vps_seen : 1e9;
       const big = st === 'ok' ? ['✅', 'সব ঠিক আছে', `${BN(S.checks.length)}টা যাচাইয়ের ${BN(S.checks.length)}টাই সবুজ`]
         : st === 'bad' ? ['🚨', `${BN(bad + warn)}টা সমস্যা`, 'নিচে লাল দাগ দেওয়াগুলো আগে দেখো'] : ['⚠️', `${BN(warn)}টা ছোট সমস্যা`, 'নিচে হলুদ দাগ দেওয়াগুলো দেখো'];
-      return `<div class="big ${st}"><span class="e">${big[0]}</span><div><b>${big[1]}</b><small>${big[2]}</small></div></div>
+      const idea = S.events.find((e) => e.lvl === 'idea');   // 🎬 the plan for the next video, always on top
+      return (idea ? `<div class="sec">🎬 পরের ভিডিও কী বানাবে</div>${alertCard(idea)}` : '') + `<div class="big ${st}"><span class="e">${big[0]}</span><div><b>${big[1]}</b><small>${big[2]}</small></div></div>
         <div class="k"><div><b>${BN(S.stats.videos)}</b>আজ ভিডিও</div><div><b>${BN(S.stats.replies)}</b>রিপ্লাই</div><div><b>$${S.stats.ai.toFixed(2)}</b>AI খরচ</div></div>
         <div class="k" style="margin-top:8px"><div><b style="font-size:15px">${S.stats.next ? when(S.stats.next) : '—'}</b>পরের পোস্ট</div>
           <div><b style="font-size:15px;color:${vpsAge < 300 ? 'var(--ok)' : 'var(--bad)'}">${vpsAge < 300 ? 'চালু' : S.vps_seen ? 'সাড়া নেই' : 'যুক্ত হয়নি'}</b>VPS</div>
@@ -53,7 +54,7 @@
         <div class="sec">✅ এখনকার যাচাই</div>
         <div class="card">${S.checks.map((c) => `<div class="chk"><span>${esc(c.label)}</span><span class="pill p-${c.state}">${esc(c.note)}</span></div>`).join('')}</div>
         <div class="sec">🔔 সাম্প্রতিক সতর্কতা</div>
-        ${S.events.filter((e) => e.lvl !== 'report').slice(0, 5).map(alertCard).join('') || '<div class="empty">এখনো কোনো সতর্কতা নেই 🎉</div>'}`;
+        ${S.events.filter((e) => e.lvl !== 'report' && e.lvl !== 'idea').slice(0, 5).map(alertCard).join('') || '<div class="empty">এখনো কোনো সতর্কতা নেই 🎉</div>'}`;
     },
     alerts() {
       const ev = S.events.filter((e) => e.lvl !== 'report');

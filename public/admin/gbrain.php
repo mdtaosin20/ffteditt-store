@@ -15,6 +15,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
     elseif ($do === 'st_cfg') { st_cfg_save($_POST); }
     elseif ($do === 'st_now') { $d = st_run(true); $L0 = st_state()['log']; $out['msg'] = $d ? '⏰ ' . (end($L0)['msg'] ?? 'changed') : '⏰ এখন বদলানোর মতো কিছু নেই (পরীক্ষা চলছে বা আরও ভিডিও দরকার)।'; }
+    elseif ($do === 'nv_cfg') { setting_set('nv_cfg', json_encode(['on' => !empty($_POST['on']) && $_POST['on'] !== '0'])); }
+    elseif ($do === 'nv_now') { $M = nv_send('owner'); $out['msg'] = '📲 পাঠানো হয়েছে: ' . $M['title']; }
     elseif ($do === 'replies') { $out['msg'] = implode(' · ', gb_comments_tick(60)) ?: '✓ checked'; }
     else $out = ['error' => 'unknown'];
     echo json_encode($out, JSON_UNESCAPED_UNICODE); exit;
@@ -200,6 +202,24 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
       <?php endforeach; ?>
     </table></div><?php endif; ?>
     <?php if ($STT['changes']): ?><p class="muted small" style="margin:10px 0 0"><b>শেষ বদলগুলো:</b><br><?= implode('<br>', array_map(fn ($x) => e(date('d M g:i A', $x['at']) . ' — ' . $x['msg']), $STT['changes'])) ?></p><?php endif; ?>
+  </section>
+  <?php $NVC = nv_cfg(); $NVH = array_reverse(gb_load('nv_hist', [])); $HK = (array) ($L['hooks'] ?? []); $EN = (array) ($L['ends'] ?? []); ?>
+  <section class="card" id="nvCard">
+    <h2 style="margin-top:0">🎬 পরের ভিডিওর পরামর্শ <span class="muted small">— প্রতিটা নতুন ভিডিও আসার পর অ্যাপে যায়</span></h2>
+    <form method="post" style="margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="nv_cfg">
+      <label style="display:flex;gap:6px;align-items:center"><input type="hidden" name="on" value="0"><input type="checkbox" name="on" value="1" <?= $NVC['on'] ? 'checked' : '' ?> onchange="stPost(this.form)"> 📲 FFT Pahara অ্যাপে পাঠাও</label></form>
+    <form method="post" style="margin:0 0 10px" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="nv_now"><button class="btn" style="background:#db2777;color:#fff;border:0;border-radius:10px;padding:8px 14px">🎬 এখনই একটা পরামর্শ পাঠাও</button></form>
+    <?php if ($NVH): $h = $NVH[0]; ?><div style="white-space:pre-line;background:#0b1230;border:1px solid #24305e;border-radius:12px;padding:10px 12px;font-size:14px"><b><?= e($h['title']) ?></b> <span class="muted small"><?= e(date('d M g:i A', $h['at'])) ?></span>
+<?= e($h['body']) ?></div><?php else: ?><p class="muted small">এখনো কোনো পরামর্শ যায়নি — পরের নতুন ভিডিও এলে যাবে, বা উপরের বোতাম চাপো।</p><?php endif; ?>
+    <?php foreach ([['⬆️ উপরের লেখা (হুক) — কোনটা কেমন চলছে', $HK], ['🎵 শেষের লেখা — কোনটা কেমন চলছে', $EN]] as [$ttl, $rows]): ?>
+    <h3 style="margin:14px 0 6px;font-size:15px"><?= $ttl ?></h3>
+    <?php if (!$rows): ?><p class="muted small">এখনো হিসাব নেই — Auto Upload নতুন ভিডিওর ছবি থেকে লেখাগুলো পড়বে, ভিউ এলে এখানে আসবে।</p><?php else: ?>
+    <div style="overflow-x:auto"><table class="small" style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>লেখা</th><th>ভিডিও</th><th>সাধারণত</th><th>সেরা</th><th>সাধারণ ভিউ</th></tr>
+      <?php foreach ($rows as $tx => $x): ?><tr style="border-top:1px solid #24305e"><td><b><?= e($tx) ?></b></td><td><?= $bn($x['n']) ?></td>
+        <td><?= $x['n'] < 2 ? '<span class="muted">🧪 নতুন</span>' : '<b style="color:' . ($x['score'] >= 1.2 ? '#4ade80' : ($x['score'] < 0.8 ? '#f87171' : '#e5e7eb')) . '">' . $x['score'] . '×</b>' ?></td>
+        <td><?= $x['best'] ?>×</td><td><?= number_format($x['views']) ?></td></tr><?php endforeach; ?>
+    </table></div><?php endif; endforeach; ?>
+    <p class="muted small" style="margin:10px 0 0">১.০× = তোমার চ্যানেলের একটা সাধারণ ভিডিও। "সাধারণত" = ওই লেখা দেওয়া ভিডিওগুলো সাধারণত কেমন চলে (একটা ভাইরাল ভিডিও পুরোটা টেনে তোলে না)। পরামর্শে বেশিরভাগ সময় প্রমাণিত লেখা আসে, মাঝে মাঝে নতুন লেখা পরীক্ষার জন্য।</p>
   </section>
   <details class="card gb-fold"><summary>🏆 সেরা ভিডিও আর সেরা সময়</summary>
   <div class="gb-two">

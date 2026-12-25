@@ -158,7 +158,7 @@ function gb_rank(array $groups, int $min = 2): array
     return $out;
 }
 
-const GB_LEARN_V = 4;   // 🔢 the way of counting — when it changes, everything is learned again at once (no waiting for the next pull)
+const GB_LEARN_V = 5;   // 🔢 the way of counting — when it changes, everything is learned again at once (no waiting for the next pull)
 function gb_learn(): array
 {
     $ps = gb_scored();
@@ -214,6 +214,14 @@ function gb_learn(): array
             if (count($w) >= 12) break;
         }
         $L['winners'] = $w;
+    }
+    // 🎬 the owner's on-video texts (read from the frames): the TOP hook banner and the END text — how the videos with each did
+    if (function_exists('bp_list') && function_exists('nv_norm')) {
+        $tx = []; foreach (bp_list() as $v) foreach ((array) ($v['posts'] ?? []) as $p) if (!empty($p['id'])) $tx[$p['id']] = [nv_norm((string) ($v['seen_top'] ?? '')), nv_norm((string) ($v['seen_end'] ?? ''))];
+        $gt = []; $ge = [];
+        foreach ($ps as $p) { [$tp, $en] = $tx[$p['id']] ?? ['', '']; if ($tp !== '') $gt[$tp][] = $p; if ($en !== '') $ge[$en][] = $p; }
+        $agg = function ($G) { $o = []; foreach ($G as $k => $xs) $o[$k] = ['n' => count($xs), 'score' => round(gb_med(array_column($xs, 'score')), 2), 'best' => round(max(array_column($xs, 'score')), 2), 'views' => (int) round(gb_med(array_map(fn ($p) => (float) ($p['m']['views'] ?? 0), $xs)))]; uasort($o, fn ($a, $b) => [$b['n'] >= 2, $b['score']] <=> [$a['n'] >= 2, $a['score']]); return array_slice($o, 0, 30, true); };
+        $L['hooks'] = $agg($gt); $L['ends'] = $agg($ge);
     }
     gb_store('learn', $L);
     return $L;
@@ -446,6 +454,7 @@ function gb_tick(int $budget = 40): array
     if (bp_key() === '') return $log;
     if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); if (function_exists('vi_tick')) $log = array_merge($log, vi_tick()); }   // ⚡ every hour · 🎬 video insights
     elseif ((int) (gb_load('learn')['ver'] ?? 0) !== GB_LEARN_V) { gb_learn(); $log[] = '🧠 learned again (new way of counting)'; }
+    if (function_exists('nv_tick')) $log = array_merge($log, nv_tick());   // 🎬 a new video came in → the plan for the next one to the app
     if (function_exists('st_run')) foreach (st_run() as $tg) $log[] = '⏰ posting time' . ($tg !== '' ? ' @' . $tg : '');   // ⏰ smart posting time (once a day)
     // the daily report at about 23:00 Bangladesh time (once a day)
     if ((int) date('G') >= 23 && (string) (setting_get('gb_report_day') ?? '') !== date('Y-m-d')) { setting_set('gb_report_day', date('Y-m-d')); gb_report(); $log[] = '📝 daily report'; }

@@ -26,6 +26,7 @@ const COST_LABEL = [
     'ai'                => ['Settings-এর AI', 'AI Replies, Growth Brain রিপোর্ট, Audience Insights'],
     'assistant'         => ['Ask Claude', 'Ask Claude পেজ'],
     'images'            => ['ছবি বানানো', 'Players & Photos-এর AI ছবি'],
+    'next_video'        => ['পরের ভিডিওর পরামর্শ', 'অ্যাপে পাঠানো লেখা আর টিপস'],
     'other'             => ['অন্যান্য', 'অন্য ছোট কাজ'],
 ];
 
