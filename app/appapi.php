@@ -40,6 +40,13 @@ function app_idea(): array
             'game' => ['text' => ucwords($g), 'why' => $gi['why'], 'score' => $gi['score'], 'test' => $gi['test'], 'best' => $first && !$gi['test']],
             'top' => ['text' => (string) $c['top'], 'score' => (float) ($sc($HK, $c['top']) ?? 0), 'test' => $sc($HK, $c['top']) === null, 'more' => []],                       // the owner wants only the 2 texts per game
             'end' => ['text' => (string) $c['end'], 'score' => (float) ($sc($EN, $c['end']) ?? 0), 'test' => $sc($EN, $c['end']) === null, 'more' => []]];
+        $k = count($cards) - 1;
+        if (!empty($c['think'])) {                                                    // 🤔 the agent is still thinking about this card
+            $sec = max(0, 60 - (time() - (int) $c['think']['since']));
+            $cards[$k]['thinking'] = true; $cards[$k]['game']['why'] .= ' · 🤔 এজেন্ট ভাবছে';
+            $cards[$k]['top'] = ['text' => '🤔 এজেন্ট ভাবছে…', 'score' => 0, 'test' => true, 'more' => []];
+            $cards[$k]['end'] = ['text' => $sec > 0 ? 'এক–দুই মিনিট পরে খোলো' : 'প্রায় হয়ে গেছে…', 'score' => 0, 'test' => true, 'more' => []];
+        } elseif (!empty($c['why_ai'])) $cards[$k]['game']['why'] .= ' · 🤖 ' . $c['why_ai'];   // the agent's reason, under the game
         $first = false;
     }
     $onCards = array_map(fn ($c) => (int) substr($c['id'], 2), $cards);

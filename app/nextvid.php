@@ -196,13 +196,120 @@ function nv_refresh(array $games, string $because): array
     foreach ($plans as $g => $P) {
         $alt = ['top' => [], 'end' => [], 'tips' => $tips];                          // only the 2 texts — no extra options
         $at = $now + $k++;                                                            // each card its own id
+        $ex = ['t' => [], 'e' => []];
+        foreach ($other ? $games : [$g] as $g2) if (isset($C[$g2])) { $ex['t'][] = $C[$g2]['top']; $ex['e'][] = $C[$g2]['end']; }
         $C[$g] = ['at' => $at, 'g' => $P['game'], 'top' => $P['top']['text'], 'top_test' => $P['top']['test'], 'top_why' => $P['top']['why'],
-            'end' => $P['end']['text'], 'end_test' => $P['end']['test'], 'end_why' => $P['end']['why'], 'alt' => $alt, 'because' => $because];
-        $hist[] = ['at' => $at, 'game' => $g, 'top' => $P['top']['text'], 'end' => $P['end']['text'], 'because' => $because, 'title' => '🎬 ' . ucwords($g) . ' · ' . $P['top']['text'],
-            'body' => '', 'alt' => $alt, 'why_game' => $P['game']['why']];
+            'end' => $P['end']['text'], 'end_test' => $P['end']['test'], 'end_why' => $P['end']['why'], 'alt' => $alt, 'because' => $because,
+            'think' => ['since' => time(), 'ex' => $ex]];                               // 🤔 the agent thinks first; the texts above are only the fallback
+    }
+    gb_store('nv_cards', $C);
+    return array_keys($plans);
+}
+
+/** 🤔 what the agent looks at before it chooses: every game's numbers, how each top / end text did, this game's last videos, the best titles */
+function nv_brief(array $games, array $C): string
+{
+    $L = gb_load('learn'); $out = [];
+    $T = (array) ($L['topics'] ?? []);
+    $out[] = 'GAMES (score 1.0 = a normal video of the channel, median): ' . implode(' | ', array_map(fn ($g, $x) => "{$g} {$x['avg']}x ({$x['n']} videos)", array_keys($T), array_values($T)));
+    $row = function ($S) { $o = []; foreach ((array) $S as $t => $x) $o[] = "\"{$t}\" " . ($x['score'] ?? '?') . 'x in ' . ($x['n'] ?? 0) . ' videos (best ' . ($x['best'] ?? '?') . 'x, typical ' . ($x['views'] ?? 0) . ' views)'; return $o ? '- ' . implode("\n- ", $o) : '(none yet)'; };
+    $out[] = "TOP texts already used on his videos and how they did:\n" . $row($L['hooks'] ?? []);
+    $out[] = "END texts already used and how they did:\n" . $row($L['ends'] ?? []);
+    if (function_exists('gb_scored') && function_exists('bp_list')) {
+        $sc = []; foreach (gb_scored() as $p) $sc[$p['id']] = (float) $p['score'];
+        foreach ($games as $g) {
+            $rows = [];
+            foreach (array_reverse(bp_list()) as $v) {
+                if (nv_game_of($v) !== $g || (($v['seen_top'] ?? '') === '' && ($v['seen_end'] ?? '') === '')) continue;
+                $xs = []; foreach ((array) ($v['posts'] ?? []) as $p) if (isset($sc[$p['id'] ?? ''])) $xs[] = $sc[$p['id']];
+                $rows[] = '"' . ($v['seen_top'] ?: '-') . '" / "' . ($v['seen_end'] ?: '-') . '" → ' . ($xs ? round(gb_med($xs), 2) . 'x' : 'no numbers yet');
+                if (count($rows) >= 8) break;
+            }
+            $out[] = "LAST VIDEOS OF " . strtoupper($g) . " (top / end → score):\n" . ($rows ? '- ' . implode("\n- ", $rows) : '(none with readable texts yet)');
+        }
+    }
+    if (function_exists('vt_winners_text') && ($w = vt_winners_text()) !== '') $out[] = mb_substr($w, 0, 1500);
+    $now = []; foreach ($C as $g => $c) if (!in_array($g, $games, true) && empty($c['think'])) $now[] = "{$g}: \"{$c['top']}\" / \"{$c['end']}\"";
+    if ($now) $out[] = 'ON THE OTHER CARDS RIGHT NOW (never use these): ' . implode(' | ', $now);
+    $made = array_slice(array_values(array_filter(gb_load('nv_hist', []), fn ($x) => !empty($x['made']))), -6);
+    if ($made) $out[] = 'JUST MADE (do not give again right away): ' . implode(' | ', array_map(fn ($x) => "\"{$x['top']}\" / \"{$x['end']}\"", $made));
+    return implode("\n\n", $out);
+}
+
+/** 🤔 the agent thinks about the waiting cards (one strong-model call for all of them) and, after at least 1 minute, shows them */
+function nv_think(): array
+{
+    $C = gb_load('nv_cards', []); $wait = array_keys(array_filter($C, fn ($c) => !empty($c['think'])));
+    if (!$wait) return [];
+    if ((int) (setting_get('nv_think_until') ?? 0) > time()) return [];             // another tick is thinking
+    $log = [];
+    $todo = array_values(array_filter($wait, fn ($g) => !isset($C[$g]['think']['res']) && empty($C[$g]['think']['fail'])));
+    if ($todo && function_exists('ag_text')) {
+        setting_set('nv_think_until', (string) (time() + 240));
+        if (function_exists('ag_tag')) ag_tag('next_video');
+        $ex = []; foreach ($todo as $g) $ex[$g] = $C[$g]['think']['ex'] ?? ['t' => [], 'e' => []];
+        $exLine = implode("\n", array_map(fn ($g) => "- {$g}: not \"" . implode('", "', array_merge($ex[$g]['t'], $ex[$g]['e'])) . '" (just used / not wanted)', array_keys(array_filter($ex, fn ($x) => array_filter(array_merge($x['t'], $x['e']))))));
+        $r = ag_text('You are the growth agent of a YouTube Shorts / Facebook / Instagram creator. His videos are short football puzzles: cartoon players kick balls at a golden trophy, only one ball knocks it over, the answer is NEVER shown. '
+            . 'He puts a big TOP text over the whole video (it must stop the scroll in the first second and make people watch to the end) and a big END text on the final beat (it must make people comment or watch again). '
+            . 'For EACH game below choose the ONE best top text and the ONE best end text for his NEXT video of that game. Think it through like an expert before you choose: which texts really got views on his channel (and in which game), which failed, '
+            . 'what fits this game, what the audience has not seen too often lately. Prefer proven winners; a new idea only when it is clearly strong (same style: English, CAPITAL letters, 1-5 words, may end with … ? or one emoji, family friendly, never reveals the answer). '
+            . 'Never give the same text to two games, never a text listed as on another card or just made. '
+            . 'Reply ONLY with JSON {"games":{"<game exactly as given>":{"top":"...","end":"...","why":"one short sentence in simple Bengali (বাংলা): why these two, based on his numbers"}}}',
+            nv_brief($todo, $C) . "\n\nCHOOSE FOR: " . implode(', ', $todo) . ($exLine ? "\nAND NOT:\n{$exLine}" : ''), 1800, true);
+        $j = isset($r['text']) && function_exists('bp_json') ? bp_json($r['text']) : null;
+        $C = gb_load('nv_cards', []);                                                   // fresh (the call took a while)
+        $taken = []; foreach ($C as $g => $c) if (!in_array($g, $todo, true)) { $taken[] = nv_key($c['top']); $taken[] = nv_key($c['end']); }
+        foreach (array_slice(array_values(array_filter(gb_load('nv_hist', []), fn ($x) => !empty($x['made']))), -6) as $x) { $taken[] = nv_key($x['top']); $taken[] = nv_key($x['end']); }
+        $ok = function ($t, $g, $w) use (&$taken, $ex) {
+            $t = nv_norm(mb_substr((string) $t, 0, 60)); $k = nv_key($t); $words = count(preg_split('/\s+/u', trim($t)));
+            if ($t === '' || $k === '' || $words > 6 || mb_strlen($t) > 40 || in_array($k, $taken, true) || in_array($k, array_map('nv_key', $ex[$g][$w] ?? []), true)) return null;
+            $taken[] = $k; return $t;
+        };
+        foreach ($todo as $g) {
+            if (!isset($C[$g]['think'])) continue;
+            $x = null; foreach ((array) ($j['games'] ?? []) as $k => $v) if (mb_strtolower(trim((string) $k)) === $g) $x = $v;
+            $top = is_array($x) ? $ok($x['top'] ?? '', $g, 't') : null; $end = is_array($x) ? $ok($x['end'] ?? '', $g, 'e') : null;
+            if ($top === null && $end === null) { $C[$g]['think']['fail'] = isset($r['error']) ? (string) $r['error'] : 'no usable answer'; $log[] = "🤔 {$g}: the agent gave no usable texts — the numbers' choice is used"; continue; }
+            $C[$g]['think']['res'] = ['top' => $top, 'end' => $end, 'why' => mb_substr(trim((string) ($x['why'] ?? '')), 0, 220)];
+            $log[] = "🤔 {$g}: the agent chose " . ($top ?? '(numbers)') . ' / ' . ($end ?? '(numbers)');
+        }
+        gb_store('nv_cards', $C); setting_set('nv_think_until', '0');
+    }
+    // show the cards whose thinking is done (and at least 1 minute has passed); no AI at all → the numbers' choice after 1 minute
+    $C = gb_load('nv_cards', []); $L = gb_load('learn'); $hist = gb_load('nv_hist', []); $done = [];
+    $proven = fn ($S, $t) => isset($S[$t]) && ($S[$t]['n'] ?? 0) >= 2 && ($S[$t]['score'] ?? 0) >= 1.2;
+    foreach ($C as $g => &$c) {
+        if (empty($c['think']) || time() - (int) $c['think']['since'] < 60) continue;
+        $res = $c['think']['res'] ?? null;
+        if (!$res && empty($c['think']['fail']) && function_exists('ag_text') && time() - (int) $c['think']['since'] < 600) continue;   // still thinking (up to 10 minutes)
+        if ($res) {
+            if ($res['top'] !== null) { $c['top'] = $res['top']; $c['top_test'] = !$proven($L['hooks'] ?? [], $res['top']); $c['top_why'] = 'agent'; }
+            if ($res['end'] !== null) { $c['end'] = $res['end']; $c['end_test'] = !$proven($L['ends'] ?? [], $res['end']); $c['end_why'] = 'agent'; }
+            $c['why_ai'] = $res['why'];
+        } else $c['why_ai'] = '';
+        $c['thought'] = time() - (int) $c['think']['since'];
+        unset($c['think']);
+        $hist[] = ['at' => (int) $c['at'], 'game' => $g, 'top' => $c['top'], 'end' => $c['end'], 'because' => (string) ($c['because'] ?? ''), 'title' => '🎬 ' . ucwords($g) . ' · ' . $c['top'],
+            'body' => '', 'alt' => $c['alt'] ?? [], 'why_game' => $c['g']['why'] ?? '', 'why_ai' => $c['why_ai'], 'by' => $res ? 'agent' : 'numbers'];
+        $done[] = $g;
+    }
+    unset($c);
+    if (!$done) return $log;
+    // a text the numbers chose may now clash with one the agent chose for another card → that one is picked again
+    foreach ($done as $g) foreach (['top' => 'hooks', 'end' => 'ends'] as $w => $st) {
+        if (($C[$g][$w . '_why'] ?? '') === 'agent') continue;
+        $others = []; foreach ($C as $g2 => $c2) if ($g2 !== $g) $others[] = $c2[$w];
+        if (!in_array(nv_key($C[$g][$w]), array_map('nv_key', $others), true)) continue;
+        $P = nv_pick((array) ($L[$st] ?? []), $w, $others);
+        $C[$g][$w] = $P['text']; $C[$g][$w . '_test'] = $P['test'];
+        foreach ($hist as &$h) if ((int) $h['at'] === (int) $C[$g]['at']) $h[$w] = $P['text'];
+        unset($h);
     }
     gb_store('nv_cards', $C); gb_store('nv_hist', array_slice($hist, -80));
-    return array_keys($plans);
+    $M = nv_note($done);
+    if (nv_cfg()['on'] && function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
+    $log[] = '🎬 ideas ready after thinking: ' . implode(', ', $done);
+    return $log;
 }
 
 /** the notification: every card in one message, new ones marked 🆕 */
@@ -219,11 +326,9 @@ function nv_note(array $fresh): array
 function nv_send(string $because = '', string $game = '', bool $push = true): array
 {
     $games = $game !== '' ? [mb_strtolower($game)] : nv_games();
-    $fresh = nv_refresh($games, $because);
-    $M = nv_note($fresh);
-    if ($push && function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
+    $fresh = nv_refresh($games, $because);                                             // the agent thinks now; the notification comes when it is done (1-2 minutes)
     $C = gb_load('nv_cards', []);
-    return $M + ['alt' => $C[$fresh[0]]['alt'] ?? []];
+    return ['title' => '🤔 the agent is thinking about new ideas for: ' . implode(', ', array_map('ucwords', $fresh)), 'body' => 'They arrive in the app (with a notification) in 1-2 minutes.', 'alt' => $C[$fresh[0]]['alt'] ?? []];
 }
 
 /** the cards exist for every game (made quietly when missing) */
@@ -243,7 +348,8 @@ function nv_ensure(): void
 function nv_made(string $id, bool $on = true): bool
 {
     $at = (int) substr($id, 2); $C = gb_load('nv_cards', []); $hit = false;
-    if ($on) foreach ($C as $g => $c) if ((int) $c['at'] === $at) {                 // ✅ the owner says the video is ready → this idea waits for its video in the history, a new idea comes now
+    if ($on) foreach ($C as $g => $c) if ((int) $c['at'] === $at) {
+        if (!empty($c['think'])) return false;                                          // not shown yet                 // ✅ the owner says the video is ready → this idea waits for its video in the history, a new idea comes now
         $h = gb_load('nv_hist', []);
         foreach ($h as &$x) if ((int) $x['at'] === $at) { $x['made'] = time(); $x['ready'] = time(); }
         unset($x); gb_store('nv_hist', $h);
@@ -261,7 +367,13 @@ function nv_made(string $id, bool $on = true): bool
 /** every tick: a new video came into Auto Upload → only that game's card gets new texts (at most every 15 minutes) */
 function nv_tick(): array
 {
-    if (!nv_cfg()['on'] || !function_exists('bp_list')) return [];
+    if (!function_exists('bp_list')) return [];
+    $think = nv_think();                                                                // 🤔 waiting cards: think, then show
+    if (!nv_cfg()['on']) return $think;
+    return array_merge($think, nv_tick_new());
+}
+function nv_tick_new(): array
+{
     $first = empty(gb_load('nv_rank', [])['top']); $log = [];
     if (nv_rank_refresh()) {
         $log[] = '🎬 next video: untested texts ranked again';
@@ -292,8 +404,5 @@ function nv_tick(): array
     $games = array_values(array_unique($games));
     if (!$games) return $log;
     $fresh = nv_refresh($games, (string) end($new)['id']);
-    foreach ($fresh as $g) { $C2 = gb_load('nv_cards', []); $C2[$g]['made'] = 0; gb_store('nv_cards', $C2); }
-    $M = nv_note($fresh);
-    if (function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
-    return array_merge($log, ['🎬 new idea sent: ' . $M['title']]);
+    return array_merge($log, ['🤔 new video → the agent thinks about: ' . implode(', ', $fresh)]);
 }
