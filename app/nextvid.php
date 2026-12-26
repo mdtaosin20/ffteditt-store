@@ -106,31 +106,51 @@ function nv_cards(): array
     return $C;
 }
 
-/** AI: 2 more top + 2 more end texts for each new card, and 3 tips (one call for all) */
-function nv_alts(array $plans): array
+/** the untested texts in the order to try them: the AI ranks them once a day (with the strong model) from what worked on this channel; without AI the list order */
+function nv_rank(string $kind): array
 {
-    $out = ['games' => [], 'tips' => []];
-    $L = gb_load('learn'); $topList = array_slice(array_keys((array) ($L['hooks'] ?? [])), 0, 5); $endList = array_slice(array_keys((array) ($L['ends'] ?? [])), 0, 5);
-    if (function_exists('ag_text')) {
-        if (function_exists('ag_tag')) ag_tag('next_video');
-        $lines = implode("\n", array_map(fn ($g, $P) => "- {$g}: top \"{$P['top']['text']}\", end \"{$P['end']['text']}\"", array_keys($plans), array_values($plans)));
-        $r = ag_text('You help a YouTube Shorts creator plan his next short football puzzle videos (cartoon players kick balls at a golden trophy; only one ball knocks it over; the answer is not shown). '
-            . 'He puts a big TOP text over the whole video (like "MOMENT BEFORE SHOCK") and a big END text on the final beat (like "UNSOLVABLE"). Texts: English, CAPITAL letters, 2-5 words, family friendly, never reveal the answer, make people comment. Never repeat a text between games. '
-            . 'Reply ONLY with JSON {"games":{"<game name exactly as given>":{"top":["2 more top texts in the same spirit as its chosen one"],"end":["2 more end texts"]}},"tips":["3 short tips in simple Bengali (বাংলা): how to make the first second grab attention, where/how big to put the texts, how to get comments"]}',
-            "Games and their chosen texts:\n{$lines}\nTop texts that did well before: " . implode(' | ', $topList) . "\nEnd texts that did well before: " . implode(' | ', $endList), 900);
-        $j = isset($r['text']) && function_exists('bp_json') ? bp_json($r['text']) : null;
-        $clean = fn ($a) => array_slice(array_values(array_filter(array_map(fn ($x) => nv_norm(mb_substr((string) $x, 0, 120)), (array) $a))), 0, 2);
-        if (is_array($j)) {
-            foreach ((array) ($j['games'] ?? []) as $g => $x) $out['games'][mb_strtolower(trim((string) $g))] = ['top' => $clean($x['top'] ?? []), 'end' => $clean($x['end'] ?? [])];
-            $out['tips'] = array_slice(array_values(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 160), (array) ($j['tips'] ?? [])))), 0, 3);
-        }
-    }
-    return $out;
+    $bank = array_map('nv_norm', $kind === 'top' ? NV_TOPS : NV_ENDS);
+    $R = (array) (gb_load('nv_rank', [])[$kind] ?? []);
+    return array_values(array_unique(array_merge(array_values(array_intersect($R, $bank)), $bank)));
+}
+function nv_rank_refresh(bool $force = false): bool
+{
+    $R = gb_load('nv_rank', []);
+    if (!$force && (int) ($R['at'] ?? 0) > time() - 86400) return false;
+    if (!function_exists('ag_text')) return false;
+    $L = gb_load('learn'); $row = fn ($S) => implode(' | ', array_map(fn ($t, $x) => $t . ' (' . ($x['score'] ?? '?') . 'x, ' . ($x['n'] ?? 0) . ' videos)', array_keys(array_slice((array) $S, 0, 8, true)), array_values(array_slice((array) $S, 0, 8, true))));
+    $yt = function_exists('vt_winners_text') ? vt_winners_text() : '';
+    if (function_exists('ag_tag')) ag_tag('next_video');
+    $r = ag_text('You rank hook texts for a YouTube Shorts / Facebook / Instagram creator. His videos: short football puzzles (cartoon players kick balls at a golden trophy; only one ball knocks it over; the answer is never shown). '
+        . 'A TOP text sits over the whole video (it must stop the scroll in the first second and make people watch to the end); an END text sits on the final beat (it must make people comment or rewatch). '
+        . 'Rank EVERY given text from most to least likely to get views on THIS channel, judging by what already worked for him. Use only the given texts, exactly as written. Reply ONLY with JSON {"top":[...all top texts in order...],"end":[...all end texts in order...]}',
+        "TOP texts to rank: " . implode(' | ', array_map('nv_norm', NV_TOPS)) . "\nEND texts to rank: " . implode(' | ', array_map('nv_norm', NV_ENDS))
+        . "\n\nWhat worked (TOP texts on his videos, x = how many times a normal video): " . ($row($L['hooks'] ?? []) ?: 'not enough data yet')
+        . "\nWhat worked (END texts): " . ($row($L['ends'] ?? []) ?: 'not enough data yet') . ($yt !== '' ? "\nHis best titles: " . mb_substr($yt, 0, 1200) : ''), 900, true);
+    $j = isset($r['text']) && function_exists('bp_json') ? bp_json($r['text']) : null;
+    if (!is_array($j)) { gb_store('nv_rank', ['at' => time() - 86400 + 3 * 3600] + $R); return false; }   // try again in 3 hours
+    $R = ['at' => time()];
+    foreach (['top' => NV_TOPS, 'end' => NV_ENDS] as $k => $bank) $R[$k] = array_values(array_intersect(array_map('nv_norm', (array) ($j[$k] ?? [])), array_map('nv_norm', $bank)));
+    gb_store('nv_rank', $R);
+    return true;
+}
+
+/** the ONE text for a card: the best proven one not on another card; if none is left, the best-ranked untested one (failed ones are never tried again) */
+function nv_pick(array $stats, string $kind, array $avoid, array $exclude = []): array
+{
+    $no = array_merge($avoid, $exclude);
+    $proven = array_filter((array) $stats, fn ($x) => ($x['n'] ?? 0) >= 2 && ($x['score'] ?? 0) >= 1.2);
+    uasort($proven, fn ($a, $b) => ($b['score'] <=> $a['score']) ?: ($b['n'] <=> $a['n']));
+    foreach ($proven as $t => $x) if (!in_array($t, $no, true)) return ['text' => $t, 'why' => 'প্রমাণিত: ' . $x['n'] . 'টা ভিডিওতে সাধারণত ' . $x['score'] . ' গুণ চলেছে', 'test' => false];
+    foreach (nv_rank($kind) as $t) if (!in_array($t, $no, true) && (($stats[$t]['n'] ?? 0) < 2)) return ['text' => $t, 'why' => 'পরীক্ষা: যাচাই করা তালিকার সবচেয়ে সম্ভাবনাময় নতুন লেখা', 'test' => true];
+    foreach (nv_rank($kind) as $t) if (!in_array($t, $avoid, true)) return ['text' => $t, 'why' => 'পরীক্ষা', 'test' => ($stats[$t]['n'] ?? 0) < 2];
+    return ['text' => nv_rank($kind)[0], 'why' => 'পরীক্ষা', 'test' => true];
 }
 
 /** new texts for these games' cards (other cards keep theirs; no text is on two cards) */
 function nv_refresh(array $games, string $because): array
 {
+    $other = $because === 'app-new';                                                // the owner asked for different texts
     $C = gb_load('nv_cards', []); $L = gb_load('learn'); $hist = gb_load('nv_hist', []);
     $games = array_values(array_unique(array_filter(array_map('mb_strtolower', $games))));
     $avoidT = []; $avoidE = [];
@@ -139,25 +159,17 @@ function nv_refresh(array $games, string $because): array
     usort($games, fn ($a, $b) => (nv_game_info($b)['score']) <=> (nv_game_info($a)['score']));
     $plans = [];
     foreach ($games as $g) {
-        $mine = array_values(array_filter($hist, fn ($x) => ($x['game'] ?? '') === $g));
+        $exT = $exE = [];                                                              // "another text": none of the texts now on these cards comes back
+        if ($other) foreach ($games as $g2) if (isset($C[$g2])) { $exT[] = $C[$g2]['top']; $exE[] = $C[$g2]['end']; }
         $P = ['game' => nv_game_info($g),
-            'top' => nv_choose((array) ($L['hooks'] ?? []), NV_TOPS, 0.35, array_slice(array_column($mine, 'top'), -3), $avoidT),
-            'end' => nv_choose((array) ($L['ends'] ?? []), NV_ENDS, 0.35, array_slice(array_column($mine, 'end'), -3), $avoidE)];
+            'top' => nv_pick((array) ($L['hooks'] ?? []), 'top', $avoidT, $exT),
+            'end' => nv_pick((array) ($L['ends'] ?? []), 'end', $avoidE, $exE)];
         $avoidT[] = $P['top']['text']; $avoidE[] = $P['end']['text']; $plans[$g] = $P;
     }
-    $A = nv_alts($plans);
-    $usedT = $avoidT; $usedE = $avoidE;
-    if ($A['tips']) gb_store('nv_tips', $A['tips']);
     $tips = gb_load('nv_tips', []) ?: ['উপরের লেখাটা প্রথম ফ্রেম থেকেই দেখাও — ঢোকার অ্যানিমেশন ছাড়া', 'ভিডিও ১০৮০×১৯২০ মাপে এক্সপোর্ট করো, পুরো স্ক্রিন ভরবে', 'শেষের লেখায় দর্শককে উত্তর কমেন্ট করতে বলো'];
     $now = max([time(), ...array_map(fn ($c) => (int) $c['at'] + 1, array_values($C)), ...array_map(fn ($x) => (int) $x['at'] + 1, $hist)]); $k = 0;   // ids never repeat
     foreach ($plans as $g => $P) {
-        $alt = ['top' => array_values(array_diff($A['games'][$g]['top'] ?? [], $usedT)), 'end' => array_values(array_diff($A['games'][$g]['end'] ?? [], $usedE))];
-        foreach (['top' => NV_TOPS, 'end' => NV_ENDS] as $w => $bank) {          // no AI → 2 from the bank
-            $pool = array_values(array_diff(array_map('nv_norm', $bank), $w === 'top' ? $usedT : $usedE, $alt[$w]));
-            shuffle($pool); while (count($alt[$w]) < 2 && $pool) $alt[$w][] = array_shift($pool);
-            if ($w === 'top') $usedT = array_merge($usedT, $alt[$w]); else $usedE = array_merge($usedE, $alt[$w]);
-        }
-        $alt['tips'] = $tips;
+        $alt = ['top' => [], 'end' => [], 'tips' => $tips];                          // only the 2 texts — no extra options
         $at = $now + $k++;                                                            // each card its own id
         $C[$g] = ['at' => $at, 'g' => $P['game'], 'top' => $P['top']['text'], 'top_test' => $P['top']['test'], 'top_why' => $P['top']['why'],
             'end' => $P['end']['text'], 'end_test' => $P['end']['test'], 'end_why' => $P['end']['why'], 'alt' => $alt, 'because' => $because];
@@ -192,6 +204,7 @@ function nv_send(string $because = '', string $game = '', bool $push = true): ar
 /** the cards exist for every game (made quietly when missing) */
 function nv_ensure(): void
 {
+    if ((int) (setting_get('nv_ver') ?? 0) < 2) { setting_set('nv_ver', '2'); nv_refresh(nv_games(), 'v2'); return; }   // once: every card picked again the careful way (2 texts only)
     $C = gb_load('nv_cards', []);
     $miss = array_values(array_filter(nv_games(), fn ($g) => !isset($C[$g])));
     if ($miss) nv_refresh($miss, 'start');
@@ -213,10 +226,18 @@ function nv_made(string $id, bool $on = true): bool
 function nv_tick(): array
 {
     if (!nv_cfg()['on'] || !function_exists('bp_list')) return [];
+    $first = empty(gb_load('nv_rank', [])['top']); $log = [];
+    if (nv_rank_refresh()) {
+        $log[] = '🎬 next video: untested texts ranked again';
+        if ($first) {   // the very first ranking: cards still holding an untested text (and not being made) get the best-ranked one now
+            $re = array_keys(array_filter(gb_load('nv_cards', []), fn ($c) => empty($c['made']) && (!empty($c['top_test']) || !empty($c['end_test']))));
+            if ($re) nv_refresh($re, 'ranked');
+        }
+    }
     $done = gb_load('nv_done', []); $new = [];
     foreach (bp_list() as $v) if (!isset($done[$v['id']]) && (int) ($v['added'] ?? 0) > time() - 86400 && (!empty($v['seen']) || (int) ($v['added'] ?? 0) < time() - 1800)) $new[] = $v;
-    if (!$new) return [];
-    if (time() - (int) (setting_get('nv_last') ?? 0) < 900) return [];
+    if (!$new) return $log;
+    if (time() - (int) (setting_get('nv_last') ?? 0) < 900) return $log;
     foreach ($new as $v) $done[$v['id']] = time();
     foreach ($done as $id => $t) if ($t < time() - 7 * 86400) unset($done[$id]);
     gb_store('nv_done', $done); setting_set('nv_last', (string) time());
@@ -224,10 +245,10 @@ function nv_tick(): array
     if (!$C) { $M = nv_send((string) end($new)['id']); return ['🎬 ideas for every game sent: ' . $M['title']]; }
     $games = array_values(array_unique(array_filter(array_map('nv_game_of', $new), fn ($g) => isset($C[$g]))));
     if (!$games) $games = array_keys(array_filter($C, fn ($c) => !empty($c['made'])));   // game not readable → the card he said he is making
-    if (!$games) return [];
+    if (!$games) return $log;
     $fresh = nv_refresh($games, (string) end($new)['id']);
     foreach ($fresh as $g) { $C2 = gb_load('nv_cards', []); $C2[$g]['made'] = 0; gb_store('nv_cards', $C2); }
     $M = nv_note($fresh);
     if (function_exists('ph_state')) { $s = ph_state(); ph_event($s, ['lvl' => 'idea', 'title' => $M['title'], 'body' => $M['body'], 'key' => 'nv'], true); ph_save($s); }
-    return ['🎬 new idea sent: ' . $M['title']];
+    return array_merge($log, ['🎬 new idea sent: ' . $M['title']]);
 }

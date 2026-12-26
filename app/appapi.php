@@ -38,8 +38,8 @@ function app_idea(): array
         $gi = nv_game_info($g); $alt = (array) ($c['alt'] ?? []);
         $cards[] = ['id' => 'nv' . (int) $c['at'], 'at' => app_iso((int) $c['at']), 'made' => !empty($c['made']),
             'game' => ['text' => ucwords($g), 'why' => $gi['why'], 'score' => $gi['score'], 'test' => $gi['test'], 'best' => $first && !$gi['test']],
-            'top' => ['text' => (string) $c['top'], 'score' => (float) ($sc($HK, $c['top']) ?? 0), 'test' => $sc($HK, $c['top']) === null, 'more' => array_values((array) ($alt['top'] ?? []))],
-            'end' => ['text' => (string) $c['end'], 'score' => (float) ($sc($EN, $c['end']) ?? 0), 'test' => $sc($EN, $c['end']) === null, 'more' => array_values((array) ($alt['end'] ?? []))]];
+            'top' => ['text' => (string) $c['top'], 'score' => (float) ($sc($HK, $c['top']) ?? 0), 'test' => $sc($HK, $c['top']) === null, 'more' => []],                       // the owner wants only the 2 texts per game
+            'end' => ['text' => (string) $c['end'], 'score' => (float) ($sc($EN, $c['end']) ?? 0), 'test' => $sc($EN, $c['end']) === null, 'more' => []]];
         $first = false;
     }
     $onCards = array_map(fn ($c) => (int) substr($c['id'], 2), $cards);
