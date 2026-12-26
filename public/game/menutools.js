@@ -2,7 +2,7 @@
 //  - Lock: while it is on, scrolling over the menu can never move a slider, a list or a tick box (on a phone a finger
 //    that scrolls often lands on a slider and changes it). START still works. Remembered for each game.
 //  - Desktop version: the page is shown like a computer's website (1280 wide, menu in two columns), like Chrome's
-//    "Desktop site". Remembered for all the games. The game picture itself keeps its shape.
+//    "Desktop site" — fixed in place (no zoom, also not when typing a number). Remembered for all the games. The game picture keeps its shape.
 (() => {
   const KEY_LOCK = 'fft_lock_' + location.pathname.split('/')[1];
   const KEY_DESK = 'fft_desktop';
@@ -12,7 +12,7 @@
   // 🖥️ desktop: done at once (before the page is laid out)
   const desk = get(KEY_DESK);
   if (desk) {
-    const apply = () => { let m = document.querySelector('meta[name=viewport]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); } m.content = 'width=1280'; };
+    const apply = () => { let m = document.querySelector('meta[name=viewport]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); } m.content = 'width=1280, user-scalable=no'; };   // fixed: typing a number never zooms in, pinching never zooms
     if (document.querySelector('meta[name=viewport]')) apply(); else document.addEventListener('DOMContentLoaded', apply);
   }
 
@@ -29,7 +29,7 @@
   .card.mt-locked input:not(.mt-keep),.card.mt-locked select,.card.mt-locked textarea{pointer-events:none}
   .mt-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:99999;background:#2a220a;color:#ffd54a;border:1px solid #f5b400;border-radius:12px;padding:10px 16px;font:700 14px system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
   .mt-toast.show{opacity:1}
-  @media (min-width:760px){.card>.mt-bar{grid-column:1 / -1}}`;
+  @media (min-width:760px){.card>.mt-bar{grid-column:1}}`;   // left column, so the settings stay beside CONTROL (a full-width row pushed them all below it)
 
   const KEEP = new Set(['go', 'install']);   // these keep working while locked
   const isSetting = (el, card) => {
