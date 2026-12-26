@@ -106,6 +106,18 @@ function zc_parse(string $t): array
         if (!is_array($x)) $x = json_decode(preg_replace('/,\s*\}/', '}', str_replace(["\r", "\n", "\t"], ['', '\\n', ' '], $o)), true);
         if (is_array($x) && isset($x['id'])) $out[] = $x;
     }
+    // last try: the AI broke the brackets (e.g. "…"]} instead of "…"}]) → read the fields of every {"id": … one by one
+    $want = preg_match_all('/"id"\s*:/', $t);
+    if (count($out) < $want && preg_match_all('/\{\s*"id"\s*:.*?(?=\{\s*"id"\s*:|$)/s', $t, $mm)) {
+        $alt = [];
+        foreach ($mm[0] as $chunk) {
+            $x = [];
+            if (preg_match_all('/"(id|kind|reply|why)"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/s', $chunk, $ff, PREG_SET_ORDER))
+                foreach ($ff as $f) if (!isset($x[$f[1]])) { $v = json_decode('"' . str_replace(["\r", "\n", "\t"], ['', '\\n', ' '], $f[2]) . '"'); $x[$f[1]] = is_string($v) ? $v : stripslashes($f[2]); }
+            if (isset($x['id'], $x['kind'])) $alt[] = $x;
+        }
+        if (count($alt) > count($out)) $out = $alt;
+    }
     return $out;
 }
 
