@@ -94,20 +94,22 @@ function nv_game_of(array $v): string
 /** texts compared without dots / emojis / spaces ("LAST SECOND..." = "LAST SECOND…") */
 function nv_key(string $t): string { return preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($t)); }
 
-/** 🔎 which card a new video belongs to: the TOP/END text read from its pictures (the idea he copied) → else the game the pictures show →
- *  else the card he marked "making". When the pictures were not sure but the texts point to another game's card, the name was wrong → fixed. */
-function nv_match(array $v, array $C): ?array
+/** 🔎 which idea a new video is: the TOP/END text read from its pictures (the texts he copied) decide — first among the ideas he marked
+ *  "video ready" (they wait in the history), then the cards; without readable texts: his "ready" idea of the same game, else that game's card,
+ *  else the one card marked. The game itself (for the numbers) comes from the pictures when they are sure, never from the texts.
+ *  Returns ['hist' => at of a waiting idea] (nothing to renew) or ['game' => card to renew]. */
+function nv_match(array $v, array $C, array $H): ?array
 {
     $top = nv_key((string) ($v['seen_top'] ?? '')); $end = nv_key((string) ($v['seen_end'] ?? ''));
-    $byText = null;
-    foreach ($C as $g => $c) if (($top !== '' && nv_key($c['top']) === $top) || ($end !== '' && nv_key($c['end']) === $end)) { $byText = $g; if ($top !== '' && nv_key($c['top']) === $top) break; }
-    $vg = nv_game_of($v); $sure = !empty($v['seen_game_sure']) && ($v['seen_game'] ?? '') !== '';
-    if ($sure) $card = isset($C[$vg]) ? $vg : $byText;                    // the pictures clearly show the game
-    else $card = $byText ?? (isset($C[$vg]) ? $vg : null);
-    if ($card === null) { $made = array_keys(array_filter($C, fn ($c) => !empty($c['made']))); if (count($made) === 1) $card = $made[0]; }
-    if ($card === null) return null;
-    $fix = !$sure && $byText !== null && $byText !== $vg && function_exists('bp_game') ? bp_game($byText) : '';
-    return ['game' => $card, 'fix' => $fix, 'how' => $byText === $card ? 'text' : ($card === $vg ? 'game' : 'made')];
+    $same = fn ($x) => ($top !== '' && nv_key((string) $x['top']) === $top) || ($end !== '' && nv_key((string) $x['end']) === $end);
+    $wait = array_values(array_filter($H, fn ($x) => !empty($x['ready']) && empty($x['video']) && (int) $x['ready'] > time() - 3 * 86400));
+    foreach ($wait as $x) if ($same($x)) return ['hist' => (int) $x['at'], 'how' => 'text'];
+    foreach ($C as $g => $c) if ($same($c)) return ['game' => $g, 'how' => 'text'];
+    $vg = nv_game_of($v);
+    foreach (array_reverse($wait) as $x) if (($x['game'] ?? '') === $vg) return ['hist' => (int) $x['at'], 'how' => 'game'];
+    if (isset($C[$vg])) return ['game' => $vg, 'how' => 'game'];
+    $made = array_keys(array_filter($C, fn ($c) => !empty($c['made'])));
+    return count($made) === 1 ? ['game' => $made[0], 'how' => 'made'] : null;
 }
 
 /** the game's own line: how it usually does */
@@ -177,12 +179,13 @@ function nv_refresh(array $games, string $because): array
     $games = array_values(array_unique(array_filter(array_map('mb_strtolower', $games))));
     $avoidT = []; $avoidE = [];
     foreach ($C as $g => $c) if (!in_array($g, $games, true)) { $avoidT[] = $c['top']; $avoidE[] = $c['end']; }
+    foreach (array_slice(array_values(array_filter($hist, fn ($x) => !empty($x['made']))), -6) as $x) { $avoidT[] = $x['top']; $avoidE[] = $x['end']; }   // just made: not again right away
     // best game first, so it gets the best proven text
     usort($games, fn ($a, $b) => (nv_game_info($b)['score']) <=> (nv_game_info($a)['score']));
     $plans = [];
     foreach ($games as $g) {
-        $exT = $exE = [];                                                              // "another text": none of the texts now on these cards comes back
-        if ($other) foreach ($games as $g2) if (isset($C[$g2])) { $exT[] = $C[$g2]['top']; $exE[] = $C[$g2]['end']; }
+        $exT = $exE = [];                                                              // a renewed card never gets back the texts it had (just used, or not wanted)
+        foreach ($other ? $games : [$g] as $g2) if (isset($C[$g2])) { $exT[] = $C[$g2]['top']; $exE[] = $C[$g2]['end']; }
         $P = ['game' => nv_game_info($g),
             'top' => nv_pick((array) ($L['hooks'] ?? []), 'top', $avoidT, $exT),
             'end' => nv_pick((array) ($L['ends'] ?? []), 'end', $avoidE, $exE)];
@@ -226,7 +229,11 @@ function nv_send(string $because = '', string $game = '', bool $push = true): ar
 /** the cards exist for every game (made quietly when missing) */
 function nv_ensure(): void
 {
-    if ((int) (setting_get('nv_ver') ?? 0) < 2) { setting_set('nv_ver', '2'); nv_refresh(nv_games(), 'v2'); return; }   // once: every card picked again the careful way (2 texts only)
+    if ((int) (setting_get('nv_ver') ?? 0) < 2) { setting_set('nv_ver', '3'); nv_refresh(nv_games(), 'v2'); return; }
+    if ((int) (setting_get('nv_ver') ?? 0) < 3) {                                    // once: cards he marked "making" earlier = ready → new ideas now
+        setting_set('nv_ver', '3');
+        foreach (gb_load('nv_cards', []) as $c) if (!empty($c['made'])) nv_made('nv' . (int) $c['at']);
+    }   // once: every card picked again the careful way (2 texts only)
     $C = gb_load('nv_cards', []);
     $miss = array_values(array_filter(nv_games(), fn ($g) => !isset($C[$g])));
     if ($miss) nv_refresh($miss, 'start');
@@ -236,6 +243,13 @@ function nv_ensure(): void
 function nv_made(string $id, bool $on = true): bool
 {
     $at = (int) substr($id, 2); $C = gb_load('nv_cards', []); $hit = false;
+    if ($on) foreach ($C as $g => $c) if ((int) $c['at'] === $at) {                 // ✅ the owner says the video is ready → this idea waits for its video in the history, a new idea comes now
+        $h = gb_load('nv_hist', []);
+        foreach ($h as &$x) if ((int) $x['at'] === $at) { $x['made'] = time(); $x['ready'] = time(); }
+        unset($x); gb_store('nv_hist', $h);
+        nv_refresh([$g], 'ready');
+        return true;
+    }
     foreach ($C as &$c) if ((int) $c['at'] === $at) { $c['made'] = $on ? time() : 0; $hit = true; }
     unset($c); gb_store('nv_cards', $C);
     $h = gb_load('nv_hist', []);
@@ -267,14 +281,12 @@ function nv_tick(): array
     if (!$C) { $M = nv_send((string) end($new)['id']); return ['🎬 ideas for every game sent: ' . $M['title']]; }
     $games = []; $H = gb_load('nv_hist', []);
     foreach ($new as $v) {
-        $m = nv_match($v, $C); if (!$m) continue;
-        if ($m['fix'] !== '' && function_exists('bp_set_game')) {                // the name said another game, the texts on the video say this one
-            bp_mutate(function (array $l) use ($v, $m, &$log) { foreach ($l as $i => $x) if ($x['id'] === $v['id'] && bp_set_game($x, $m['fix'], 'ভিডিওর লেখা “' . ($x['seen_top'] ?: $x['seen_end']) . '” এই গেমের কার্ডের')) { $l[$i] = $x; $log[] = '🔎 name fixed: ' . $x['name'] . ' → ' . $x['about']; } return $l; });
-        }
-        $at = (int) $C[$m['game']]['at'];
+        $m = nv_match($v, $C, $H); if (!$m) continue;
+        $at = $m['hist'] ?? (int) $C[$m['game']]['at'];
         foreach ($H as &$h) if ((int) $h['at'] === $at) { $h['made'] = $h['made'] ?? time(); $h['video'] = $v['id']; $h['matched'] = $m['how']; }
         unset($h);
-        $games[] = $m['game'];
+        if (isset($m['game'])) $games[] = $m['game'];                                   // a waiting "ready" idea: its card was already renewed
+        else $log[] = '🎬 video ' . $v['id'] . ' = the idea marked ready (' . $m['how'] . ')';
     }
     gb_store('nv_hist', $H);
     $games = array_values(array_unique($games));

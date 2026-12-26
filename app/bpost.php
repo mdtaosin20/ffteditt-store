@@ -805,6 +805,11 @@ function bp_tick(int $budget = 40): array
             $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && !(function_exists('ph_wait_frames') && ph_wait_frames($v)) ? bp_server_frames($v) : []);   // 🖥️ the VPS cuts them (the hosting waits up to 30 min)
             if ($jp) { if (!is_file($ff)) file_put_contents($ff, json_encode($jp)); $v['seen_try'] = time(); if (bp_describe($v, $jp)) $log[] = "👀 {$v['name']}: " . mb_substr($v['seen'], 0, 60); foreach ((array) ($GLOBALS['bp_fix_log'] ?? []) as $fx) $log[] = $fx; $GLOBALS['bp_fix_log'] = []; }
         }
+        if (!empty($v['seen']) && !array_key_exists('seen_game', $v) && (int) ($v['added'] ?? 0) > time() - 3 * 86400) {           // 🎮 looked at before the game question existed: clubs in the pictures = Club Kick, countries (no clubs) under a Cup Kick name = Cup Kick
+            $gg = !empty($v['seen_clubs']) || preg_match('/\bclub kick\b/i', (string) $v['seen']) ? 'clubkick' : (!empty($v['seen_countries']) && bp_game((string) $v['about']) === 'cupkick' ? 'cupkick' : '');
+            $v['seen_game'] = $gg; $v['seen_game_sure'] = $gg !== '';
+            if ($gg !== '' && bp_set_game($v, $gg, 'ছবিতে ক্লাবের জার্সি দেখা গেছে')) { foreach ((array) ($GLOBALS['bp_fix_log'] ?? []) as $fx) $log[] = $fx; $GLOBALS['bp_fix_log'] = []; }
+        }
         // 2) title + description — written only 5 hours before its time, so it uses the newest learning (what is going viral now)
         //    ✍️ when the agent writes the titles: it is asked 6 h before the time; if it has not written one 5 h before, Auto Upload writes it
         $byAgent = function_exists('ag_writes_titles') && ag_writes_titles();
