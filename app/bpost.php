@@ -349,9 +349,9 @@ function bp_server_frames(array $v): array
     $fp = bp_bin('ffprobe'); $out = [];
     $dur = $fp !== '' ? (float) trim((string) @shell_exec(escapeshellarg($fp) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(bp_file($v)) . ' 2>/dev/null')) : 0.0;
     if ($dur <= 0) $dur = 10.0;
-    foreach ([0.15, 0.5, 0.85, 0.97] as $i => $p) {   // 0.97 = the final beat (the owner's END text, like "UNSOLVABLE")
+    foreach ([0.15, 0.5, 0.85, 0.97] as $i => $p) {   // the last one = 1 second before the end (the final beat: the owner's END text, like "UNSOLVABLE")
         $jpg = bp_dir('frames') . "/{$v['id']}_{$i}.jpg";
-        @shell_exec(escapeshellarg($ff) . ' -y -ss ' . number_format($p > 0.9 ? max(0.5, $dur - 0.5) : max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
+        @shell_exec(escapeshellarg($ff) . ' -y -ss ' . number_format($p > 0.9 ? max(0.5, $dur - 1.0) : max(0.5, $dur * $p), 2, '.', '') . ' -i ' . escapeshellarg(bp_file($v)) . ' -frames:v 1 -vf scale=512:-2 -q:v 5 ' . escapeshellarg($jpg) . ' 2>/dev/null');
         if (is_file($jpg) && filesize($jpg) > 1000) { $out[] = base64_encode((string) file_get_contents($jpg)); @unlink($jpg); }
     }
     return $out;
@@ -430,16 +430,20 @@ function bp_describe(array &$v, array $jpgs): bool
     if (!$jpgs || !empty($v['seen'])) return false;
     if (count($jpgs) < 4 && function_exists('vi_fdir') && is_file($ef = vi_fdir($v['id']) . '/7.jpg') && filesize($ef) > 1000) $jpgs[] = base64_encode((string) file_get_contents($ef));   // the final beat (97%)
     $clubs = function_exists('ck_load') ? implode(', ', array_map(fn ($c) => $c['s'] . ' = ' . $c['name'], array_filter(ck_load()['roster'], fn ($c) => !empty($c['on'])))) : '';
+    $gl = implode('; ', array_map(fn ($g) => $g[0] . ' = ' . $g[1], tg_games()));
     $t = bp_ai_vision('You look at frames from a short gaming / football animation video. Describe ONLY what you really see, in plain English, max 70 words: '
         . 'the game type, which countries / flags / clubs / teams / numbers / heroes / signs / players are there (names written on screen count), the prize or goal, what happens, the setting and colors, any text on screen. '
         . ($clubs !== '' ? 'Club Kick (one of our games) shows FOOTBALL CLUBS, not countries: each player wears his club\'s kit and has a board with the club\'s emblem (our own design) and its name or short name under it. The short names: ' . $clubs . '. When you see these, the video is Club Kick and they are clubs (write the full club name), not countries. ' : '')
         . 'Do not guess anything you cannot see. Reply ONLY with JSON {"what":"…","countries":["every country whose flag or name you can clearly see, in English — not clubs"],"clubs":["every football club whose name or short name you can clearly see, full club name — empty if none"],'
         . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty",'
-        . '"top":"the big hook text banner at the TOP of the video during the game (exact words as written, e.g. MOMENT BEFORE SHOCK) — empty if none","end":"the big text shown at the very END of the video (the LAST image; exact words, e.g. UNSOLVABLE) — empty if none"}. The images are in time order; the last one is from the final second.',
-        'What is in this video? The file name says: ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
+        . '"top":"the big hook text banner at the TOP of the video during the game (exact words as written, e.g. MOMENT BEFORE SHOCK) — empty if none","end":"the big text shown at the very END of the video (the LAST image; exact words, e.g. UNSOLVABLE) — empty if none",'
+        . '"game":"which of OUR games this is, judged ONLY from the pictures — one of these names exactly, or empty if you cannot tell: ' . $gl . '","game_sure":true or false (true only when the pictures clearly show it)}. '
+        . 'The FILE NAME CAN BE WRONG (the owner sometimes exports with the name of another game): never take the game from the name, only from what the pictures show. The images are in time order; the last one is from 1 second before the end.',
+        'What is in this video? The file name says (may be wrong): ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
     $v['seen'] = $t; bp_seen_fix($v);
     unset($v['seen_err']);
+    if (($v['seen_game'] ?? '') !== '' && !empty($v['seen_game_sure'])) bp_set_game($v, $v['seen_game'], 'ছবিতে দেখা গেছে');
     return true;
 }
 
@@ -488,6 +492,27 @@ function bp_seen_fix(array &$v): void
     if (!isset($r['end']) && preg_match('/"end"\s*:\s*"([^"]*)"/', $t, $m)) $r['end'] = $m[1];
     $v['seen_top'] = mb_substr(trim((string) ($r['top'] ?? '')), 0, 60);   // 🎬 the owner's hook banner (for the hook list and the next video plan)
     $v['seen_end'] = mb_substr(trim((string) ($r['end'] ?? '')), 0, 60);
+    if (!isset($r['game']) && preg_match('/"game"\s*:\s*"([^"]*)"/', $t, $m)) $r['game'] = $m[1];
+    if (!isset($r['game_sure']) && preg_match('/"game_sure"\s*:\s*(true|false)/', $t, $m)) $r['game_sure'] = $m[1] === 'true';
+    $v['seen_game'] = bp_game((string) ($r['game'] ?? ''));                 // 🎮 the game the pictures show (the file name can be wrong)
+    $v['seen_game_sure'] = !empty($r['game_sure']) && $r['game_sure'] !== 'false';
+}
+
+/** 🎮 the video is really this game (the name was wrong): "about" gets the right game, so the numbers, hashtags and the next video plan count it there */
+function bp_set_game(array &$v, string $gid, string $why): bool
+{
+    $G = tg_games(); if (!isset($G[$gid])) return false;
+    $old = (string) ($v['about'] ?? '');
+    if (bp_game($old) === $gid) return false;
+    $rest = $old;
+    foreach ($G as $g) $rest = preg_replace('/\b' . preg_quote(mb_strtolower($g[0]), '/') . '\b|\b' . preg_quote(str_replace(' ', '', mb_strtolower($g[0])), '/') . '\b/iu', ' ', $rest);
+    $rest = trim(preg_replace('/\s{2,}/', ' ', $rest), " —-");
+    $v['about'] = mb_strtolower($G[$gid][0]) . ($rest !== '' ? ' — ' . $rest : '');
+    $v['name_fix'] = ['from' => $old, 'to' => $v['about'], 'why' => $why, 'at' => time()];
+    $msg = '🔎 নাম ভুল ছিল: “' . ($v['name'] ?? '') . '” আসলে ' . $G[$gid][0] . ' (' . $why . ') — ঠিক করে নিলাম';
+    if (function_exists('ag_log')) ag_log('did', $msg, []);
+    $GLOBALS['bp_fix_log'][] = $msg;
+    return true;
 }
 
 /** #️⃣ keep only the first $max hashtags in a text (Instagram: 5 · YouTube: 15 — above that YouTube ignores them all) */
@@ -778,7 +803,7 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'new' && empty($v['seen']) && empty($v['seen_try']) && bp_ai_ok() && time() - $t0 < $budget - 15) {
             $ff = bp_dir('frames') . '/' . $v['id'] . '.json';
             $jp = is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : ($c['frames'] && !(function_exists('ph_wait_frames') && ph_wait_frames($v)) ? bp_server_frames($v) : []);   // 🖥️ the VPS cuts them (the hosting waits up to 30 min)
-            if ($jp) { if (!is_file($ff)) file_put_contents($ff, json_encode($jp)); $v['seen_try'] = time(); if (bp_describe($v, $jp)) $log[] = "👀 {$v['name']}: " . mb_substr($v['seen'], 0, 60); }
+            if ($jp) { if (!is_file($ff)) file_put_contents($ff, json_encode($jp)); $v['seen_try'] = time(); if (bp_describe($v, $jp)) $log[] = "👀 {$v['name']}: " . mb_substr($v['seen'], 0, 60); foreach ((array) ($GLOBALS['bp_fix_log'] ?? []) as $fx) $log[] = $fx; $GLOBALS['bp_fix_log'] = []; }
         }
         // 2) title + description — written only 5 hours before its time, so it uses the newest learning (what is going viral now)
         //    ✍️ when the agent writes the titles: it is asked 6 h before the time; if it has not written one 5 h before, Auto Upload writes it

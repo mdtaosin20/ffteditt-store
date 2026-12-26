@@ -396,8 +396,8 @@ page_start('Auto Upload', 'bpost', $admin);
     try {
       await new Promise((ok, no) => { vid.onloadedmetadata = ok; vid.onerror = no; setTimeout(no, 30000); });
       const out = [], cv = document.createElement('canvas');
-      for (const p of [0.15, 0.5, 0.85]) {
-        vid.currentTime = Math.max(0.3, vid.duration * p); await new Promise((ok) => { vid.onseeked = ok; setTimeout(ok, 8000); });
+      for (const p of [0.15, 0.5, 0.85, -1]) {   // -1 = 1 second before the end (the END text)
+        vid.currentTime = p < 0 ? Math.max(0.3, vid.duration - 1) : Math.max(0.3, vid.duration * p); await new Promise((ok) => { vid.onseeked = ok; setTimeout(ok, 8000); });
         const s = 512 / Math.max(vid.videoWidth, vid.videoHeight); cv.width = Math.round(vid.videoWidth * s); cv.height = Math.round(vid.videoHeight * s);
         cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height); out.push(cv.toDataURL('image/jpeg', 0.7));
       }

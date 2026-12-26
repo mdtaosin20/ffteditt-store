@@ -86,7 +86,29 @@ function nv_games(): array
     return $g ?: NV_MY_GAMES;
 }
 /** which game a video is (Auto Upload's "about" starts with the game) */
-function nv_game_of(array $v): string { return mb_strtolower(trim(explode(' — ', (string) ($v['about'] ?? ''))[0])); }
+function nv_game_of(array $v): string
+{
+    $id = function_exists('bp_game') ? bp_game((string) ($v['about'] ?? '')) : '';
+    return $id !== '' && function_exists('tg_games') ? mb_strtolower(tg_games()[$id][0]) : mb_strtolower(trim(explode(' — ', (string) ($v['about'] ?? ''))[0]));
+}
+/** texts compared without dots / emojis / spaces ("LAST SECOND..." = "LAST SECOND…") */
+function nv_key(string $t): string { return preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($t)); }
+
+/** 🔎 which card a new video belongs to: the TOP/END text read from its pictures (the idea he copied) → else the game the pictures show →
+ *  else the card he marked "making". When the pictures were not sure but the texts point to another game's card, the name was wrong → fixed. */
+function nv_match(array $v, array $C): ?array
+{
+    $top = nv_key((string) ($v['seen_top'] ?? '')); $end = nv_key((string) ($v['seen_end'] ?? ''));
+    $byText = null;
+    foreach ($C as $g => $c) if (($top !== '' && nv_key($c['top']) === $top) || ($end !== '' && nv_key($c['end']) === $end)) { $byText = $g; if ($top !== '' && nv_key($c['top']) === $top) break; }
+    $vg = nv_game_of($v); $sure = !empty($v['seen_game_sure']) && ($v['seen_game'] ?? '') !== '';
+    if ($sure) $card = isset($C[$vg]) ? $vg : $byText;                    // the pictures clearly show the game
+    else $card = $byText ?? (isset($C[$vg]) ? $vg : null);
+    if ($card === null) { $made = array_keys(array_filter($C, fn ($c) => !empty($c['made']))); if (count($made) === 1) $card = $made[0]; }
+    if ($card === null) return null;
+    $fix = !$sure && $byText !== null && $byText !== $vg && function_exists('bp_game') ? bp_game($byText) : '';
+    return ['game' => $card, 'fix' => $fix, 'how' => $byText === $card ? 'text' : ($card === $vg ? 'game' : 'made')];
+}
 
 /** the game's own line: how it usually does */
 function nv_game_info(string $game): array
@@ -243,8 +265,19 @@ function nv_tick(): array
     gb_store('nv_done', $done); setting_set('nv_last', (string) time());
     $C = gb_load('nv_cards', []);
     if (!$C) { $M = nv_send((string) end($new)['id']); return ['🎬 ideas for every game sent: ' . $M['title']]; }
-    $games = array_values(array_unique(array_filter(array_map('nv_game_of', $new), fn ($g) => isset($C[$g]))));
-    if (!$games) $games = array_keys(array_filter($C, fn ($c) => !empty($c['made'])));   // game not readable → the card he said he is making
+    $games = []; $H = gb_load('nv_hist', []);
+    foreach ($new as $v) {
+        $m = nv_match($v, $C); if (!$m) continue;
+        if ($m['fix'] !== '' && function_exists('bp_set_game')) {                // the name said another game, the texts on the video say this one
+            bp_mutate(function (array $l) use ($v, $m, &$log) { foreach ($l as $i => $x) if ($x['id'] === $v['id'] && bp_set_game($x, $m['fix'], 'ভিডিওর লেখা “' . ($x['seen_top'] ?: $x['seen_end']) . '” এই গেমের কার্ডের')) { $l[$i] = $x; $log[] = '🔎 name fixed: ' . $x['name'] . ' → ' . $x['about']; } return $l; });
+        }
+        $at = (int) $C[$m['game']]['at'];
+        foreach ($H as &$h) if ((int) $h['at'] === $at) { $h['made'] = $h['made'] ?? time(); $h['video'] = $v['id']; $h['matched'] = $m['how']; }
+        unset($h);
+        $games[] = $m['game'];
+    }
+    gb_store('nv_hist', $H);
+    $games = array_values(array_unique($games));
     if (!$games) return $log;
     $fresh = nv_refresh($games, (string) end($new)['id']);
     foreach ($fresh as $g) { $C2 = gb_load('nv_cards', []); $C2[$g]['made'] = 0; gb_store('nv_cards', $C2); }
