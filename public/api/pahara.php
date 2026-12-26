@@ -55,8 +55,8 @@ if ($do === 'app_idea') $out(app_idea());
 if ($do === 'app_growth') $out(app_growth(in_array($_GET['range'] ?? '', ['today', '7d', '30d'], true) ? $_GET['range'] : 'today'));
 if ($do === 'app_videos') $out(app_videos());
 if ($do === 'app_agent') $out(app_agent());
-if ($do === 'idea_new') { nv_send('app-new', '', false); $out(app_idea()); }
-if ($do === 'idea_done') $out(app_idea_done((string) ($in['id'] ?? '')));
+if ($do === 'idea_new') { nv_send('app-new', mb_strtolower(trim((string) ($in['game'] ?? ''))), false); $out(app_idea()); }   // game = only that card, none = every card
+if ($do === 'idea_done') $out(app_idea_done((string) ($in['id'] ?? ''), !isset($in['undo'])));
 if ($do === 'agent_ask') { @set_time_limit(300); $out(app_agent_ask(mb_substr((string) ($in['text'] ?? ''), 0, 2000))); }
 if ($do === 'status') {
     $s = ph_run(!empty($_GET['fresh']));

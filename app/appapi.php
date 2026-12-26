@@ -27,30 +27,38 @@ function app_home(): array
         'alerts_new' => count($open)];
 }
 
-/** the latest plan in the app's shape (makes one quietly if there is none yet) */
+/** the ideas in the app's shape: one card per game ("games"), and the best card again at the top level for older apps */
 function app_idea(): array
 {
-    $h = gb_load('nv_hist', []);
-    if (!$h || empty(end($h)['alt'])) { nv_send('app', '', false); $h = gb_load('nv_hist', []); }
-    $x = end($h); $alt = (array) ($x['alt'] ?? []);
-    $L = gb_load('learn'); $T = (array) ($L['topics'] ?? []); $HK = (array) ($L['hooks'] ?? []); $EN = (array) ($L['ends'] ?? []);
+    nv_ensure();
+    $L = gb_load('learn'); $HK = (array) ($L['hooks'] ?? []); $EN = (array) ($L['ends'] ?? []);
     $sc = fn ($S, $t) => isset($S[$t]) && ($S[$t]['n'] ?? 0) >= 2 ? (float) $S[$t]['score'] : null;
+    $cards = []; $first = true;
+    foreach (nv_cards() as $g => $c) {
+        $gi = nv_game_info($g); $alt = (array) ($c['alt'] ?? []);
+        $cards[] = ['id' => 'nv' . (int) $c['at'], 'at' => app_iso((int) $c['at']), 'made' => !empty($c['made']),
+            'game' => ['text' => ucwords($g), 'why' => $gi['why'], 'score' => $gi['score'], 'test' => $gi['test'], 'best' => $first && !$gi['test']],
+            'top' => ['text' => (string) $c['top'], 'score' => (float) ($sc($HK, $c['top']) ?? 0), 'test' => $sc($HK, $c['top']) === null, 'more' => array_values((array) ($alt['top'] ?? []))],
+            'end' => ['text' => (string) $c['end'], 'score' => (float) ($sc($EN, $c['end']) ?? 0), 'test' => $sc($EN, $c['end']) === null, 'more' => array_values((array) ($alt['end'] ?? []))]];
+        $first = false;
+    }
+    $onCards = array_map(fn ($c) => (int) substr($c['id'], 2), $cards);
     $hist = [];
-    foreach (array_slice(array_reverse(array_slice($h, 0, -1)), 0, 6) as $p) $hist[] = ['game' => ucwords((string) $p['game']), 'top' => (string) $p['top'], 'made' => !empty($p['made']), 'views' => isset($HK[$p['top']]) ? (int) $HK[$p['top']]['views'] : null];
-    $gs = $T[$x['game']] ?? null;
-    return ['id' => 'nv' . (int) $x['at'], 'at' => app_iso((int) $x['at']),
-        'game' => ['text' => ucwords((string) $x['game']), 'why' => (string) ($x['why_game'] ?? ($gs ? $gs['n'] . 'টা ভিডিওর হিসাবে' : 'পরীক্ষা')), 'score' => $gs ? (float) $gs['avg'] : 0, 'test' => !$gs || ($gs['n'] ?? 0) < 3],
-        'top' => ['text' => (string) $x['top'], 'score' => (float) ($sc($HK, $x['top']) ?? 0), 'test' => $sc($HK, $x['top']) === null, 'more' => array_values((array) ($alt['top'] ?? []))],
-        'end' => ['text' => (string) $x['end'], 'score' => (float) ($sc($EN, $x['end']) ?? 0), 'test' => $sc($EN, $x['end']) === null, 'more' => array_values((array) ($alt['end'] ?? []))],
-        'tips' => array_values((array) ($alt['tips'] ?? [])), 'history' => $hist];
+    foreach (array_reverse(gb_load('nv_hist', [])) as $p) {
+        if (in_array((int) $p['at'], $onCards, true)) continue;
+        $hist[] = ['game' => ucwords((string) $p['game']), 'top' => (string) $p['top'], 'made' => !empty($p['made']), 'views' => isset($HK[$p['top']]) ? (int) $HK[$p['top']]['views'] : null];
+        if (count($hist) >= 6) break;
+    }
+    $C0 = array_values(gb_load('nv_cards', [])); $tips = gb_load('nv_tips', []) ?: (array) ($C0[0]['alt']['tips'] ?? []);
+    $b = $cards[0] ?? null;
+    return ['id' => $b['id'] ?? '', 'at' => $b['at'] ?? app_iso(time()), 'game' => $b['game'] ?? ['text' => '', 'why' => '', 'score' => 0, 'test' => true],
+        'top' => $b['top'] ?? ['text' => '', 'score' => 0, 'test' => true, 'more' => []], 'end' => $b['end'] ?? ['text' => '', 'score' => 0, 'test' => true, 'more' => []],
+        'games' => $cards, 'tips' => array_values($tips), 'history' => $hist];
 }
 
-function app_idea_done(string $id): array
+function app_idea_done(string $id, bool $on = true): array
 {
-    $h = gb_load('nv_hist', []); $at = (int) substr($id, 2);
-    foreach ($h as &$x) if ((int) $x['at'] === $at) $x['made'] = time();
-    unset($x); gb_store('nv_hist', $h);
-    return ['ok' => true];
+    return ['ok' => nv_made($id, $on)];
 }
 
 function app_growth(string $range): array

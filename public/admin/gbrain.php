@@ -205,12 +205,15 @@ $fastest = null; $fv = -1; foreach ($V['series'] as $s) { $t = zs_trend($s['valu
   </section>
   <?php $NVC = nv_cfg(); $NVH = array_reverse(gb_load('nv_hist', [])); $HK = (array) ($L['hooks'] ?? []); $EN = (array) ($L['ends'] ?? []); ?>
   <section class="card" id="nvCard">
-    <h2 style="margin-top:0">🎬 পরের ভিডিওর পরামর্শ <span class="muted small">— প্রতিটা নতুন ভিডিও আসার পর অ্যাপে যায়</span></h2>
+    <h2 style="margin-top:0">🎬 পরের ভিডিওর পরামর্শ <span class="muted small">— প্রতিটা গেমের জন্য আলাদা, অ্যাপে যায়</span></h2>
     <form method="post" style="margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="nv_cfg">
       <label style="display:flex;gap:6px;align-items:center"><input type="hidden" name="on" value="0"><input type="checkbox" name="on" value="1" <?= $NVC['on'] ? 'checked' : '' ?> onchange="stPost(this.form)"> 📲 FFT Pahara অ্যাপে পাঠাও</label></form>
-    <form method="post" style="margin:0 0 10px" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="nv_now"><button class="btn" style="background:#db2777;color:#fff;border:0;border-radius:10px;padding:8px 14px">🎬 এখনই একটা পরামর্শ পাঠাও</button></form>
-    <?php if ($NVH): $h = $NVH[0]; ?><div style="white-space:pre-line;background:#0b1230;border:1px solid #24305e;border-radius:12px;padding:10px 12px;font-size:14px"><b><?= e($h['title']) ?></b> <span class="muted small"><?= e(date('d M g:i A', $h['at'])) ?></span>
-<?= e($h['body']) ?></div><?php else: ?><p class="muted small">এখনো কোনো পরামর্শ যায়নি — পরের নতুন ভিডিও এলে যাবে, বা উপরের বোতাম চাপো।</p><?php endif; ?>
+    <form method="post" style="margin:0 0 10px" onsubmit="event.preventDefault();stPost(this)"><?= csrf_field() ?><input type="hidden" name="do" value="nv_now"><button class="btn" style="background:#db2777;color:#fff;border:0;border-radius:10px;padding:8px 14px">🎬 এখনই সব গেমের পরামর্শ পাঠাও</button></form>
+    <?php $NVCARDS = nv_cards(); if ($NVCARDS): ?><div style="overflow-x:auto"><table class="small" style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>গেম</th><th>উপরের লেখা</th><th>শেষের লেখা</th><th>কবে</th><th></th></tr>
+      <?php foreach ($NVCARDS as $g => $c): $gi = nv_game_info($g); ?><tr style="border-top:1px solid #24305e"><td><b><?= e(ucwords($g)) ?></b><br><span class="muted"><?= e($gi['why']) ?></span></td>
+        <td><b><?= e($c['top']) ?></b><?= $c['top_test'] ? ' 🧪' : '' ?></td><td><b><?= e($c['end']) ?></b><?= $c['end_test'] ? ' 🧪' : '' ?></td><td><?= e(date('d M g:i A', $c['at'])) ?></td><td><?= !empty($c['made']) ? '✅ বানাচ্ছে' : '' ?></td></tr><?php endforeach; ?>
+    </table></div><p class="muted small" style="margin:6px 0 0">প্রতিটা গেমের আলাদা পরামর্শ। নতুন ভিডিও এলে শুধু ওই গেমেরটা বদলায়। 🧪 = পরীক্ষা।</p>
+    <?php else: ?><p class="muted small">এখনো কোনো পরামর্শ যায়নি — পরের নতুন ভিডিও এলে যাবে, বা উপরের বোতাম চাপো।</p><?php endif; ?>
     <?php foreach ([['⬆️ উপরের লেখা (হুক) — কোনটা কেমন চলছে', $HK], ['🎵 শেষের লেখা — কোনটা কেমন চলছে', $EN]] as [$ttl, $rows]): ?>
     <h3 style="margin:14px 0 6px;font-size:15px"><?= $ttl ?></h3>
     <?php if (!$rows): ?><p class="muted small">এখনো হিসাব নেই — Auto Upload নতুন ভিডিওর ছবি থেকে লেখাগুলো পড়বে, ভিউ এলে এখানে আসবে।</p><?php else: ?>
