@@ -56,6 +56,7 @@ page_start('Pahara', 'pahara', $admin);
 <div class="ph-c" id="vps">
   <h3>🖥️ ধাপ ১ — VPS-এ পাহারাদার বসাও (একবারই)</h3>
   <p class="ph-n">Termux খোলো → <b>ssh root@তোমার-VPS-IP</b> দিয়ে VPS-এ ঢোকো → নিচের পুরো লাইনটা কপি করে পেস্ট করো → Enter। ১–২ মিনিট লাগবে, শেষে <b>✅ FFT Pahara is running</b> দেখাবে।</p>
+  <?php $vv = (int) (setting_get('ph_vps_ver') ?? 0); if ($seen && $vv < 3): ?><p class="ph-n" style="color:#fbbf24"><b>⬆️ VPS-এর প্রোগ্রাম পুরনো</b> — নিচের লাইনটা VPS-এ আরেকবার চালাও (key একই থাকবে)। নতুনটায়: কমেন্টের রিপ্লাই পাঠানো, আর শেষের ১ সেকেন্ড আগের ছবি।</p><?php elseif ($seen): ?><p class="ph-n">✅ VPS-এর প্রোগ্রাম নতুন (সংস্করণ <?= $vv ?>)</p><?php endif; ?>
   <div class="ph-cmd"><code id="phCmd"><?= e($cmd) ?></code><button class="ph-btn" type="button" onclick="phCopy('phCmd', this)">📋 কপি</button></div>
   <p class="ph-n">⚠️ এই লাইনে VPS-এর গোপন key আছে — কাউকে দিও না, চ্যাটেও না। ভুল করে কোথাও চলে গেলে নিচের বাটনে নতুন key বানাও, তারপর নতুন লাইনটা VPS-এ আবার চালাও (পুরনোটা কাজ করা বন্ধ করবে)।</p>
   <form method="post" onsubmit="return confirm('নতুন VPS key বানাব? পুরনো key আর কাজ করবে না — নতুন লাইনটা VPS-এ আবার চালাতে হবে।')"><?= csrf_field() ?><input type="hidden" name="a" value="newvps"><button class="ph-btn g">🔁 নতুন VPS key</button></form>

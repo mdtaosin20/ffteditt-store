@@ -14,6 +14,7 @@ const webpush = require('web-push');
 
 const DIR = __dirname;
 const CFG = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8'));   // { site, token }
+const VER = 3;   // the website shows it, so the owner knows when to run the install command again
 const SF = path.join(DIR, 'state.json');
 const BN = (s) => String(s).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -53,7 +54,7 @@ const downMinutes = () => {   // minutes the site did not answer in the last 24 
 };
 
 async function poll() {
-  const u = `${CFG.site}/api/pahara.php?do=poll&k=${CFG.token}&since=${S.last}&vapid=${S.vapid.publicKey}&down=${downMinutes()}`;
+  const u = `${CFG.site}/api/pahara.php?do=poll&k=${CFG.token}&since=${S.last}&vapid=${S.vapid.publicKey}&down=${downMinutes()}&v=${VER}`;
   try {
     const r = await get(u, 30000);
     if (r.status === 403) { log('the VPS key is wrong — make a new install command in the admin panel'); return; }
@@ -106,7 +107,7 @@ async function frames(job) {
       return fs.existsSync(f) && fs.statSync(f).size > 500 ? fs.readFileSync(f).toString('base64') : null; };
     const out = { id: job.id, ai: [], keep: [], dur: Math.round(dur * 10) / 10 };
     const D = dur > 0 ? dur : 10;
-    if (job.ai) for (const [i, p] of [0.15, 0.5, 0.85].entries()) { const b = await cut(Math.max(0.5, D * p), 512, 5, `${job.id}_a${i}.jpg`); if (b) out.ai.push(b); }
+    if (job.ai) for (const [i, p] of [0.15, 0.5, 0.85, -1].entries()) { const b = await cut(p < 0 ? Math.max(0.5, D - 1) : Math.max(0.5, D * p), 512, 5, `${job.id}_a${i}.jpg`); if (b) out.ai.push(b); }   // -1 = 1 second before the end (the END text)
     if (job.keep && dur > 0) for (const [i, p] of [0.02, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.97].entries()) { const b = await cut(dur * p, 240, 6, `${job.id}_k${i}.jpg`); if (b) out.keep.push(b); }
     const s2 = await get(`${CFG.site}/api/pahara.php?do=frames&k=${CFG.token}`, 60000, { method: 'POST', body: JSON.stringify(out) });
     log('frames', job.id, 'ai', out.ai.length, 'keep', out.keep.length, 'HTTP', s2.status);

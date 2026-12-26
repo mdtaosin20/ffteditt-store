@@ -19,7 +19,8 @@ if ($who === 'vps') {
     if ($do === 'poll') {   // every minute: new alerts since the last one, the phones to send them to, and the auto-check address
         $pub = preg_replace('/[^A-Za-z0-9_\-]/', '', (string) ($_GET['vapid'] ?? ''));
         if ($pub !== '' && strlen($pub) > 60 && $pub !== (string) setting_get('ph_vapid')) setting_set('ph_vapid', $pub);
-        if (isset($_GET['down'])) setting_set('ph_vps_down', (string) max(0, (int) $_GET['down']));   // minutes the site did not answer (last 24 h, from the VPS)
+        if (isset($_GET['down'])) setting_set('ph_vps_down', (string) max(0, (int) $_GET['down']));
+        setting_set('ph_vps_ver', (string) (int) ($_GET['v'] ?? 0));   // the VPS program's version (old ones send none)   // minutes the site did not answer (last 24 h, from the VPS)
         $s = ph_run();
         $since = (int) ($_GET['since'] ?? 0);
         $ev = array_values(array_filter($s['events'], fn ($e) => $e['id'] > $since && $e['push']));
@@ -28,7 +29,7 @@ if ($who === 'vps') {
             'job' => ph_frame_job(), 'drip' => function_exists('zc_drip_left') ? zc_drip_left() : 0]);
     }
     if ($do === 'frames') $out(ph_frames_in($in));   // 🎞️ the frames the VPS cut
-    if ($do === 'drip') $out(zc_drip_one());          // 💬 one queued reply, now
+    if ($do === 'drip') { setting_set('ph_vps_drip', (string) time()); $out(zc_drip_one()); }   // 💬 one queued reply, now
     if ($do === 'backup') {                            // 💾 the nightly backup (a zip, streamed)
         @set_time_limit(300); $f = ph_backup_zip();
         if (!$f) { http_response_code(500); $out(['error' => 'zip failed']); }
