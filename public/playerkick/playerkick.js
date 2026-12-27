@@ -10,6 +10,7 @@ import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
+import { charKit } from '/game/chars3d.js?v=1';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
 import { makeGrass } from '/game/grass.js?v=1';
 import { PLAYERS, DEFAULT_SIX } from '/playerkick/players.js?v=3';
 
@@ -804,9 +805,20 @@ async function main() {
   const box = (w, h, d, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.castShadow = true; m.receiveShadow = true; return m; };
   let players = [];
   const team = new THREE.Group(); scene.add(team);
+  // 🧍 a character from Admin → Characters stands here (menu → PLAYERS): same place, sign and moves as a player
+  let CH = null;
+  const buildChar = (code, i, ch) => {
+    const p = new THREE.Group(); p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); if (LAY && SH.arc > 0) p.rotation.y = Math.min(1, SH.arc) * Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
+    p.add(ch.holder);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.95), new THREE.MeshBasicMaterial({ map: tex(260, 338, (g, w, h) => drawCard(g, code, w, h, skin[i % 6], '#111')) })); fl.position.set(0, Math.max(4.55, ch.top + 1.3), 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
+    team.add(p);
+    return { p, legL: ch.rig.legL, legR: ch.rig.legR, armL: ch.rig.armL, armR: ch.rig.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2(), char: true };
+  };
+  const viaChar = (code, i, fb) => { const ch = CH && CH.make(i); return ch ? buildChar(code, i, ch) : fb(code, i); };
   const buildTeams = (codes) => {
     team.clear(); setNums(codes);
-    players = codes.map((code, i) => {
+    if (CH && CH.redraw) setTimeout(() => CH.redraw(), 0);   // the menu's PLAYERS list follows the players
+    players = codes.map((code0, i0) => viaChar(code0, i0, (code, i) => {
       const [sh, trim, shorts, socks] = flagKit(PL(code).c), sk = skin[i % 6], p = new THREE.Group();
       p.position.set(PX(i), 0, PZi(i)); p.scale.set(PS * HW(), PS * HH(), PS * HW()); if (LAY && SH.arc > 0) p.rotation.y = Math.min(1, SH.arc) * Math.atan2(CUP.x - PX(i), CUP.z - PZi(i)) * 0.8;
       const shirt = std(sh === 'stripes' ? '#bae6fd' : sh);
@@ -837,7 +849,7 @@ async function main() {
       const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.95), new THREE.MeshBasicMaterial({ map: tex(260, 338, (g, w, h) => drawCard(g, code, w, h, sk, hairC)) })); fl.position.set(0, 4.55, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);   // 📷 photo + name
       team.add(p);
       return { p, legL, legR, armL, armR, eyes, kicks: [], blinkAt: 1 + Math.random() * 3, look: new THREE.Vector2() };
-    });
+    }));
   };
   const ballGroup = new THREE.Group(); scene.add(ballGroup);
   let meshes = [], quats = [];
@@ -1266,6 +1278,8 @@ async function main() {
   const camCtl = () => ({ on: $('camOn').checked, fov: Number($('camfov').value) || 50, z: Number($('camz').value) || 0, y: Number($('camy').value) || 0, gap: Number($('gap').value) || 0.2,
     cup: $('cupOn').checked, cz: Number($('cupz').value) || 0, cx: Number($('cupx').value) || 0, cs: Number($('cups').value) || 1 });
   const rebuild = () => { play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); };
+  CH = charKit(GAME, { slots: () => selects.slice(0, NP).map((s, i) => ({ label: `#${i + 1} · ${String(NAME(s.value)).replace(/</g, '&lt;')}` })) });
+  CH.onReady(() => { if (!playing) rebuild(); });   // a character finished loading → it takes its place (not in the middle of a video)
   const showCam = () => {
     const c = camCtl();
     CAM.fov = c.on ? c.fov : 50; CAM.z = c.on ? c.z : 0; CAM.y = c.on ? c.y : 0;

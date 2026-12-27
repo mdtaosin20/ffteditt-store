@@ -43,6 +43,7 @@ function ch_for_game(string $game): array
     $out = [];
     foreach (ch_list() as $c) if ($c['on'] && in_array($game, $c['games'], true)) $out[] = [
         'id' => $c['id'], 'name' => $c['name'], 'url' => '/api/charfile.php?id=' . $c['id'] . '&v=' . (int) ($c['ver'] ?? $c['added']),
-        'scale' => (float) $c['scale'], 'rot' => (int) $c['rot'], 'lift' => (float) $c['lift'], 'h' => (float) $c['h'], 'idle' => $c['idle'], 'run' => $c['run'], 'kick' => $c['kick']];
+        'scale' => (float) $c['scale'], 'rot' => (int) $c['rot'], 'lift' => (float) $c['lift'], 'h' => (float) $c['h'], 'idle' => $c['idle'], 'run' => $c['run'], 'kick' => $c['kick'],
+        'rig' => (object) ($c['rig'] ?? []), 'eyes' => $c['eyes'] ?? [], 'eye_size' => (float) ($c['eye_size'] ?? 0.03), 'lid' => (string) ($c['lid'] ?? ''), 'thumb' => !empty($c['thumb']), 'v' => (int) ($c['ver'] ?? 0)];   // 🦴 auto-rig fixes + 👀 eyes
     return $out;
 }

@@ -47,6 +47,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $c['anims'] = array_slice(array_values(array_filter(array_map(fn ($x) => mb_substr((string) $x, 0, 60), (array) json_decode((string) ($_POST['anims'] ?? '[]'), true)))), 0, 40);
         foreach (['idle', 'run', 'kick'] as $a) { $v = (string) ($_POST[$a] ?? ''); $c[$a] = in_array($v, $c['anims'], true) ? $v : ''; }
         $c['games'] = array_values(array_intersect(array_keys(CH_GAMES), (array) json_decode((string) ($_POST['games'] ?? '[]'), true)));
+        // 🦴 auto-rig: only the cuts the owner moved by hand (empty = found by itself) · 👀 the two tapped eye spots
+        $rig = (array) json_decode((string) ($_POST['rig'] ?? '{}'), true); $c['rig'] = [];
+        foreach (['hip' => [0.05, 0.8], 'neck' => [0.3, 0.97], 'torso' => [0.1, 1.0]] as $k => [$lo, $hi]) if (isset($rig[$k]) && is_numeric($rig[$k])) $c['rig'][$k] = round(max($lo, min($hi, (float) $rig[$k])), 3);
+        $eyes = (array) json_decode((string) ($_POST['eyes'] ?? '[]'), true); $c['eyes'] = [];
+        foreach (array_slice($eyes, 0, 2) as $e) if (isset($e['p']) && count((array) $e['p']) === 3) $c['eyes'][] = ['p' => array_map(fn ($v) => round(max(-2, min(2, (float) $v)), 4), array_values((array) $e['p'])), 'n' => array_map(fn ($v) => round(max(-1, min(1, (float) $v)), 3), array_values((array) ($e['n'] ?? [0, 0, 1])))];
+        $c['eye_size'] = round(max(0.005, min(0.12, (float) ($_POST['eye_size'] ?? 0.03))), 3);
+        $c['lid'] = preg_match('/^#[0-9a-f]{6}$/i', (string) ($_POST['lid'] ?? '')) ? (string) $_POST['lid'] : '';
         $c['ver'] = time();
         $png = (string) ($_POST['thumb'] ?? '');
         if (preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $png, $mm) && strlen($mm[1]) < 2000000) { file_put_contents(ch_dir('thumbs') . "/{$id}.png", base64_decode($mm[1])); $c['thumb'] = true; }
@@ -98,6 +105,20 @@ page_start('Characters', 'chars', $admin);
       <label class="field"><span>Turn <b id="oRot"></b></span><input type="range" id="fRot" min="0" max="345" step="15" value="<?= (int) $c['rot'] ?>"></label>
       <label class="field"><span>Up / down <b id="oLift"></b></span><input type="range" id="fLift" min="-1" max="1" step="0.02" value="<?= e((string) $c['lift']) ?>"></label>
       <div class="cl-anim" id="clAnim"></div>
+      <div class="cl-rig">
+        <b>🦴 Moves in the games (auto-rig)</b>
+        <p class="muted small" id="rigMsg">The games find the legs, body, arms and head by themselves and move them like the normal players (kick, jump, wave, look around).</p>
+        <label class="check"><input type="checkbox" id="rColor" checked> <span>Show the parts in colour <small class="muted">(legs 🟦 · body 🟩 · arms 🟧 · head 🟨)</small></span></label>
+        <label class="field"><span>Hips — legs start here <b id="oHip"></b></span><input type="range" id="rHip" min="0.05" max="0.8" step="0.005"></label>
+        <label class="field"><span>Neck — head starts here <b id="oNeck"></b></span><input type="range" id="rNeck" min="0.3" max="0.97" step="0.005"></label>
+        <label class="field"><span>Arms — how far out from the body <b id="oTorso"></b></span><input type="range" id="rTorso" min="0.1" max="1" step="0.005"></label>
+        <div class="cl-btn2"><button type="button" class="btn btn-ghost btn-sm" id="rAuto">↺ Auto (found by itself)</button></div>
+        <div class="cl-btn2" id="rTest"><button type="button" data-t="kick">🦵 Kick</button><button type="button" data-t="jump">🙌 Jump</button><button type="button" data-t="wave">👋 Wave</button><button type="button" data-t="look">👀 Look</button><button type="button" data-t="" class="on">🧍 Stand</button></div>
+        <b style="margin-top:6px">👀 Eyes (to blink)</b>
+        <p class="muted small" id="eyeMsg"></p>
+        <div class="cl-btn2"><button type="button" class="btn btn-sm" id="eSet">👆 Tap the 2 eyes</button><button type="button" class="btn btn-ghost btn-sm" id="eClr">✖ No eyes</button></div>
+        <label class="field"><span>Eyelid size <b id="oEye"></b></span><input type="range" id="eSize" min="0.005" max="0.1" step="0.001"></label>
+      </div>
       <div class="field"><span>Games</span><div class="cl-games"><?php foreach (CH_GAMES as $g => $gn): ?><label class="check"><input type="checkbox" data-g="<?= $g ?>" <?= in_array($g, $c['games'], true) ? 'checked' : '' ?>> <span><?= e($gn) ?></span></label><?php endforeach; ?></div></div>
       <div class="cl-btns"><button class="btn btn-green" id="fSave" type="button">💾 Save</button> <button class="btn btn-ghost btn-sm" id="fDel" type="button">🗑 Delete</button> <a class="btn btn-ghost btn-sm" href="/api/charfile.php?id=<?= e($c['id']) ?>" download="<?= e($c['name']) ?>.<?= e($c['ext']) ?>">⬇ Download</a></div>
       <p class="muted small" id="clInfo"></p>
@@ -120,6 +141,9 @@ page_start('Characters', 'chars', $admin);
 .cl-games{display:flex;flex-direction:column;gap:4px;margin-top:4px}
 .cl-anim{display:flex;flex-direction:column;gap:6px}.cl-anim select{width:100%}
 .cl-empty{grid-column:1/-1;padding:60px 20px;text-align:center;opacity:.7}
+.cl-rig{display:flex;flex-direction:column;gap:6px;border-top:1px solid #2a3a6a;padding-top:10px;margin-top:4px}.cl-btn2{display:flex;gap:6px;flex-wrap:wrap}
+#rTest button{padding:6px 9px;border-radius:8px;border:1px solid #2f4290;background:#16204a;color:#fff;font-weight:700;cursor:pointer}#rTest button.on{background:#2563eb}
+.cl-view.tap canvas{cursor:crosshair}
 </style>
 
 <script>
@@ -155,6 +179,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
+import { autoRig, paintParts, addEyes } from '/game/chars3d.js?v=1';
 const C = <?= json_encode($c, JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
@@ -193,27 +218,84 @@ const apply = () => {
 ['fScale', 'fRot', 'fLift'].forEach((id) => $(id).addEventListener('input', apply));
 const play = (name) => { if (!mixer) return; if (action) action.fadeOut(0.2); const clip = clips.find((c) => c.name === name); action = clip ? mixer.clipAction(clip).reset().fadeIn(0.2).play() : null; };
 new GLTFLoader().load(`/api/charfile.php?id=${C.id}&v=${C.ver || 0}`, (g) => {
-  model = g.scene;
-  model.traverse((o) => { if (o.isMesh) { o.castShadow = true; if (o.material && o.material.map) o.material.map.anisotropy = 4; } });
-  const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  rawH = size.y || 1;
-  model.position.set(-mid.x, -box.min.y, -mid.z);   // centre it, feet on the ground
+  src = g.scene;
+  src.traverse((o) => { if (o.isMesh) { o.castShadow = true; if (o.material && o.material.map) o.material.map.anisotropy = 4; } });
+  const box = new THREE.Box3().setFromObject(src);
+  rawH = box.getSize(new THREE.Vector3()).y || 1;
   base = PLAYER_H / rawH;
-  holder.add(model);
+  rebuild();   // 🦴 shown with its bones: exactly what the games will move
   clips = g.animations || [];
-  if (clips.length) mixer = new THREE.AnimationMixer(model);
   const box2 = $('clAnim');
   if (clips.length) {
     const opt = (sel) => `<option value="">— none (the game moves it) —</option>` + clips.map((c) => `<option ${c.name === sel ? 'selected' : ''}>${c.name.replace(/</g, '&lt;')}</option>`).join('');
     box2.innerHTML = ['idle', 'run', 'kick'].map((a) => `<label class="field"><span>${{ idle: '🧍 Standing', run: '🏃 Running', kick: '🦵 Kick' }[a]} animation</span><select data-a="${a}">${opt(C[a])}</select></label>`).join('');
     box2.querySelectorAll('select').forEach((s) => s.addEventListener('change', () => play(s.value)));
-    play(C.idle || clips[0].name);
-  } else box2.innerHTML = '<p class="muted small">No animations inside — the game will move the whole character (jump, lean) by itself.</p>';
+    box2.insertAdjacentHTML('beforeend', '<p class="muted small">The games move it with the auto-rig below (same moves as the normal players).</p>');
+  } else box2.innerHTML = '';
   $('clMsg').remove(); apply();
 }, (p) => { if (p.total) $('clMsg').textContent = `⏳ loading ${Math.round(p.loaded / p.total * 100)}%`; },
 (e) => { $('clMsg').textContent = '⚠️ This model could not be opened: ' + (e.message || e) + '. Export it again as .glb.'; });
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => { const d = clock.getDelta(); if (mixer) mixer.update(d); if (spin) holder.rotation.y += d * 0.8; ctl.update(); renderer.render(scene, cam); });
+// ---------- 🦴 auto-rig + 👀 eyes ----------
+let src = null, rig = null, test = '', man = Object.assign({}, C.rig || {}), eyes = Array.isArray(C.eyes) ? C.eyes.slice() : [], lid = C.lid || '', tapping = false, rbT = 0;
+$('eSize').value = C.eye_size || 0.03;
+function rebuild() {
+  if (!src) return;
+  if (rig) { holder.remove(rig.group); }
+  rig = autoRig(src.clone(true), man); if (!rig) { $('rigMsg').textContent = '⚠️ No model parts found.'; return; }
+  holder.add(rig.group); model = rig.group;
+  for (const [k, id] of [['hip', 'rHip'], ['neck', 'rNeck'], ['torso', 'rTorso']]) { $(id).value = rig.cut[k]; $('o' + id.slice(1)).textContent = Math.round(rig.cut[k] * 100) + '%' + (man[k] != null ? ' ✋' : ' ✨'); }
+  paintParts(rig, $('rColor').checked);
+  addEyes(rig, { eyes, eye_size: +$('eSize').value, lid: lid || '#d8b35a' });
+  $('oEye').textContent = (+$('eSize').value * 100).toFixed(1) + '%';
+  $('eyeMsg').textContent = eyes.length === 2 ? '✅ Eyes set — they blink in the games.' + (lid ? '' : '') : eyes.length === 1 ? '👆 Now tap the other eye.' : 'Not set: the character just won\'t blink (everything else moves). Tap “Tap the 2 eyes”, then each eye once.';
+  $('rigMsg').textContent = Object.keys(man).length ? '✋ You moved some lines by hand. ↺ Auto puts them back.' : '✨ Found by itself. If a colour is on the wrong part, move the lines below.';
+  apply();
+}
+const later = () => { clearTimeout(rbT); rbT = setTimeout(rebuild, 120); };
+[['rHip', 'hip'], ['rNeck', 'neck'], ['rTorso', 'torso']].forEach(([id, k]) => $(id).addEventListener('input', () => { man[k] = +$(id).value; $('o' + id.slice(1)).textContent = Math.round(man[k] * 100) + '% ✋'; later(); }));
+$('rAuto').addEventListener('click', () => { man = {}; rebuild(); });
+$('rColor').addEventListener('change', () => rig && paintParts(rig, $('rColor').checked));
+$('eSize').addEventListener('input', later);
+$('rTest').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { test = b.dataset.t; $('rTest').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); if (!test) testMove(0, true); }));
+function testMove(t, reset) {   // the same kind of moves the games make
+  if (!rig) return;
+  const R = rig; if (reset || !test) { [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = 0; if (!test) return; }
+  const s = Math.sin(t * 5);
+  [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = 0;
+  if (test === 'kick') { const a = Math.max(0, Math.sin(t * 3)); R.legR.rotation.x = -1.2 * a; R.legL.rotation.x = 0.25 * a; R.armL.rotation.x = 0.6 * a; R.armR.rotation.x = -0.6 * a; }
+  if (test === 'jump') { const h = Math.abs(Math.sin(t * 3.5)); R.root.position.y = h * rig.H * 0.15; R.armL.rotation.z = -2.5 * h; R.armR.rotation.z = 2.5 * h; R.legL.rotation.x = R.legR.rotation.x = -0.3 * h; }
+  if (test === 'wave') { R.armR.rotation.z = 2.6 + s * 0.35; R.head.rotation.z = -0.12; }
+  if (test === 'look') { R.head.rotation.y = Math.sin(t * 1.6) * 0.6; R.head.rotation.x = Math.sin(t * 0.9) * 0.15; }
+}
+// 👆 eyes: tap each eye once (a tap = press and let go without dragging)
+const ray = new THREE.Raycaster(); let downAt = null, texCan = null;
+const hitAt = (cx, cy) => { const r = renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), cam); return rig ? ray.intersectObjects(rig.meshes, false)[0] : null; };
+const texColor = (hit) => {   // the colour of the model's picture at that spot (for the eyelid: the skin around the eye)
+  const m = Array.isArray(hit.object.material) ? hit.object.material[0] : (hit.object.userData.mat0 || hit.object.material);
+  const img = m && m.map && m.map.image; if (!img || !hit.uv) return m && m.color ? m.color.getHexString() : null;
+  if (!texCan || texCan.img !== img) { texCan = document.createElement('canvas'); texCan.width = img.width; texCan.height = img.height; texCan.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0); texCan.img = img; }
+  const uv = hit.uv.clone(); if (m.map.flipY !== false) uv.y = 1 - uv.y;
+  const d = texCan.getContext('2d').getImageData(Math.min(img.width - 1, Math.max(0, Math.floor(uv.x * img.width))), Math.min(img.height - 1, Math.max(0, Math.floor(uv.y * img.height))), 1, 1).data;
+  return [d[0], d[1], d[2]];
+};
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!tapping || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8) return;
+  const h = hitAt(e.clientX, e.clientY); if (!h) return;
+  const p = holder.worldToLocal(h.point.clone()).divideScalar(rig.H), n = (h.face ? h.face.normal.clone() : new THREE.Vector3(0, 0, 1)).normalize();
+  if (eyes.length >= 2) eyes = [];
+  eyes.push({ p: [p.x, p.y, p.z].map((v) => +v.toFixed(4)), n: [n.x, n.y, n.z].map((v) => +v.toFixed(3)) });
+  // skin colour around the eye: 8 spots around the tap, the middle brightness wins
+  const cols = [];
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, hh = hitAt(e.clientX + Math.cos(a) * 16, e.clientY + Math.sin(a) * 16); const c = hh && texColor(hh); if (Array.isArray(c)) cols.push(c); }
+  if (cols.length) { cols.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2])); const c = cols[Math.floor(cols.length * 0.6)]; lid = '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''); }
+  if (eyes.length === 2) { tapping = false; view.classList.remove('tap'); $('eSet').textContent = '👆 Tap the 2 eyes'; }
+  rebuild();
+});
+$('eSet').addEventListener('click', () => { tapping = !tapping; view.classList.toggle('tap', tapping); if (tapping) { eyes = []; $('rColor').checked = false; rebuild(); holder.rotation.y = 0; spin = false; } $('eSet').textContent = tapping ? '✋ Stop' : '👆 Tap the 2 eyes'; $('eyeMsg').textContent = tapping ? '👆 Turn the model to its face, then tap the left eye and the right eye.' : $('eyeMsg').textContent; });
+$('eClr').addEventListener('click', () => { eyes = []; lid = ''; rebuild(); });
+renderer.setAnimationLoop(() => { const d = clock.getDelta(); if (mixer) mixer.update(d); if (spin) holder.rotation.y += d * 0.8; testMove(clock.elapsedTime); ctl.update(); renderer.render(scene, cam); });
 $('vRef').addEventListener('click', (e) => { ref.visible = !ref.visible; e.target.classList.toggle('on', ref.visible); });
 $('vSpin').addEventListener('click', (e) => { spin = !spin; e.target.classList.toggle('on', spin); if (!spin) apply(); });
 $('vBg').addEventListener('click', () => { bgi = (bgi + 1) % BGS.length; scene.background = BGS[bgi] === null ? null : new THREE.Color(BGS[bgi]); grid.visible = ground.visible = BGS[bgi] !== null; });
@@ -231,9 +313,10 @@ const thumb = () => {   // a square picture for the list: front view, no helpers
 $('fSave').addEventListener('click', async () => {
   const b = $('fSave'); b.disabled = true; b.textContent = '⏳';
   const d = { do: 'save', id: C.id, name: $('fName').value, on: $('fOn').checked ? 1 : '', scale: $('fScale').value, rot: $('fRot').value, lift: $('fLift').value, h: String(rawH),
-    anims: JSON.stringify(clips.map((c) => c.name)), games: JSON.stringify([...document.querySelectorAll('[data-g]:checked')].map((x) => x.dataset.g)) };
+    anims: JSON.stringify(clips.map((c) => c.name)), games: JSON.stringify([...document.querySelectorAll('[data-g]:checked')].map((x) => x.dataset.g)),
+    rig: JSON.stringify(man), eyes: JSON.stringify(eyes), eye_size: $('eSize').value, lid };
   document.querySelectorAll('[data-a]').forEach((s) => { d[s.dataset.a] = s.value; });
-  if (model) d.thumb = thumb();
+  if (rig) { paintParts(rig, false); testMove(0, true); d.thumb = thumb(); paintParts(rig, $('rColor').checked); }
   const j = await post(d); b.disabled = false; b.textContent = '💾 Save';
   if (j.error) return alert(j.error); location.reload();
 });
