@@ -353,6 +353,11 @@ export function charKit(game, opt = {}) {
   const draw = () => {
     if (!ui.box) return;
     const S = slotsInfo();
+    if (!list.length) {   // nothing uploaded for this game yet: say where to do it
+      ui.box.innerHTML = `<h4>🧍 PLAYERS</h4><div class="seg"><button class="on">Normal players</button><button disabled style="opacity:.45">My 3D characters</button></div>
+        <div class="m">No 3D characters for this game yet — Admin panel → <b>Characters</b> → upload a .glb, tick <b>Use this character in the games</b> and this game, then 💾 Save.</div>`;
+      ui.msg = null; return;
+    }
     ui.box.innerHTML = `<h4>🧍 PLAYERS</h4><div class="seg"><button data-m="0" class="${st.on ? '' : 'on'}">Normal players</button><button data-m="1" class="${st.on ? 'on' : ''}">My 3D characters</button></div>`
       + (st.on ? `<div class="sl">${S.map((s, i) => `<label class="it"><img src="${thumb(st.slots[i]) || 'data:,'}" alt=""><div style="flex:1;min-width:0"><span>${s.label}</span><select data-i="${i}"><option value="">— normal player —</option>${list.map((c) => `<option value="${c.id}" ${st.slots[i] === c.id ? 'selected' : ''}>${c.name.replace(/</g, '&lt;')}</option>`).join('')}</select></div></label>`).join('')}</div>
         <div class="bt"><button data-b="rnd">🎲 Random</button><button data-b="all">👯 Same for all</button></div>`
@@ -370,13 +375,14 @@ export function charKit(game, opt = {}) {
   fetch('/api/chars.php?game=' + encodeURIComponent(game), { cache: 'no-store' }).then((r) => r.json()).then(async (j) => {
     list = (j.chars || []);
     await facesP;
-    if (!list.length) return;   // no characters for this game → no menu part at all
-    const card = document.querySelector('.menu > .card'), go = document.getElementById('go');
+    const card = document.querySelector('.menu > .card');
     if (!card) return;
     const stl = document.createElement('style'); stl.textContent = css; document.head.appendChild(stl);
     ui.box = document.createElement('div'); ui.box.className = 'ck3';
-    const at = (opt.anchor && document.querySelector(opt.anchor)) || (go && go.closest('.btns')) || go;
-    if (at && at.parentNode === card) card.insertBefore(ui.box, at); else card.appendChild(ui.box);
+    // near the TOP of the menu (right under 🔒 Lock / 🖥️ Desktop), so it is seen at once
+    const bar = card.querySelector('.mt-bar'), h1 = card.querySelector('h1');
+    const after = bar || (h1 && h1.nextElementSibling) || null;
+    if (after && after.parentNode === card) after.after(ui.box); else card.prepend(ui.box);
     draw(); loadChosen();
   }).catch(() => { /* offline: normal players */ });
   return kit;
