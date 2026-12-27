@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($err !== '') $json(['error' => $m['name'] . ': ' . $err, 'fatal' => true], 400);
         $json(['have' => $have, 'done' => true, 'added' => $added, 'skipped' => $skipped]);
     }
-    if ($do === 'sort') { @set_time_limit(120); $r = fc_ai_sort(20); $json($r, isset($r['error']) ? 400 : 200); }
+    if ($do === 'sort') { @set_time_limit(240); $r = fc_ai_sort(20); $json($r, isset($r['error']) ? 400 : 200); }
     $ids = array_flip(array_filter((array) json_decode((string) ($_POST['ids'] ?? '[]'), true), 'is_string'));
     $l = fc_list();
     if ($do === 'move') {

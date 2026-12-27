@@ -385,6 +385,11 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
         [$code, $j, $raw] = yt_http('POST', 'https://api.anthropic.com/v1/messages', ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
             json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $content]]]), 60);
         $txt = bp_ai_answer($j);
+        if ($code === 200 && $txt === '' && ($j['stop_reason'] ?? '') === 'max_tokens') {   // 🧠 the model thought first and used up all the room: once more with much more room
+            [$code, $j, $raw] = yt_http('POST', 'https://api.anthropic.com/v1/messages', ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
+                json_encode(['model' => $model, 'max_tokens' => max(4000, $maxTokens * 6), 'system' => $system, 'messages' => [['role' => 'user', 'content' => $content]]]), 90);
+            $txt = bp_ai_answer($j);
+        }
         $ok = $code === 200 && $txt !== '';
         if (ai_ready()) ai_add_usage((int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
         elseif ($ok) ag_cost(['provider' => 'anthropic', 'model' => $model, 'custom_model' => ''], (int) ($j['usage']['input_tokens'] ?? 0), (int) ($j['usage']['output_tokens'] ?? 0));
@@ -396,6 +401,11 @@ function bp_ai_vision(string $system, string $text, array $jpgs, int $maxTokens 
     [$code, $j, $raw] = yt_http('POST', $url, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
         json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $maxTokens, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 60);
     $txt = bp_ai_answer($j);
+    if ($code === 200 && $txt === '' && ($j['choices'][0]['finish_reason'] ?? '') === 'length') {   // 🧠 a thinking model used up the room: once more with much more
+        [$code, $j, $raw] = yt_http('POST', $url, ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+            json_encode(['model' => $model, ($c['provider'] === 'openai' ? 'max_completion_tokens' : 'max_tokens') => max(4000, $maxTokens * 6), 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $content]]]), 90);
+        $txt = bp_ai_answer($j);
+    }
     $ok = $code === 200 && $txt !== '';
     if (ai_ready()) ai_add_usage((int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0), $ok, $ok ? '' : 'vision ' . $code);
     elseif ($ok) ag_cost(ag_cfg(), (int) ($j['usage']['prompt_tokens'] ?? 0), (int) ($j['usage']['completion_tokens'] ?? 0));

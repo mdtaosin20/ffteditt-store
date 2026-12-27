@@ -124,7 +124,7 @@ function fc_ai_sort(int $max = 20, ?callable $ask = null): array
         . "\nnormal = calm, neutral, plain smile, bored, cool\nkick = angry, determined, serious, gritting teeth, fierce\nsurprise = surprised, amazed, mouth open \"oh\"\nhappy = very happy, laughing, big grin, excited\nshock = scared, shocked, horrified, screaming\nsad = sad, crying, tears, disappointed"
         . "\nskip = not a usable face (no eyes/mouth, has text, a logo or a brand, an object, offensive)"
         . "\nReply like {\"1\":\"happy\",\"2\":\"normal\"} with every number from 1 to " . count($todo) . '.';
-    $ans = $ask ? $ask($sys, $txt, [$jpg]) : bp_ai_vision($sys, $txt, [$jpg], 400);
+    $ans = $ask ? $ask($sys, $txt, [$jpg]) : bp_ai_vision($sys, $txt, [$jpg], 2500);
     if ($ans === null) return ['error' => 'The AI did not answer: ' . ($GLOBALS['bp_ai_err'] ?? '?')];
     $j = null;
     if (preg_match('/\{.*\}/s', $ans, $m)) $j = json_decode($m[0], true);
