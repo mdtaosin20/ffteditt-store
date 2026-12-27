@@ -198,6 +198,24 @@ function texPixel(mat, uv) {   // the colour of the model's picture at a uv spot
   const y = mat.map.flipY ? 1 - uv.y : uv.y, X = Math.min(img.width - 1, Math.max(0, Math.floor((uv.x % 1 + 1) % 1 * img.width))), Y = Math.min(img.height - 1, Math.max(0, Math.floor((y % 1 + 1) % 1 * img.height)));
   const d = c.getContext('2d').getImageData(X, Y, 1, 1).data; return [d[0], d[1], d[2]];
 }
+const matOf = (h) => { const o = h.object; return Array.isArray(o.material) ? o.material[h.face ? h.face.materialIndex : 0] : (o.userData.mat0 || o.material); };
+/** 🎨 the surface's own colour at a hit (no light): picture × material colour × vertex colour — a THREE.Color (linear) or null */
+export function surfaceColor(h) {
+  const m = matOf(h); if (!m) return null;
+  const px = texPixel(m, h.uv), c = px ? new THREE.Color().setRGB(px[0] / 255, px[1] / 255, px[2] / 255, THREE.SRGBColorSpace) : new THREE.Color(1, 1, 1);
+  if (m.color) c.multiply(m.color);
+  const va = h.object.geometry.attributes.color;
+  if (m.vertexColors && va && h.face) { const v = new THREE.Color(0, 0, 0); for (const k of [h.face.a, h.face.b, h.face.c]) v.r += va.getX(k) / 3, v.g += va.getY(k) / 3, v.b += va.getZ(k) / 3; c.multiply(v); }
+  return c;
+}
+/** the colour that shows up most often (similar colours count together), averaged */
+function mostCommon(cols) {
+  if (!cols.length) return null;
+  const bins = new Map();
+  for (const c of cols) { const s = c.clone().convertLinearToSRGB(), key = [s.r, s.g, s.b].map((v) => Math.round(v * 10)).join(','); const b = bins.get(key) || { n: 0, c: new THREE.Color(0, 0, 0) }; b.n++; b.c.add(c); bins.set(key, b); }
+  let best = null; for (const b of bins.values()) if (!best || b.n > best.n) best = b;
+  return best.c.multiplyScalar(1 / best.n);
+}
 /** where the face goes on this character (measured once per character + settings) */
 function facePlace(rig, fs, rotDeg, memo) {
   const key = 'face:' + [fs.y, fs.x, fs.s, rotDeg].join(',');
@@ -215,24 +233,21 @@ function facePlace(rig, fs, rotDeg, memo) {
   const hit = at(0, 0);
   let out = null;
   if (hit) {
-    // skin colour: the head's picture in a ring around the face (the lighter ones: no eyes / mouth)
-    let skin = null;
-    const cols = [];
-    for (let k = 0; k < 24; k++) {
-      const a = k / 24 * Math.PI * 2, h = at(Math.cos(a) * headW * 0.45, Math.sin(a) * headH * 0.47);
-      if (!h || h.point.y < neckY) continue;
-      const m = Array.isArray(h.object.material) ? h.object.material[h.face ? h.face.materialIndex : 0] : (h.object.userData.mat0 || h.object.material);
-      const c = texPixel(m, h.uv) || (m && m.color ? (() => { const cc = m.color.clone().convertLinearToSRGB(); return [cc.r, cc.g, cc.b].map((v) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255)); })() : null);
-      if (c) cols.push(c);
-    }
-    if (cols.length) { cols.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2])); skin = cols[Math.min(cols.length - 1, Math.floor(cols.length * 0.85))]; }
+    // skin colour: the head's own colour (picture × material colour × vertex colour) at many spots around the EDGE of the head's front
+    // and on top of the head — not near the middle, where the model's old face (often painted lighter) is. The most common colour wins.
+    const pts = [];
+    for (const [rr, n] of [[0.47, 32], [0.42, 24]]) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; pts.push(at(Math.cos(a) * headW * rr, Math.sin(a) * headH * rr)); }
+    const up = new THREE.Vector3(0, -1, 0);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) pts.push(shoot(new THREE.Vector3(0, H + far, 0).addScaledVector(right, i * headW * 0.3).addScaledVector(front, j * headW * 0.25), up));
+    const skin = mostCommon(pts.filter((h) => h && h.point.y > neckY + headH * 0.05).map(surfaceColor).filter(Boolean));
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : front.clone();
     if (n.dot(front) < 0.3) n.copy(front);   // a slanted spot: project straight from the front
     const ori = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(hit.point.clone().add(n), hit.point, new THREE.Vector3(0, 1, 0)));
     const inv = new THREE.Matrix4().copy(rig.head.matrixWorld).invert();
     const mk = (size) => { const geo = new DecalGeometry(hit.object, hit.point, ori, size); geo.applyMatrix4(inv); return geo; };
     const s = fs.s || 1;
-    out = { skin, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7)), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7)), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
+    const hm = matOf(hit);
+    out = { skin, mat: { metalness: (hm && hm.metalness) || 0, emissive: hm && hm.emissive ? hm.emissive.clone().multiplyScalar(hm.emissiveIntensity ?? 1) : null, env: (hm && hm.envMapIntensity) ?? 1 }, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7)), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7)), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
   }
   g.position.copy(keep[0]); g.quaternion.copy(keep[1]); g.scale.copy(keep[2]); if (par) par.add(g); g.updateMatrixWorld(true);
   if (memo) memo[key] = out;
@@ -252,14 +267,15 @@ export function addFace(rig, ch, faces, memo) {
   const urlOf = (e) => { for (const x of FACE_FALL[e] || [e]) if (mine[x]) return mine[x]; return mine.normal || all[0]; };
   Object.values(mine).forEach(faceTex);   // start loading now, so they are ready when the moment comes
   if (fs.cover) {
-    const col = fs.skin ? new THREE.Color(fs.skin) : pl.skin ? new THREE.Color(`rgb(${pl.skin[0]},${pl.skin[1]},${pl.skin[2]})`) : new THREE.Color('#e9c27b');
-    const pm = new THREE.MeshStandardMaterial({ map: soft(), color: col, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: pl.rough, metalness: 0 });
+    const col = fs.skin ? new THREE.Color(fs.skin) : pl.skin ? pl.skin.clone() : new THREE.Color('#e9c27b');
+    const pm = new THREE.MeshStandardMaterial({ map: soft(), color: col, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: pl.rough, metalness: pl.mat.metalness, envMapIntensity: pl.mat.env });
+    if (pl.mat.emissive) pm.emissive.copy(pl.mat.emissive);   // the same shine and glow as the head itself
     const patch = new THREE.Mesh(pl.patch, pm); patch.renderOrder = 2; patch.frustumCulled = false; rig.head.add(patch);
   }
-  const fm = new THREE.MeshStandardMaterial({ map: faceTex(urlOf('normal')), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: pl.rough, metalness: 0 });
+  const fm = new THREE.MeshStandardMaterial({ map: faceTex(urlOf('normal')), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: pl.rough, metalness: pl.mat.metalness, envMapIntensity: pl.mat.env });
   const mesh = new THREE.Mesh(pl.face, fm); mesh.renderOrder = 3; mesh.frustumCulled = false; rig.head.add(mesh);
   let cur = 'normal';
-  const skinHex = fs.skin || (pl.skin ? '#' + pl.skin.map((v) => v.toString(16).padStart(2, '0')).join('') : '');
+  const skinHex = fs.skin || (pl.skin ? '#' + pl.skin.getHexString() : '');
   return { mesh, mine, skinHex, get: () => cur, set(e) { if (e === cur) return; cur = e; fm.map = faceTex(urlOf(e)); } };
 }
 /** which face a player shows at time t of a play: kicking 😤 · ball close to the cup 😮 · after the touch: winner 😄, the others 😱 then 😢 */

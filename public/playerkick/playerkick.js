@@ -10,7 +10,7 @@ import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
-import { charKit } from '/game/chars3d.js?v=2';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
+import { charKit } from '/game/chars3d.js?v=3';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
 import { makeGrass } from '/game/grass.js?v=1';
 import { PLAYERS, DEFAULT_SIX } from '/playerkick/players.js?v=3';
 

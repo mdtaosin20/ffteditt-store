@@ -130,7 +130,7 @@ page_start('Characters', 'chars', $admin);
           <label class="field"><span>Face sideways <b id="oFx"></b></span><input type="range" id="fcX" min="-0.3" max="0.3" step="0.01"></label>
           <label class="field"><span>Face size <b id="oFs"></b></span><input type="range" id="fcS" min="0.4" max="1.8" step="0.02"></label>
           <label class="check"><input type="checkbox" id="fcCover"> <span>Hide the model's own face (skin layer)</span></label>
-          <div class="field"><span>Skin colour <small class="muted" id="fcSkinT"></small></span><div class="cl-btn2"><input type="color" id="fcSkin"><button type="button" class="btn btn-ghost btn-sm" id="fcSkinAuto">↺ Auto</button></div></div>
+          <div class="field"><span>Skin colour <small class="muted" id="fcSkinT"></small></span><div class="cl-btn2"><input type="color" id="fcSkin"><button type="button" class="btn btn-blue btn-sm" id="fcPick">💧 Tap the head</button><button type="button" class="btn btn-ghost btn-sm" id="fcSkinAuto">↺ Auto</button></div></div>
         </div>
       </div>
       <div class="field"><span>Games</span><div class="cl-games"><?php foreach (CH_GAMES as $g => $gn): ?><label class="check"><input type="checkbox" data-g="<?= $g ?>" <?= in_array($g, $c['games'], true) ? 'checked' : '' ?>> <span><?= e($gn) ?></span></label><?php endforeach; ?></div></div>
@@ -194,7 +194,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { autoRig, paintParts, addEyes, addFace } from '/game/chars3d.js?v=2';
+import { autoRig, paintParts, addEyes, addFace, surfaceColor } from '/game/chars3d.js?v=3';
 const C = <?= json_encode($c + ['facecfg' => ch_face($c)], JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
@@ -322,6 +322,15 @@ const texColor = (hit) => {   // the colour of the model's picture at that spot 
   return [d[0], d[1], d[2]];
 };
 renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+let picking = false;   // 💧 take the skin colour from the spot you tap on the head
+$('fcPick').addEventListener('click', () => { picking = !picking; view.classList.toggle('tap', picking); $('fcPick').textContent = picking ? '✋ Stop' : '💧 Tap the head'; if (picking) $('faceMsg').textContent = '💧 Tap the head where its colour is right (not on the face) — the skin layer takes that colour.'; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!picking || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8) return;
+  const h = hitAt(e.clientX, e.clientY); if (!h) return;
+  const c = surfaceColor(h); if (!c) return;
+  fset.skin = '#' + c.getHexString(); $('fcSkin').value = fset.skin;
+  picking = false; view.classList.remove('tap'); $('fcPick').textContent = '💧 Tap the head'; later();
+});
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!tapping || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8) return;
   const h = hitAt(e.clientX, e.clientY); if (!h) return;
