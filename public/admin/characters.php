@@ -54,6 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (array_slice($eyes, 0, 2) as $e) if (isset($e['p']) && count((array) $e['p']) === 3) $c['eyes'][] = ['p' => array_map(fn ($v) => round(max(-2, min(2, (float) $v)), 4), array_values((array) $e['p'])), 'n' => array_map(fn ($v) => round(max(-1, min(1, (float) $v)), 3), array_values((array) ($e['n'] ?? [0, 0, 1])))];
         $c['eye_size'] = round(max(0.005, min(0.12, (float) ($_POST['eye_size'] ?? 0.03))), 3);
         $c['lid'] = preg_match('/^#[0-9a-f]{6}$/i', (string) ($_POST['lid'] ?? '')) ? (string) $_POST['lid'] : '';
+        $fc = (array) json_decode((string) ($_POST['face'] ?? '{}'), true);   // 😀 where the expression faces sit
+        $c['face'] = ['on' => !empty($fc['on']), 'y' => round(max(-0.4, min(0.4, (float) ($fc['y'] ?? 0))), 3), 'x' => round(max(-0.3, min(0.3, (float) ($fc['x'] ?? 0))), 3),
+            's' => round(max(0.4, min(1.8, (float) ($fc['s'] ?? 1))), 3), 'cover' => !isset($fc['cover']) || !empty($fc['cover']), 'skin' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($fc['skin'] ?? '')) ? (string) $fc['skin'] : ''];
         $c['ver'] = time();
         $png = (string) ($_POST['thumb'] ?? '');
         if (preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $png, $mm) && strlen($mm[1]) < 2000000) { file_put_contents(ch_dir('thumbs') . "/{$id}.png", base64_decode($mm[1])); $c['thumb'] = true; }
@@ -116,8 +119,19 @@ page_start('Characters', 'chars', $admin);
         <div class="cl-btn2" id="rTest"><button type="button" data-t="kick">🦵 Kick</button><button type="button" data-t="jump">🙌 Jump</button><button type="button" data-t="wave">👋 Wave</button><button type="button" data-t="look">👀 Look</button><button type="button" data-t="" class="on">🧍 Stand</button></div>
         <b style="margin-top:6px">👀 Eyes (to blink)</b>
         <p class="muted small" id="eyeMsg"></p>
-        <div class="cl-btn2"><button type="button" class="btn btn-sm" id="eSet">👆 Tap the 2 eyes</button><button type="button" class="btn btn-ghost btn-sm" id="eClr">✖ No eyes</button></div>
+        <div class="cl-btn2"><button type="button" class="btn btn-blue btn-sm" id="eSet">👆 Tap the 2 eyes</button><button type="button" class="btn btn-ghost btn-sm" id="eClr">✖ No eyes</button></div>
         <label class="field"><span>Eyelid size <b id="oEye"></b></span><input type="range" id="eSize" min="0.005" max="0.1" step="0.001"></label>
+        <b style="margin-top:6px">😀 Face (expressions)</b>
+        <p class="muted small" id="faceMsg">⏳</p>
+        <label class="check" id="fcOnL"><input type="checkbox" id="fcOn"> <span>Put the changing faces on this character</span></label>
+        <div id="fcCtl" class="cl-face">
+          <div class="cl-btn2" id="fcTest"><?php foreach (FC_EXPR as $k => [$em, $tt]): ?><button type="button" data-e="<?= $k ?>" title="<?= e($tt) ?>" class="<?= $k === 'normal' ? 'on' : '' ?>"><?= $em ?></button><?php endforeach; ?><button type="button" data-e="new" title="other faces">🎲</button></div>
+          <label class="field"><span>Face up / down <b id="oFy"></b></span><input type="range" id="fcY" min="-0.4" max="0.4" step="0.01"></label>
+          <label class="field"><span>Face sideways <b id="oFx"></b></span><input type="range" id="fcX" min="-0.3" max="0.3" step="0.01"></label>
+          <label class="field"><span>Face size <b id="oFs"></b></span><input type="range" id="fcS" min="0.4" max="1.8" step="0.02"></label>
+          <label class="check"><input type="checkbox" id="fcCover"> <span>Hide the model's own face (skin layer)</span></label>
+          <div class="field"><span>Skin colour <small class="muted" id="fcSkinT"></small></span><div class="cl-btn2"><input type="color" id="fcSkin"><button type="button" class="btn btn-ghost btn-sm" id="fcSkinAuto">↺ Auto</button></div></div>
+        </div>
       </div>
       <div class="field"><span>Games</span><div class="cl-games"><?php foreach (CH_GAMES as $g => $gn): ?><label class="check"><input type="checkbox" data-g="<?= $g ?>" <?= in_array($g, $c['games'], true) ? 'checked' : '' ?>> <span><?= e($gn) ?></span></label><?php endforeach; ?></div></div>
       <div class="cl-btns"><button class="btn btn-green" id="fSave" type="button">💾 Save</button> <button class="btn btn-ghost btn-sm" id="fDel" type="button">🗑 Delete</button> <a class="btn btn-ghost btn-sm" href="/api/charfile.php?id=<?= e($c['id']) ?>" download="<?= e($c['name']) ?>.<?= e($c['ext']) ?>">⬇ Download</a></div>
@@ -142,7 +156,8 @@ page_start('Characters', 'chars', $admin);
 .cl-anim{display:flex;flex-direction:column;gap:6px}.cl-anim select{width:100%}
 .cl-empty{grid-column:1/-1;padding:60px 20px;text-align:center;opacity:.7}
 .cl-rig{display:flex;flex-direction:column;gap:6px;border-top:1px solid #2a3a6a;padding-top:10px;margin-top:4px}.cl-btn2{display:flex;gap:6px;flex-wrap:wrap}
-#rTest button{padding:6px 9px;border-radius:8px;border:1px solid #2f4290;background:#16204a;color:#fff;font-weight:700;cursor:pointer}#rTest button.on{background:#2563eb}
+#rTest button,#fcTest button{padding:6px 9px;border-radius:8px;border:1px solid #2f4290;background:#16204a;color:#fff;font-weight:700;cursor:pointer}#rTest button.on,#fcTest button.on{background:#2563eb}
+.cl-face{display:flex;flex-direction:column;gap:6px}#fcTest button{font-size:18px;padding:4px 8px}
 .cl-view.tap canvas{cursor:crosshair}
 </style>
 
@@ -179,8 +194,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { autoRig, paintParts, addEyes } from '/game/chars3d.js?v=1';
-const C = <?= json_encode($c, JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
+import { autoRig, paintParts, addEyes, addFace } from '/game/chars3d.js?v=2';
+const C = <?= json_encode($c + ['facecfg' => ch_face($c)], JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
@@ -246,13 +261,40 @@ function rebuild() {
   holder.add(rig.group); model = rig.group;
   for (const [k, id] of [['hip', 'rHip'], ['neck', 'rNeck'], ['torso', 'rTorso']]) { $(id).value = rig.cut[k]; $('o' + id.slice(1)).textContent = Math.round(rig.cut[k] * 100) + '%' + (man[k] != null ? ' ✋' : ' ✨'); }
   paintParts(rig, $('rColor').checked);
-  addEyes(rig, { eyes, eye_size: +$('eSize').value, lid: lid || '#d8b35a' });
+  face = $('fcOn').checked ? addFace(rig, { face: faceCfg(), rot: +$('fRot').value }, faces, {}) : null;   // 😀 the face picture (then no blinking lids)
+  if (face) { face.set(faceExpr); if (!fset.skin) $('fcSkin').value = face.skinHex || '#e9c27b'; }
+  else addEyes(rig, { eyes, eye_size: +$('eSize').value, lid: lid || '#d8b35a' });
+  faceUi();
   $('oEye').textContent = (+$('eSize').value * 100).toFixed(1) + '%';
   $('eyeMsg').textContent = eyes.length === 2 ? '✅ Eyes set — they blink in the games.' + (lid ? '' : '') : eyes.length === 1 ? '👆 Now tap the other eye.' : 'Not set: the character just won\'t blink (everything else moves). Tap “Tap the 2 eyes”, then each eye once.';
   $('rigMsg').textContent = Object.keys(man).length ? '✋ You moved some lines by hand. ↺ Auto puts them back.' : '✨ Found by itself. If a colour is on the wrong part, move the lines below.';
   apply();
 }
 const later = () => { clearTimeout(rbT); rbT = setTimeout(rebuild, 120); };
+// ---------- 😀 face ----------
+let faces = null, face = null, faceExpr = 'normal';
+const fset = Object.assign({ on: true, y: 0, x: 0, s: 1, cover: true, skin: '' }, C.facecfg || {});
+$('fcOn').checked = fset.on; $('fcY').value = fset.y; $('fcX').value = fset.x; $('fcS').value = fset.s; $('fcCover').checked = fset.cover; if (fset.skin) $('fcSkin').value = fset.skin;
+const faceCfg = () => ({ on: $('fcOn').checked, y: +$('fcY').value, x: +$('fcX').value, s: +$('fcS').value, cover: $('fcCover').checked, skin: fset.skin });
+function faceUi() {
+  const n = faces ? Object.values(faces).reduce((a, l) => a + l.length, 0) : 0;
+  $('oFy').textContent = Math.round(+$('fcY').value * 100) + '%'; $('oFx').textContent = Math.round(+$('fcX').value * 100) + '%'; $('oFs').textContent = '×' + (+$('fcS').value).toFixed(2);
+  $('fcSkinT').textContent = fset.skin ? '(chosen by you)' : '(taken from the head by itself)';
+  $('fcCtl').hidden = !n || !$('fcOn').checked; $('fcOnL').hidden = !n;
+  $('faceMsg').innerHTML = faces === null ? '⏳' : !n ? 'No faces yet — upload some in <a href="faces.php">😀 Faces</a> first.'
+    : !$('fcOn').checked ? 'Off: this character keeps its own face in the games (and blinks if the eyes are set).'
+    : face ? '✅ In the games the face changes by itself: waiting 😐 · kick 😤 · near the cup 😮 · won 😄 · missed 😱 · lost 😢. Tap one to see it.' : '⚠️ The face spot was not found on this model — move “Neck” or the face sliders.';
+}
+fetch('/api/faces.php', { cache: 'no-store' }).then((r) => r.json()).then((j) => { faces = j.faces || {}; rebuild(); }).catch(() => { faces = {}; faceUi(); });
+['fcY', 'fcX', 'fcS'].forEach((id) => $(id).addEventListener('input', () => { faceUi(); later(); }));
+['fcOn', 'fcCover'].forEach((id) => $(id).addEventListener('change', later));
+$('fRot').addEventListener('input', () => { if ($('fcOn').checked) later(); });
+$('fcSkin').addEventListener('input', () => { fset.skin = $('fcSkin').value; later(); });
+$('fcSkinAuto').addEventListener('click', () => { fset.skin = ''; later(); });
+$('fcTest').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.e === 'new') { rebuild(); return; }   // 🎲 another face from each group
+  faceExpr = b.dataset.e; $('fcTest').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); if (face) face.set(faceExpr);
+}));
 [['rHip', 'hip'], ['rNeck', 'neck'], ['rTorso', 'torso']].forEach(([id, k]) => $(id).addEventListener('input', () => { man[k] = +$(id).value; $('o' + id.slice(1)).textContent = Math.round(man[k] * 100) + '% ✋'; later(); }));
 $('rAuto').addEventListener('click', () => { man = {}; rebuild(); });
 $('rColor').addEventListener('change', () => rig && paintParts(rig, $('rColor').checked));
@@ -314,7 +356,7 @@ $('fSave').addEventListener('click', async () => {
   const b = $('fSave'); b.disabled = true; b.textContent = '⏳';
   const d = { do: 'save', id: C.id, name: $('fName').value, on: $('fOn').checked ? 1 : '', scale: $('fScale').value, rot: $('fRot').value, lift: $('fLift').value, h: String(rawH),
     anims: JSON.stringify(clips.map((c) => c.name)), games: JSON.stringify([...document.querySelectorAll('[data-g]:checked')].map((x) => x.dataset.g)),
-    rig: JSON.stringify(man), eyes: JSON.stringify(eyes), eye_size: $('eSize').value, lid };
+    rig: JSON.stringify(man), eyes: JSON.stringify(eyes), eye_size: $('eSize').value, lid, face: JSON.stringify(faceCfg()) };
   document.querySelectorAll('[data-a]').forEach((s) => { d[s.dataset.a] = s.value; });
   if (rig) { paintParts(rig, false); testMove(0, true); d.thumb = thumb(); paintParts(rig, $('rColor').checked); }
   const j = await post(d); b.disabled = false; b.textContent = '💾 Save';

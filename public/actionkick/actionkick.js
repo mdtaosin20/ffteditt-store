@@ -9,7 +9,7 @@ import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
-import { charKit } from '/game/chars3d.js?v=1';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
+import { charKit } from '/game/chars3d.js?v=2';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
 import { makeGrass } from '/game/grass.js?v=1';
 
 const $ = (id) => document.getElementById(id);
@@ -734,7 +734,7 @@ async function main() {
     const frame = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), new THREE.MeshBasicMaterial({ color: '#fff' })); frame.position.set(0, fy, -0.01); frame.scale.set(1 / HW(), 1 / HH(), 1); p.add(frame);
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, (g) => drawFlag(g, code, 0, 0, 240, 180)) })); fl.position.set(0, fy, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
     team.add(p);
-    return { p, legL: ch.rig.legL, legR: ch.rig.legR, armL: ch.rig.armL, armR: ch.rig.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2(), char: true };
+    return { p, legL: ch.rig.legL, legR: ch.rig.legR, armL: ch.rig.armL, armR: ch.rig.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2(), char: true, face: ch.face };
   };
   const viaChar = (code, i, fb) => { const ch = CH && CH.make(i); return ch ? buildChar(code, i, ch) : fb(code, i); };
   const buildTeams = (codes) => {
@@ -926,6 +926,7 @@ async function main() {
       if (LOOP && !backWords && t > endT0 + UP * 0.6) { backWords = true; setWords($('t1').value, $('t2').value, false); }
       if (back) meshes.forEach((m, k) => { const T = play.track[k]; m.position.set(T[0], T[1], T[2]); m.quaternion.copy(play.q0[k]); });
       players.forEach((pl, i) => {
+        if (pl.face) CH.mood(pl, { t, kicks: pl.kicks, touchT: play.touchT, won: i === play.winner || i === play.second, back });   // 😀 the face follows the moment
         let a = 0;
         for (const k of pl.kicks) { const d = t - k; if (d > -0.3 && d < 0) a = -0.9 * Math.sin((d + 0.3) / 0.3 * Math.PI / 2); if (d >= 0 && d < 0.25) a = -0.9 * (1 - d / 0.25) + 1.1 * Math.sin(d / 0.25 * Math.PI); }
         const since = t - play.touchT;

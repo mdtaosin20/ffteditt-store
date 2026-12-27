@@ -44,6 +44,13 @@ function ch_for_game(string $game): array
     foreach (ch_list() as $c) if ($c['on'] && in_array($game, $c['games'], true)) $out[] = [
         'id' => $c['id'], 'name' => $c['name'], 'url' => '/api/charfile.php?id=' . $c['id'] . '&v=' . (int) ($c['ver'] ?? $c['added']),
         'scale' => (float) $c['scale'], 'rot' => (int) $c['rot'], 'lift' => (float) $c['lift'], 'h' => (float) $c['h'], 'idle' => $c['idle'], 'run' => $c['run'], 'kick' => $c['kick'],
-        'rig' => (object) ($c['rig'] ?? []), 'eyes' => $c['eyes'] ?? [], 'eye_size' => (float) ($c['eye_size'] ?? 0.03), 'lid' => (string) ($c['lid'] ?? ''), 'thumb' => !empty($c['thumb']), 'v' => (int) ($c['ver'] ?? 0)];   // 🦴 auto-rig fixes + 👀 eyes
+        'rig' => (object) ($c['rig'] ?? []), 'eyes' => $c['eyes'] ?? [], 'eye_size' => (float) ($c['eye_size'] ?? 0.03), 'lid' => (string) ($c['lid'] ?? ''), 'thumb' => !empty($c['thumb']), 'v' => (int) ($c['ver'] ?? 0), 'face' => ch_face($c)];   // 🦴 auto-rig fixes + 👀 eyes
     return $out;
+}
+
+/** 😀 where the expression faces sit on this character's head (Admin → Characters): on, up/down, size, sideways, skin colour ('' = taken from the head) */
+function ch_face(array $c): array
+{
+    $f = (array) ($c['face'] ?? []);
+    return ['on' => !isset($f['on']) || !empty($f['on']), 'y' => (float) ($f['y'] ?? 0), 'x' => (float) ($f['x'] ?? 0), 's' => (float) ($f['s'] ?? 1), 'skin' => (string) ($f['skin'] ?? ''), 'cover' => !isset($f['cover']) || !empty($f['cover'])];
 }

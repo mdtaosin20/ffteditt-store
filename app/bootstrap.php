@@ -54,6 +54,7 @@ require APP_DIR . '/pkplayers.php';
 require APP_DIR . '/ckclubs.php';
 require APP_DIR . '/pahara.php';
 require APP_DIR . '/chars.php';
+require APP_DIR . '/faces.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';
 require APP_DIR . '/voice.php';

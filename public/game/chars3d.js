@@ -2,8 +2,11 @@
 // A character is usually ONE solid model with no bones (AI-made / Blockbench). autoRig() finds its legs, body, arms and head
 // by its shape and gives it bones that turn exactly like the game's own players (leg.rotation.x = kick, arm.rotation.z = raise),
 // so the games' kick / jump / wave / look animations work on any character. Eyes (tapped once in Admin) blink.
+// 😀 Faces (Admin → Faces): a face picture is projected onto the head's own surface (it bends with it), over a soft skin layer that hides
+// the model's old face, and changes with the moment of the game (waiting / kick / near / won / missed / lost).
 import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
+import { DecalGeometry } from '/game/vendor/DecalGeometry.js';
 
 export const PLAYER_H = 1.8;          // Admin's "normal player" height (m)
 export const GAME_H = 3.25;           // the same player in the games' units (feet → top of the hair)
@@ -172,30 +175,127 @@ export function addEyes(rig, ch) {
   return lids;
 }
 
+/* ---------- 😀 expression faces ---------- */
+export const FACE_EXPR = ['normal', 'kick', 'surprise', 'happy', 'shock', 'sad'];
+const FACE_FALL = { normal: ['normal'], kick: ['kick', 'normal'], surprise: ['surprise', 'shock', 'normal'], happy: ['happy', 'normal'], shock: ['shock', 'surprise', 'sad', 'normal'], sad: ['sad', 'shock', 'normal'] };
+const texCache = new Map();
+export const faceTex = (url) => {
+  if (!texCache.has(url)) { const t = new THREE.TextureLoader().load(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texCache.set(url, t); }
+  return texCache.get(url);
+};
+let softTex = null;
+const soft = () => {   // white in the middle, see-through at the edge: the skin layer has no visible border
+  if (softTex) return softTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(128, 128, 40, 128, 128, 128); gr.addColorStop(0, '#fff'); gr.addColorStop(0.45, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256); softTex = new THREE.CanvasTexture(c); return softTex;
+};
+const pixCan = new WeakMap();
+function texPixel(mat, uv) {   // the colour of the model's picture at a uv spot (null = no picture)
+  const img = mat && mat.map && mat.map.image; if (!img || !uv || !img.width) return null;
+  let c = pixCan.get(img);
+  if (!c) { c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0); pixCan.set(img, c); }
+  const y = mat.map.flipY ? 1 - uv.y : uv.y, X = Math.min(img.width - 1, Math.max(0, Math.floor((uv.x % 1 + 1) % 1 * img.width))), Y = Math.min(img.height - 1, Math.max(0, Math.floor((y % 1 + 1) % 1 * img.height)));
+  const d = c.getContext('2d').getImageData(X, Y, 1, 1).data; return [d[0], d[1], d[2]];
+}
+/** where the face goes on this character (measured once per character + settings) */
+function facePlace(rig, fs, rotDeg, memo) {
+  const key = 'face:' + [fs.y, fs.x, fs.s, rotDeg].join(',');
+  if (memo && memo[key]) return memo[key];
+  const g = rig.group, par = g.parent, keep = [g.position.clone(), g.quaternion.clone(), g.scale.clone()];
+  if (par) par.remove(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.scale.setScalar(1); g.updateMatrixWorld(true);
+  const H = rig.H, neckY = rig.cut.neck * H, headH = Math.max(1e-4, H - neckY), r = (rotDeg || 0) * Math.PI / 180;
+  const front = new THREE.Vector3(-Math.sin(r), 0, Math.cos(r)), right = new THREE.Vector3(Math.cos(r), 0, Math.sin(r)), far = Math.max(rig.size.x, rig.size.z, H) * 2;
+  const rc = new THREE.Raycaster(), meshes = rig.meshes;
+  const shoot = (o, dir) => { rc.set(o, dir); return rc.intersectObjects(meshes, false)[0] || null; };
+  const cy = (neckY + H) / 2 + (fs.y || 0) * headH;
+  const sideX = (sg) => { const h = shoot(new THREE.Vector3(0, cy, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg)); return h ? h.point.dot(right) : sg * rig.size.x * 0.15; };
+  const headW = Math.max(headH * 0.4, Math.abs(sideX(1) - sideX(-1)));
+  const at = (dx, dy) => shoot(new THREE.Vector3(0, cy + dy, 0).addScaledVector(right, (fs.x || 0) * headW + dx).addScaledVector(front, far), front.clone().negate());
+  const hit = at(0, 0);
+  let out = null;
+  if (hit) {
+    // skin colour: the head's picture in a ring around the face (the lighter ones: no eyes / mouth)
+    let skin = null;
+    const cols = [];
+    for (let k = 0; k < 24; k++) {
+      const a = k / 24 * Math.PI * 2, h = at(Math.cos(a) * headW * 0.45, Math.sin(a) * headH * 0.47);
+      if (!h || h.point.y < neckY) continue;
+      const m = Array.isArray(h.object.material) ? h.object.material[h.face ? h.face.materialIndex : 0] : (h.object.userData.mat0 || h.object.material);
+      const c = texPixel(m, h.uv) || (m && m.color ? (() => { const cc = m.color.clone().convertLinearToSRGB(); return [cc.r, cc.g, cc.b].map((v) => Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255)); })() : null);
+      if (c) cols.push(c);
+    }
+    if (cols.length) { cols.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2])); skin = cols[Math.min(cols.length - 1, Math.floor(cols.length * 0.85))]; }
+    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : front.clone();
+    if (n.dot(front) < 0.3) n.copy(front);   // a slanted spot: project straight from the front
+    const ori = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(hit.point.clone().add(n), hit.point, new THREE.Vector3(0, 1, 0)));
+    const inv = new THREE.Matrix4().copy(rig.head.matrixWorld).invert();
+    const mk = (size) => { const geo = new DecalGeometry(hit.object, hit.point, ori, size); geo.applyMatrix4(inv); return geo; };
+    const s = fs.s || 1;
+    out = { skin, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7)), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7)), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
+  }
+  g.position.copy(keep[0]); g.quaternion.copy(keep[1]); g.scale.copy(keep[2]); if (par) par.add(g); g.updateMatrixWorld(true);
+  if (memo) memo[key] = out;
+  return out;
+}
+/** 😀 put a face on the head. faces = {normal:[url…], kick:[…], …} (Admin → Faces). Returns {set(expr)} or null (no faces / switched off) */
+export function addFace(rig, ch, faces, memo) {
+  const fs = Object.assign({ on: true, y: 0, x: 0, s: 1, skin: '', cover: true }, ch.face || {});
+  if (!fs.on || !faces) return null;
+  const all = FACE_EXPR.flatMap((e) => faces[e] || []);
+  if (!all.length) return null;
+  const pl = facePlace(rig, fs, ch.rot || 0, memo);
+  if (!pl) return null;
+  // this player's faces: one from each group (another mix every time a team is built)
+  const mine = {};
+  for (const e of FACE_EXPR) { const L = faces[e] || []; if (L.length) mine[e] = L[Math.floor(Math.random() * L.length)]; }
+  const urlOf = (e) => { for (const x of FACE_FALL[e] || [e]) if (mine[x]) return mine[x]; return mine.normal || all[0]; };
+  Object.values(mine).forEach(faceTex);   // start loading now, so they are ready when the moment comes
+  if (fs.cover) {
+    const col = fs.skin ? new THREE.Color(fs.skin) : pl.skin ? new THREE.Color(`rgb(${pl.skin[0]},${pl.skin[1]},${pl.skin[2]})`) : new THREE.Color('#e9c27b');
+    const pm = new THREE.MeshStandardMaterial({ map: soft(), color: col, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: pl.rough, metalness: 0 });
+    const patch = new THREE.Mesh(pl.patch, pm); patch.renderOrder = 2; patch.frustumCulled = false; rig.head.add(patch);
+  }
+  const fm = new THREE.MeshStandardMaterial({ map: faceTex(urlOf('normal')), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: pl.rough, metalness: 0 });
+  const mesh = new THREE.Mesh(pl.face, fm); mesh.renderOrder = 3; mesh.frustumCulled = false; rig.head.add(mesh);
+  let cur = 'normal';
+  const skinHex = fs.skin || (pl.skin ? '#' + pl.skin.map((v) => v.toString(16).padStart(2, '0')).join('') : '');
+  return { mesh, mine, skinHex, get: () => cur, set(e) { if (e === cur) return; cur = e; fm.map = faceTex(urlOf(e)); } };
+}
+/** which face a player shows at time t of a play: kicking 😤 · ball close to the cup 😮 · after the touch: winner 😄, the others 😱 then 😢 */
+export function faceMood({ t, kicks = [], touchT = null, won = false, back = false }) {
+  if (back || t == null || !Number.isFinite(t)) return 'normal';
+  for (const k of kicks) if (t > k - 0.35 && t < k + 0.3) return 'kick';
+  if (touchT != null && t >= touchT) return won ? 'happy' : t - touchT < 0.9 ? 'shock' : 'sad';
+  if (touchT != null && t > touchT - 0.7) return 'surprise';
+  return 'normal';
+}
+
 const loader = new GLTFLoader();
 const cache = new Map();   // url → Promise<gltf>
 export const loadModel = (url) => { if (!cache.has(url)) cache.set(url, new Promise((ok, no) => loader.load(url, ok, undefined, no))); return cache.get(url); };
 
 /** one character, ready to stand in for a player: fitted to the game's player height, its size / turn / lift from Admin */
-export function makeCharacter(gltf, ch) {
+export function makeCharacter(gltf, ch, faces) {
   const key = JSON.stringify(ch.rig || {}); gltf.userData.rigMemo = gltf.userData.rigMemo || {}; const memo = gltf.userData.rigMemo[key] = gltf.userData.rigMemo[key] || {};
   const rig = autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
   if (!rig) return null;
-  addEyes(rig, ch);
+  const face = addFace(rig, ch, faces, memo);   // 😀 a face picture (it has its own eyes: no blinking lids then)
+  if (!face) addEyes(rig, ch);
   const s = Math.min(GAME_H / rig.H, 1.75 / (rig.size.x || 1)) * (ch.scale || 1);   // as tall as a player, but never wider than the room between two players
   const holder = new THREE.Group();
   rig.group.scale.setScalar(s); rig.group.rotation.y = (ch.rot || 0) * Math.PI / 180; rig.group.position.y = (ch.lift || 0) * GAME_H / PLAYER_H;
   holder.add(rig.group);
-  return { holder, rig, top: rig.H * s + (ch.lift || 0) * GAME_H / PLAYER_H };
+  return { holder, rig, face, top: rig.H * s + (ch.lift || 0) * GAME_H / PLAYER_H };
 }
 
 /* ---------- the games: which character stands at each flag (menu → 🧍 PLAYERS) ---------- */
 export function charKit(game, opt = {}) {
   const KEY = 'fft_chars_' + game;
-  let st = { on: false, slots: [] };
+  let st = { on: false, slots: [], faces: true };
   try { st = Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* ignore */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } };
-  let list = [], models = new Map(), readyCbs = [];
+  let list = [], models = new Map(), readyCbs = [], faces = null;
   const kit = {
     list: () => list,
     on: () => st.on && list.length > 0,
@@ -204,8 +304,11 @@ export function charKit(game, opt = {}) {
     make(i) {
       const id = kit.pick(i); if (!id) return null;
       const g = models.get(id); if (!g) return null;
-      return makeCharacter(g, list.find((c) => c.id === id));
+      return makeCharacter(g, list.find((c) => c.id === id), st.faces !== false ? faces : null);
     },
+    /** 😀 set a player's face for this moment (see faceMood) — players without a face picture are skipped */
+    mood(pl, m) { if (pl && pl.face) pl.face.set(typeof m === 'string' ? m : faceMood(m)); },
+    hasFaces: () => !!faces && FACE_EXPR.some((e) => (faces[e] || []).length),
     onReady(cb) { readyCbs.push(cb); },
   };
   const fire = () => readyCbs.forEach((cb) => { try { cb(); } catch (e) { console.error(e); } });
@@ -236,17 +339,21 @@ export function charKit(game, opt = {}) {
     const S = slotsInfo();
     ui.box.innerHTML = `<h4>🧍 PLAYERS</h4><div class="seg"><button data-m="0" class="${st.on ? '' : 'on'}">Normal players</button><button data-m="1" class="${st.on ? 'on' : ''}">My 3D characters</button></div>`
       + (st.on ? `<div class="sl">${S.map((s, i) => `<label class="it"><img src="${thumb(st.slots[i]) || 'data:,'}" alt=""><div style="flex:1;min-width:0"><span>${s.label}</span><select data-i="${i}"><option value="">— normal player —</option>${list.map((c) => `<option value="${c.id}" ${st.slots[i] === c.id ? 'selected' : ''}>${c.name.replace(/</g, '&lt;')}</option>`).join('')}</select></div></label>`).join('')}</div>
-        <div class="bt"><button data-b="rnd">🎲 Random</button><button data-b="all">👯 Same for all</button></div>` : '') + '<div class="m"></div>';
+        <div class="bt"><button data-b="rnd">🎲 Random</button><button data-b="all">👯 Same for all</button></div>`
+        + (kit.hasFaces() ? `<div class="seg" style="margin:8px 0 0"><button data-f="1" class="${st.faces !== false ? 'on' : ''}">😀 Faces that change</button><button data-f="0" class="${st.faces !== false ? '' : 'on'}">Their own face</button></div>` : '') : '') + '<div class="m"></div>';
     ui.msg = ui.box.querySelector('.m');
     ui.box.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => { st.on = b.dataset.m === '1'; if (st.on && !st.slots.some(Boolean)) rnd(); save(); draw(); loadChosen(); fire(); }));
     ui.box.querySelectorAll('select[data-i]').forEach((s) => s.addEventListener('change', () => { st.slots[+s.dataset.i] = s.value; save(); draw(); loadChosen(); fire(); }));
+    ui.box.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { st.faces = b.dataset.f === '1'; save(); draw(); fire(); }));
     const rb = ui.box.querySelector('[data-b=rnd]'); if (rb) rb.addEventListener('click', () => { rnd(); save(); draw(); loadChosen(); fire(); });
     const ab = ui.box.querySelector('[data-b=all]'); if (ab) ab.addEventListener('click', () => { const id = st.slots.find(Boolean) || (list[0] && list[0].id); st.slots = slotsInfo().map(() => id); save(); draw(); loadChosen(); fire(); });
   };
   const rnd = () => { const ids = list.map((c) => c.id).sort(() => Math.random() - 0.5); st.slots = slotsInfo().map((_, i) => ids[i % ids.length]); };
   kit.redraw = draw;   // the game calls it when the number of players / the flags change
-  fetch('/api/chars.php?game=' + encodeURIComponent(game), { cache: 'no-store' }).then((r) => r.json()).then((j) => {
+  const facesP = fetch('/api/faces.php', { cache: 'no-store' }).then((r) => r.json()).then((j) => { faces = j.faces || null; }).catch(() => { /* no faces */ });
+  fetch('/api/chars.php?game=' + encodeURIComponent(game), { cache: 'no-store' }).then((r) => r.json()).then(async (j) => {
     list = (j.chars || []);
+    await facesP;
     if (!list.length) return;   // no characters for this game → no menu part at all
     const card = document.querySelector('.menu > .card'), go = document.getElementById('go');
     if (!card) return;

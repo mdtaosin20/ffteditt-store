@@ -106,6 +106,7 @@ function nav_items(): array
         'clubs'     => ['Clubs (Club Kick)',   'clubs.php',     'shield'],
         'pahara'    => ['Pahara (watchman)',   'pahara.php',    'shield'],
         'chars'     => ['Characters',          'characters.php', 'grid'],
+        'faces'     => ['Faces (expressions)', 'faces.php',     'grid'],
         'shots'     => ['Screenshots',         'shots.php',     'grid'],
         'servers'   => ['VPS Monitor',         'servers.php',   'server'],
         'games'     => ['Game Manager',        'games.php',     'gamepad'],
