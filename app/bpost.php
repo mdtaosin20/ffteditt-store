@@ -152,9 +152,22 @@ function bp_sig(string $id): string { return substr(hash_hmac('sha256', 'bpost:'
 function bp_url(array $v): string { return 'https://' . bp_host() . '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']; }
 
 /** "messi_vs_ronaldo-cup kick (2)" → "messi vs ronaldo cup kick" (what the video is about, from the name you gave it) */
+/** 🟥 a video made in ROBLOX STUDIO (not on the website): the owner puts the word "roblox" in the file name when he exports it
+ *  ("cup kick roblox.mp4", "obby race roblox @nova.mp4"). The website's own game "Roblox Kick" is not that. */
+function bp_is_roblox(string $name): bool { return (bool) preg_match('/roblox(?!\s*[-_ ]?\s*kick)/i', $name); }
+function bp_roblox(array $v): bool { return !empty($v['roblox']) || bp_is_roblox((string) ($v['name'] ?? '')); }
+/** a title for a Roblox video: the word Roblox in it, and #roblox at the end (YouTube shows it above the title) — at most 100 characters */
+function bp_roblox_title(string $t): string
+{
+    $t = trim(preg_replace('/\s*#roblox\b/i', '', $t));
+    if (!preg_match('/\broblox\b/i', $t)) $t = 'Roblox: ' . $t;
+    if (mb_strlen($t) > 92) $t = preg_replace('/\s+\S*$/u', '', mb_substr($t, 0, 92));   // (cut at a word)
+    return rtrim($t, " \t—-:,") . ' #roblox';
+}
 function bp_clean_name(string $n): string
 {
     $n = preg_replace('/\.[a-z0-9]{2,4}$/i', '', $n);
+    $n = preg_replace('/(?<![a-z])roblox(?!\s*[-_ ]?\s*kick)(?![a-z])/i', ' ', $n);   // (🟥 "roblox" says where it was made, not what happens)
     $n = preg_replace('/@[a-z0-9]{2,15}\b/i', ' ', $n);   // the channel tag is not part of what the video is about
     $n = preg_replace('/\[[^\]]*\]|\bNew[ _]?Project\b|\bUntitled\b|\b(VID|IMG|AM|Alight[ _]?Motion|export|final|copy)\b|\(\d+\)|\d{6,}/i', ' ', $n);
     $n = preg_replace('/\s+[-–—]\s+|\s*\|\s*/u', ' — ', $n);          // "flag race - brazil vs argentina" keeps its " — " (game — what happens)
@@ -196,7 +209,7 @@ function bp_add(string $id, string $ext, string $name, int $size, int $phoneTime
 {
     if ((int) (setting_get('bp_started') ?? 0) === 0) setting_set('bp_started', (string) time());   // the day Auto Upload began (Growth Brain learns from here)
     bp_mutate(function (array $l) use ($id, $ext, $name, $size, $phoneTime) {
-    $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(), 'route' => bp_route_tag($name),
+    $l[] = ['id' => $id, 'ext' => $ext, 'name' => mb_substr($name, 0, 120), 'about' => bp_clean_name($name), 'size' => $size, 'added' => time(), 'route' => bp_route_tag($name), 'roblox' => bp_is_roblox($name),
             'fp' => bp_fp(bp_dir('videos') . "/{$id}.{$ext}"), 'phone_time' => $phoneTime,
             'status' => 'new', 'title' => '', 'desc' => '', 'src' => '', 'at' => 0, 'posts' => [], 'err' => '', 'tries' => 0, 'frames' => []];
     return $l;
@@ -448,7 +461,8 @@ function bp_describe(array &$v, array $jpgs): bool
         . '"names":["player / team / hero names written clearly on screen — empty if none"],"winner":"the country / name that wins, only if you can clearly see it, else empty",'
         . '"top":"the big hook text banner at the TOP of the video during the game (exact words as written, e.g. MOMENT BEFORE SHOCK) — empty if none","end":"the big text shown at the very END of the video (the LAST image; exact words, e.g. UNSOLVABLE) — empty if none",'
         . '"game":"which of OUR games this is, judged ONLY from the pictures — one of these names exactly, or empty if you cannot tell: ' . $gl . '","game_sure":true or false (true only when the pictures clearly show it)}. '
-        . 'The FILE NAME CAN BE WRONG (the owner sometimes exports with the name of another game): never take the game from the name, only from what the pictures show. The images are in time order; the last one is from 1 second before the end.',
+        . 'The FILE NAME CAN BE WRONG (the owner sometimes exports with the name of another game): never take the game from the name, only from what the pictures show. The images are in time order; the last one is from 1 second before the end.'
+        . (bp_roblox($v) ? ' THIS VIDEO WAS MADE IN ROBLOX (Roblox Studio) with the owner\'s own Roblox avatar characters: in "what", say it is a Roblox video and describe what happens in it. "game" may still be one of our games when the pictures clearly show that idea.' : ''),
         'What is in this video? The file name says (may be wrong): ' . ($v['about'] ?: 'nothing'), $jpgs, 900);
     if (!$t) { $v['seen_err'] = (string) ($GLOBALS['bp_ai_err'] ?? 'no answer'); return false; }
     $v['seen'] = $t; bp_seen_fix($v);
@@ -538,7 +552,8 @@ function bp_ig_tags(array $v, string $game): array
 {
     $h = fn ($t) => '#' . mb_strtolower(preg_replace('/[^\p{L}\p{N}_]/u', '', (string) $t));
     $who = array_slice(array_merge((array) ($v['seen_clubs'] ?? []), (array) ($v['seen_countries'] ?? []), (array) ($v['seen_names'] ?? [])), 0, 2);
-    $all = array_merge($game !== '' ? ['#' . $game] : [], array_map($h, $who), ['#football', '#soccer', '#reels', '#gaming']);
+    $all = bp_roblox($v) ? array_merge(['#roblox'], $game !== '' ? ['#' . $game] : [], array_map($h, array_slice($who, 0, 1)), ['#robloxgames', '#robloxshorts', '#football'])
+        : array_merge($game !== '' ? ['#' . $game] : [], array_map($h, $who), ['#football', '#soccer', '#reels', '#gaming']);
     return array_slice(array_values(array_unique($all)), 0, 5);
 }
 
@@ -559,7 +574,7 @@ function bp_write(array &$v, array $jpgs = []): bool
     $tg = tg_cfg(); $short = $tg['len'] === 'short'; $used = array_diff_key(bp_used(), vt_winner_keys());   // 🔁 viral winners may come again (a series)
     $about = $v['about'] !== '' ? $v['about'] : 'a short gaming / football video';
     bp_seen_fix($v);
-    $game = bp_game_v($v);
+    $game = bp_game_v($v); $rbx = bp_roblox($v);   // 🟥 made in Roblox Studio
     $explore = false; $P = function_exists('gb_hint') ? gb_hint($explore) : [];   // 🧠 what works on this channel
     $tags = bp_hashtags($v, $game, $tg, [], $P);
     $cs = (array) ($v['seen_countries'] ?? []); $ns = (array) ($v['seen_names'] ?? []); $cl = (array) ($v['seen_clubs'] ?? []);
@@ -577,6 +592,9 @@ function bp_write(array &$v, array $jpgs = []): bool
             . 'Pinned comment (YouTube, posted by the creator and pinned on top): ONE short, friendly line (max 150 characters, 1-2 emojis) that asks viewers an easy question about THIS video they can answer in one word or emoji — e.g. their pick of country / player / number, or "did you see it coming?" — so they reply under it. Never reveal the ending, no links, no "subscribe" begging. '
             . 'Reply ONLY with JSON {"title":"…","description":"…","hashtags":["#…"],"facebook":"…","instagram":"…","pinned":"…"}.';
         $sys .= "\n" . vt_rules($short);   // 🔥 what viral Shorts channels do + this channel's winning formats
+        if ($rbx) $sys .= "\nTHIS IS A ROBLOX VIDEO (made in Roblox Studio with the owner's own Roblox avatars). It MUST say so everywhere: the TITLE contains the word \"Roblox\" naturally (e.g. \"Roblox Cup Kick: …\" or \"… in Roblox\") — #roblox is added at its end for you, do not add hashtags to the title; "
+            . "the FIRST line of the description says it is a Roblox video (Roblox + the game / what happens); the hashtags start with #roblox and add 2-3 Roblox ones (e.g. #robloxgames, #robloxshorts, #robloxedit) before the others; "
+            . "the Facebook caption and the Instagram caption also say Roblox in their first line. Use Roblox trends and words Roblox players search for, but stay true to the video.";
         if ($P) $sys .= gb_hint_text($P);
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
@@ -603,6 +621,7 @@ function bp_write(array &$v, array $jpgs = []): bool
             $v['ig'] = $ig !== '' ? $ig . "\n\n" . implode(' ', bp_ig_tags($v, $game)) : '';
             $v['src'] = ($jpgs && !$jpgsFailed || !empty($v['seen']) ? 'ai-frames' : 'ai-name') . ($P ? '+brain' : ($explore ? '+new' : ''));
             unset($v['ai_err']);
+            if ($rbx) bp_roblox_fix($v);
             return true;
         }
     }
@@ -623,7 +642,19 @@ function bp_write(array &$v, array $jpgs = []): bool
     $v['pin'] = bp_pin_default($v, $game);
     $v['ig'] = $t . "\n\n" . ($words !== '' ? $words . " 🎮\n" : '') . "Watch till the end 👀\nSave this & send it to a friend who would lose 😂\n\n" . implode(' ', bp_ig_tags($v, $game));
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
+    if ($rbx) bp_roblox_fix($v);
     return false;
+}
+
+/** 🟥 a Roblox video, whoever wrote its texts: Roblox in the title (+ #roblox), the description, Facebook and Instagram */
+function bp_roblox_fix(array &$v): void
+{
+    if (trim((string) $v['title']) !== '') $v['title'] = bp_roblox_title((string) $v['title']);
+    $d = (string) ($v['desc'] ?? ''); $text = preg_replace('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', '', $d);
+    if ($d !== '' && !preg_match('/\broblox\b/i', $text)) $d = "🎮 Roblox video\n" . $d;
+    if ($d !== '' && !preg_match('/#roblox\b/i', $d)) $d = rtrim($d) . ' #roblox';
+    $v['desc'] = $d;
+    foreach (['fb', 'ig'] as $k) { $c = (string) ($v[$k] ?? ''); if ($c !== '' && !preg_match('/\broblox\b/i', preg_replace('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', '', $c))) $v[$k] = 'Roblox 🎮 ' . $c; }
 }
 
 /** #️⃣ hashtags for SEO, most important first (YouTube ignores ALL hashtags when there are more than 15):
@@ -634,6 +665,7 @@ function bp_hashtags(array $v, string $game, array $tg, array $ai = [], array $P
     $own = tg_tags($game, ['autotag' => false] + $tg);                       // my own hashtags
     $auto = $tg['autotag'] ? tg_tags($game, ['tags' => ''] + $tg) : [];      // #shorts #football … + the game's set
     $first = $auto ? ['#shorts'] : [];
+    if (bp_roblox($v)) array_push($first, '#roblox', '#robloxgames', '#robloxshorts');   // 🟥 made in Roblox Studio
     if ($game !== '') $first[] = '#' . $game;
     foreach ((array) ($v['seen_clubs'] ?? []) as $c) $first[] = $h($c);
     foreach ((array) ($v['seen_countries'] ?? []) as $c) $first[] = $h($c);
