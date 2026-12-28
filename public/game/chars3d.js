@@ -317,7 +317,7 @@ const STUDIO_NAMES = {
   r15: { Hips: 'LowerTorso', Spine: 'UpperTorso', Neck: 'Head', Head: 'Head', LeftArm: 'LeftUpperArm', RightArm: 'RightUpperArm', LeftForeArm: 'LeftLowerArm', RightForeArm: 'RightLowerArm', LeftUpLeg: 'LeftUpperLeg', RightUpLeg: 'RightUpperLeg', LeftLeg: 'LeftLowerLeg', RightLeg: 'RightLowerLeg', LeftFoot: 'LeftFoot', RightFoot: 'RightFoot' },
   r6: { Hips: 'Torso', Spine: 'Torso', Neck: 'Head', Head: 'Head', LeftArm: 'Left Arm', RightArm: 'Right Arm', LeftUpLeg: 'Left Leg', RightUpLeg: 'Right Leg' },
 };
-function studioRig(scene, kind) {
+export function studioRig(scene, kind) {
   const c = scene.clone(true), byName = {}, meshes = [];
   let type = kind || 'full'; scene.traverse((o) => { if (o.userData && o.userData.rigStudio && o.userData.rigStudio.rig) type = o.userData.rigStudio.rig; });
   const key = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');

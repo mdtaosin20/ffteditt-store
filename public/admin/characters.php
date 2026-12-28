@@ -119,11 +119,11 @@ page_start('Characters', 'chars', $admin);
       <div class="cl-rig">
         <b>🦴 Moves in the games (auto-rig)</b>
         <p class="muted small" id="rigMsg">The games find the legs, body, arms and head by themselves and move them like the normal players (kick, jump, wave, look around).</p>
-        <label class="check"><input type="checkbox" id="rColor" checked> <span>Show the parts in colour <small class="muted">(legs 🟦 · body 🟩 · arms 🟧 · head 🟨)</small></span></label>
-        <label class="field"><span>Hips — legs start here <b id="oHip"></b></span><input type="range" id="rHip" min="0.05" max="0.8" step="0.005"></label>
-        <label class="field"><span>Neck — head starts here <b id="oNeck"></b></span><input type="range" id="rNeck" min="0.3" max="0.97" step="0.005"></label>
-        <label class="field"><span>Arms — how far out from the body <b id="oTorso"></b></span><input type="range" id="rTorso" min="0.1" max="1" step="0.005"></label>
-        <div class="cl-btn2"><button type="button" class="btn btn-ghost btn-sm" id="rAuto">↺ Auto (found by itself)</button></div>
+        <label class="check cl-auto"><input type="checkbox" id="rColor" checked> <span>Show the parts in colour <small class="muted">(legs 🟦 · body 🟩 · arms 🟧 · head 🟨)</small></span></label>
+        <label class="field cl-auto"><span>Hips — legs start here <b id="oHip"></b></span><input type="range" id="rHip" min="0.05" max="0.8" step="0.005"></label>
+        <label class="field cl-auto"><span>Neck — head starts here <b id="oNeck"></b></span><input type="range" id="rNeck" min="0.3" max="0.97" step="0.005"></label>
+        <label class="field cl-auto"><span>Arms — how far out from the body <b id="oTorso"></b></span><input type="range" id="rTorso" min="0.1" max="1" step="0.005"></label>
+        <div class="cl-btn2 cl-auto"><button type="button" class="btn btn-ghost btn-sm" id="rAuto">↺ Auto (found by itself)</button></div>
         <div class="cl-btn2" id="rTest"><button type="button" data-t="kick">🦵 Kick</button><button type="button" data-t="jump">🙌 Jump</button><button type="button" data-t="wave">👋 Wave</button><button type="button" data-t="look">👀 Look</button><button type="button" data-t="" class="on">🧍 Stand</button></div>
         <b style="margin-top:6px">👀 Eyes (to blink)</b>
         <p class="muted small" id="eyeMsg"></p>
@@ -207,7 +207,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { autoRig, paintParts, addEyes, addFace, surfaceColor } from '/game/chars3d.js?v=9';
+import { autoRig, paintParts, addEyes, addFace, surfaceColor, isStudio, ownSkeleton, studioRig } from '/game/chars3d.js?v=10';
 const C = <?= json_encode($c + ['facecfg' => ch_face($c)], JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
@@ -265,22 +265,29 @@ new GLTFLoader().load(`/api/charfile.php?id=${C.id}&v=${C.ver || 0}`, (g) => {
 (e) => { $('clMsg').textContent = '⚠️ This model could not be opened: ' + (e.message || e) + '. Export it again as .glb.'; });
 const clock = new THREE.Clock();
 // ---------- 🦴 auto-rig + 👀 eyes ----------
-let src = null, rig = null, test = '', man = Object.assign({}, C.rig || {}), eyes = Array.isArray(C.eyes) ? C.eyes.slice() : [], lid = C.lid || '', tapping = false, rbT = 0;
+let src = null, own, rig = null, test = '', man = Object.assign({}, C.rig || {}), eyes = Array.isArray(C.eyes) ? C.eyes.slice() : [], lid = C.lid || '', tapping = false, rbT = 0;
 $('eSize').value = C.eye_size || 0.03;
 function rebuild() {
   if (!src) return;
   if (rig) { holder.remove(rig.group); }
-  rig = autoRig(src.clone(true), man); if (!rig) { $('rigMsg').textContent = '⚠️ No model parts found.'; return; }
+  // 🦴 a file with its own usable skeleton (Rig Studio, Mixamo-style, R15 / R6): the games use those bones, so show exactly that
+  if (own === undefined) own = isStudio(src) ? 'studio' : ownSkeleton(src);
+  rig = own ? studioRig(src, own === 'studio' ? null : own) : autoRig(src.clone(true), man);
+  if (!rig) { $('rigMsg').textContent = '⚠️ No model parts found.'; return; }
   holder.add(rig.group); model = rig.group;
-  for (const [k, id] of [['hip', 'rHip'], ['neck', 'rNeck'], ['torso', 'rTorso']]) { $(id).value = rig.cut[k]; $('o' + id.slice(1)).textContent = Math.round(rig.cut[k] * 100) + '%' + (man[k] != null ? ' ✋' : ' ✨'); }
-  paintParts(rig, $('rColor').checked);
+  for (const el of document.querySelectorAll('.cl-auto')) el.hidden = !!own;
+  if (!own) {
+    for (const [k, id] of [['hip', 'rHip'], ['neck', 'rNeck'], ['torso', 'rTorso']]) { $(id).value = rig.cut[k]; $('o' + id.slice(1)).textContent = Math.round(rig.cut[k] * 100) + '%' + (man[k] != null ? ' ✋' : ' ✨'); }
+    paintParts(rig, $('rColor').checked);
+  }
   face = $('fcOn').checked ? addFace(rig, { face: faceCfg(), rot: +$('fRot').value }, faces, {}) : null;   // 😀 the face picture (then no blinking lids)
   if (face) { face.set(faceExpr); if (!fset.skin) $('fcSkin').value = face.skinHex || '#e9c27b'; }
   else addEyes(rig, { eyes, eye_size: +$('eSize').value, lid: lid || '#d8b35a' });
   faceUi();
   $('oEye').textContent = (+$('eSize').value * 100).toFixed(1) + '%';
   $('eyeMsg').textContent = eyes.length === 2 ? '✅ Eyes set — they blink in the games.' + (lid ? '' : '') : eyes.length === 1 ? '👆 Now tap the other eye.' : 'Not set: the character just won\'t blink (everything else moves). Tap “Tap the 2 eyes”, then each eye once.';
-  $('rigMsg').textContent = Object.keys(man).length ? '✋ You moved some lines by hand. ↺ Auto puts them back.' : '✨ Found by itself. If a colour is on the wrong part, move the lines below.';
+  $('rigMsg').textContent = own ? '🦴 This file has its own bones (' + ({ studio: 'from Rig Studio', full: 'Full 21', r15: '15 rig (R15)', r6: '6 rig (R6)' }[own] || own) + ') — the games use them, nothing to set here. Elbows and knees bend.'
+    : Object.keys(man).length ? '✋ You moved some lines by hand. ↺ Auto puts them back.' : '✨ Found by itself. If a colour is on the wrong part, move the lines below.';
   apply();
 }
 const later = () => { clearTimeout(rbT); rbT = setTimeout(rebuild, 120); };
@@ -310,16 +317,17 @@ $('fcTest').querySelectorAll('button').forEach((b) => b.addEventListener('click'
 }));
 [['rHip', 'hip'], ['rNeck', 'neck'], ['rTorso', 'torso']].forEach(([id, k]) => $(id).addEventListener('input', () => { man[k] = +$(id).value; $('o' + id.slice(1)).textContent = Math.round(man[k] * 100) + '% ✋'; later(); }));
 $('rAuto').addEventListener('click', () => { man = {}; rebuild(); });
-$('rColor').addEventListener('change', () => rig && paintParts(rig, $('rColor').checked));
+$('rColor').addEventListener('change', () => rig && !own && paintParts(rig, $('rColor').checked));
 $('eSize').addEventListener('input', later);
 $('rTest').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { test = b.dataset.t; $('rTest').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); if (!test) testMove(0, true); }));
 function testMove(t, reset) {   // the same kind of moves the games make
   if (!rig) return;
-  const R = rig; if (reset || !test) { [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = 0; if (!test) return; }
+  const R = rig, y0 = R.root.userData.y0 ??= R.root.position.y;   // (bones from the file: the hips are not at 0)
+  if (reset || !test) { [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = y0; if (!test) return; }
   const s = Math.sin(t * 5);
-  [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = 0;
+  [R.legL, R.legR, R.armL, R.armR, R.head, R.spine].forEach((b) => b.rotation.set(0, 0, 0)); R.root.position.y = y0;
   if (test === 'kick') { const a = Math.max(0, Math.sin(t * 3)); R.legR.rotation.x = -1.2 * a; R.legL.rotation.x = 0.25 * a; R.armL.rotation.x = 0.6 * a; R.armR.rotation.x = -0.6 * a; }
-  if (test === 'jump') { const h = Math.abs(Math.sin(t * 3.5)); R.root.position.y = h * rig.H * 0.15; R.armL.rotation.z = -2.5 * h; R.armR.rotation.z = 2.5 * h; R.legL.rotation.x = R.legR.rotation.x = -0.3 * h; }
+  if (test === 'jump') { const h = Math.abs(Math.sin(t * 3.5)); R.root.position.y = y0 + h * rig.H * 0.15; R.armL.rotation.z = -2.5 * h; R.armR.rotation.z = 2.5 * h; R.legL.rotation.x = R.legR.rotation.x = -0.3 * h; }
   if (test === 'wave') { R.armR.rotation.z = 2.6 + s * 0.35; R.head.rotation.z = -0.12; }
   if (test === 'look') { R.head.rotation.y = Math.sin(t * 1.6) * 0.6; R.head.rotation.x = Math.sin(t * 0.9) * 0.15; }
 }
@@ -380,7 +388,7 @@ $('fSave').addEventListener('click', async () => {
     anims: JSON.stringify(clips.map((c) => c.name)), games: JSON.stringify([...document.querySelectorAll('[data-g]:checked')].map((x) => x.dataset.g)),
     rig: JSON.stringify(man), eyes: JSON.stringify(eyes), eye_size: $('eSize').value, lid, face: JSON.stringify(faceCfg()) };
   document.querySelectorAll('[data-a]').forEach((s) => { d[s.dataset.a] = s.value; });
-  if (rig) { paintParts(rig, false); testMove(0, true); d.thumb = thumb(); paintParts(rig, $('rColor').checked); }
+  if (rig) { if (!own) paintParts(rig, false); testMove(0, true); d.thumb = thumb(); if (!own) paintParts(rig, $('rColor').checked); }
   const j = await post(d); b.disabled = false; b.textContent = '💾 Save';
   if (j.error) return alert(j.error); location.reload();
 });
