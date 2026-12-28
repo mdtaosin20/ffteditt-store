@@ -53,7 +53,7 @@ export function bake(scene, rot = 0) {
       const s = new THREE.MeshStandardMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null, transparent: !!m.transparent, opacity: m.opacity ?? 1, vertexColors: !!m.vertexColors, roughness: 0.75, metalness: 0, side: m.side });
       s.name = m.name; return s;
     });
-    parts.push({ g, mats: Array.isArray(o.material) ? mats : mats[0] });
+    parts.push({ g, mats: Array.isArray(o.material) ? mats : mats[0], src: o });
   });
   if (!parts.length) throw new Error('No 3D shape found in this file');
   const box = new THREE.Box3(); for (const p of parts) { p.g.computeBoundingBox(); box.union(p.g.boundingBox); }
@@ -61,7 +61,98 @@ export function bake(scene, rot = 0) {
   const box2 = new THREE.Box3(); for (const p of parts) { p.g.applyMatrix4(m); p.g.computeBoundingBox(); box2.union(p.g.boundingBox); }
   const c = box2.getCenter(new THREE.Vector3()), s = H0 / Math.max(1e-6, box2.max.y - box2.min.y);
   for (const p of parts) { p.g.translate(-c.x, -box2.min.y, -c.z); p.g.scale(s, s, s); p.g.computeVertexNormals(); p.g.computeBoundingBox(); }
+  parts.M = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box2.min.y, -c.z)).multiply(m);   // file space → our space
   return parts;
+}
+
+/* ---------------- 🦴 characters that already have bones (Mixamo, Unreal, VRoid, Blender…) ---------------- */
+const ALIAS = {
+  Hips: ['hips', 'pelvis', 'jbipchips', 'root_hips', 'hip'], Spine: ['spine', 'spine01', 'jbipcspine', 'spine_01'], Spine1: ['spine2', 'chest', 'spine1', 'spine02', 'jbipcchest', 'upperchest', 'spine03'],
+  Neck: ['neck', 'neck01', 'jbipcneck'], Head: ['head', 'jbipchead'],
+  LeftShoulder: ['leftshoulder', 'claviclel', 'shoulderl', 'lshoulder', 'jbiplshoulder'], LeftArm: ['leftarm', 'upperarml', 'leftupperarm', 'larm', 'arml', 'jbiplupperarm', 'upperarm_l'],
+  LeftForeArm: ['leftforearm', 'lowerarml', 'leftlowerarm', 'forearml', 'lforearm', 'jbipllowerarm'], LeftHand: ['lefthand', 'handl', 'lhand', 'jbiplhand'],
+  LeftUpLeg: ['leftupleg', 'thighl', 'leftupperleg', 'upperlegl', 'lthigh', 'jbiplupperleg'], LeftLeg: ['leftleg', 'calfl', 'leftlowerleg', 'lowerlegl', 'shinl', 'lcalf', 'jbipllowerleg'],
+  LeftFoot: ['leftfoot', 'footl', 'lfoot', 'jbiplfoot'], LeftToeBase: ['lefttoebase', 'balll', 'lefttoes', 'toel', 'toesl', 'jbipltoebase'],
+};
+for (const k of Object.keys(ALIAS)) if (k.startsWith('Left')) ALIAS['Right' + k.slice(4)] = ALIAS[k].map((a) => a.replace(/^left/, 'right').replace(/l$/, 'r').replace(/^l(?=[a-z])/, 'r').replace('jbipl', 'jbipr'));
+const bnorm = (s) => s.toLowerCase().replace(/^.*mixamorig[0-9]*[:_]?/, '').replace(/[.\s:_-]/g, '');
+/** our 21 names → the file's own bones (or null when the file has no usable skeleton) */
+export function findSkeleton(scene) {
+  const all = {}; scene.traverse((o) => { if (o.isBone || (o.type === 'Object3D' && /hip|spine|arm|leg/i.test(o.name))) { const k = bnorm(o.name); if (k && !all[k]) all[k] = o; } });
+  const map = {};
+  for (const [n] of BONES) for (const a of [bnorm(n), ...ALIAS[n].map(bnorm)]) if (all[a]) { map[n] = all[a]; break; }
+  for (const need of ['Hips', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'Head']) if (!map[need]) return null;
+  return map;
+}
+const armsOut = (J) => { for (const s of ['Left', 'Right']) { const a = new THREE.Vector3(...J[s + 'Arm']), h = new THREE.Vector3(...J[s + 'Hand']), d = h.sub(a).normalize(); if (d.y > -0.9) return true; } return false; };   // more than ~25° away from hanging down
+const DOWN = (s) => new THREE.Vector3(s * Math.sin(0.15), -Math.cos(0.15), 0);   // hanging, 9° away from the body
+/** open a file for rigging: arms brought down if they are spread (T-pose / A-pose), joints from the file's own bones if it has them */
+export function prepare(src, rot = 0) {
+  const scene = src.scene; scene.updateMatrixWorld(true);
+  const map = findSkeleton(scene), keep = [];
+  let lowered = false, own = !!map;
+  if (map) {
+    const w = (o) => o.getWorldPosition(new THREE.Vector3());
+    for (const s of ['Left', 'Right']) {
+      const arm = map[s + 'Arm'], fore = map[s + 'ForeArm'], hand = map[s + 'Hand'] || fore, dir = w(hand).sub(w(arm)).normalize();
+      if (dir.y > -0.9) {   // spread arms: turn the upper arm (and straighten the elbow) so the arm hangs
+        const side = Math.sign(w(arm).x - w(map.Hips).x) || (s === 'Left' ? 1 : -1);
+        for (const b of [arm, fore]) keep.push([b, b.quaternion.clone()]);
+        const turnTo = (bone, from, to) => { const q = new THREE.Quaternion().setFromUnitVectors(from, to), pw = bone.parent.getWorldQuaternion(new THREE.Quaternion()), bw = bone.getWorldQuaternion(new THREE.Quaternion()); bone.quaternion.copy(pw.clone().invert().multiply(q).multiply(bw)); scene.updateMatrixWorld(true); };
+        turnTo(arm, w(fore).sub(w(arm)).normalize(), DOWN(side));
+        if (hand !== fore) turnTo(fore, w(hand).sub(w(fore)).normalize(), DOWN(side));
+        lowered = true;
+      }
+    }
+  }
+  const parts = bake(scene, rot);
+  let J = null;
+  if (map) {   // the file's own joint spots, moved into our space
+    J = autoJoints(parts);
+    for (const [n] of BONES) if (map[n]) J[n] = map[n].getWorldPosition(new THREE.Vector3()).applyMatrix4(parts.M).toArray();
+    // Mixamo's Spine2 sits high: keep our chest between the spine and the neck; feet / toes from the file when present
+    if (!map.Spine1 || J.Spine1[1] >= J.Neck[1]) J.Spine1 = [J.Neck[0], J.Spine[1] + (J.Neck[1] - J.Spine[1]) * 0.6, J.Neck[2]];
+    for (const s of ['Left', 'Right']) if (!map[s + 'Shoulder']) J[s + 'Shoulder'] = [(J[s + 'Arm'][0] + J.Spine1[0]) / 2, J[s + 'Arm'][1], J[s + 'Arm'][2]];
+  }
+  // the file's own skin weights, moved onto our 21 bones (fingers → hand, Spine2 → chest, …): the best bends there are
+  let ownSkin = false;
+  if (map) {
+    const back = new Map(); for (const n in map) back.set(map[n], n);
+    const ours = (b) => { for (let x = b; x; x = x.parent) if (back.has(x)) return back.get(x); return 'Hips'; };
+    const IDX = Object.fromEntries(BONES.map(([n], i) => [n, i]));
+    for (const p of parts) {
+      const o = p.src; if (!o || !o.isSkinnedMesh || !o.geometry.attributes.skinIndex) continue;
+      const si0 = o.geometry.attributes.skinIndex, sw0 = o.geometry.attributes.skinWeight, n = si0.count, to = o.skeleton.bones.map((b) => IDX[ours(b)]);
+      const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const acc = {}; for (let k = 0; k < 4; k++) { const w = sw0.getComponent(i, k); if (w > 0) { const t = to[si0.getComponent(i, k)] ?? 0; acc[t] = (acc[t] || 0) + w; } }
+        const e = Object.entries(acc).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = e.reduce((a, [, w]) => a + w, 0) || 1;
+        for (let k = 0; k < 4; k++) { si[i * 4 + k] = e[k] ? +e[k][0] : 0; sw[i * 4 + k] = e[k] ? e[k][1] / sum : (k === 0 ? 1 : 0); }
+      }
+      p.own = { si, sw }; ownSkin = true;
+    }
+  }
+  for (const [b, q] of keep) b.quaternion.copy(q);
+  scene.updateMatrixWorld(true);
+  if (!J) {
+    J = autoJoints(parts);
+    if (armsOut(J)) {   // a model without bones in T-pose: bend its arms down with a quick soft rig, then use that as the shape
+      const tmp = buildRig(parts, J, 'smooth');
+      for (const s of [1, -1]) { const b = tmp.bones[s > 0 ? 'LeftArm' : 'RightArm'], f = tmp.bones[s > 0 ? 'LeftForeArm' : 'RightForeArm'];
+        const d = new THREE.Vector3(...J[s > 0 ? 'LeftForeArm' : 'RightForeArm']).sub(new THREE.Vector3(...J[s > 0 ? 'LeftArm' : 'RightArm'])).normalize();
+        b.quaternion.setFromUnitVectors(d, DOWN(s)); }
+      tmp.root.updateMatrixWorld(true);
+      const newParts = tmp.meshes.map((m) => { const g = new THREE.BufferGeometry(), a = m.geometry.attributes.position, out = new Float32Array(a.count * 3), v = new THREE.Vector3();
+        for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); m.applyBoneTransform(i, v); out.set([v.x, v.y, v.z], i * 3); }
+        g.setAttribute('position', new THREE.BufferAttribute(out, 3)); for (const k of ['uv', 'color']) if (m.geometry.attributes[k]) g.setAttribute(k, m.geometry.attributes[k]);
+        if (m.geometry.index) g.setIndex(m.geometry.index); for (const gr of m.geometry.groups) g.addGroup(gr.start, gr.count, gr.materialIndex); g.computeVertexNormals(); g.computeBoundingBox();
+        return { g, mats: m.material }; });
+      newParts.M = parts.M;
+      const J2 = {}; for (const [n] of BONES) J2[n] = tmp.bones[n].getWorldPosition(new THREE.Vector3()).toArray();
+      return { parts: newParts, joints: J2, lowered: true, own: false, ownSkin: false };
+    }
+  }
+  return { parts, joints: J, lowered, own, ownSkin };
 }
 
 /* ---------------- 🤖 automatic joints ---------------- */
@@ -70,14 +161,14 @@ export function bake(scene, rot = 0) {
 export function autoJoints(parts) {
   const P = []; for (const p of parts) { const a = p.g.attributes.position; for (let i = 0; i < a.count; i++) P.push([a.getX(i), a.getY(i), a.getZ(i)]); }
   // surface samples (triangles) so big flat faces count too
-  const S = [];
+  const S = []; let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);   // same result every time
   for (const p of parts) {
     const a = p.g.attributes.position, idx = p.g.index, n = idx ? idx.count : a.count, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
     for (let t = 0; t < n; t += 3) {
       const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
       A.fromBufferAttribute(a, i0); B.fromBufferAttribute(a, i1); C.fromBufferAttribute(a, i2);
       const area = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(C, A)).length() / 2, k = Math.min(40, Math.ceil(area / 0.0004));
-      for (let j = 0; j < k; j++) { let u = Math.random(), w = Math.random(); if (u + w > 1) { u = 1 - u; w = 1 - w; } S.push([A.x + (B.x - A.x) * u + (C.x - A.x) * w, A.y + (B.y - A.y) * u + (C.y - A.y) * w, A.z + (B.z - A.z) * u + (C.z - A.z) * w]); }
+      for (let j = 0; j < k; j++) { let u = rnd(), w = rnd(); if (u + w > 1) { u = 1 - u; w = 1 - w; } S.push([A.x + (B.x - A.x) * u + (C.x - A.x) * w, A.y + (B.y - A.y) * u + (C.y - A.y) * w, A.z + (B.z - A.z) * u + (C.z - A.z) * w]); }
     }
   }
   const pts = S.length > 2000 ? S : P.concat(S);
@@ -187,8 +278,15 @@ export function buildRig(parts, J, mode = 'roblox') {
   const p = new THREE.Vector3(), o = {};
   const meshes = [];
   for (const part of parts) {
+    if (mode === 'own' && part.own) {   // 🦴 the file's own skin (moved onto our bones)
+      const g = part.g.clone();
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(part.own.si.slice(), 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(part.own.sw.slice(), 4));
+      const sm = new THREE.SkinnedMesh(g, Array.isArray(part.mats) ? part.mats.map((m) => m.clone()) : part.mats.clone()); sm.name = 'Body' + meshes.length; sm.frustumCulled = false;
+      root.add(sm); sm.bind(skeleton, new THREE.Matrix4()); meshes.push(sm); continue;
+    }
     // 🧱 Roblox style: every triangle belongs to ONE bone (the mesh is cut at the joints, so nothing stretches)
-    const g = mode === 'smooth' || !part.g.index ? part.g.clone() : part.g.toNonIndexed(), pos = g.attributes.position, n = pos.count;
+    const md = mode === 'own' ? 'smooth' : mode;   // (a part without its own skin: soft weights)
+    const g = md === 'smooth' || !part.g.index ? part.g.clone() : part.g.toNonIndexed(), pos = g.attributes.position, n = pos.count;
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     // connected pieces (blocky characters are made of separate blocks): a piece that clearly belongs to one limb stays on it
     const pieceOf = pieces(g), pieceChain = new Map();
@@ -218,7 +316,7 @@ export function buildRig(parts, J, mode = 'roblox') {
       if (chain === 'body') b0 = p.y >= J.Head[1] - (J.Head[1] - neckY) * 0.6 ? (p.y >= neckY + (J.Head[1] - neckY) * 0.4 ? 'Head' : 'Neck') : p.y >= J.Spine1[1] ? 'Spine1' : p.y >= J.Spine[1] ? 'Spine' : 'Hips';
       else { let bd = 1e9; for (const b of CH[chain]) { const d = segDist(p, segs[b]); if (d < bd) { bd = d; b0 = b; } } }
       const W = { [b0]: 1 };
-      if (mode === 'smooth') {   // soft blend across the joint at each end of the bone
+      if (md === 'smooth') {   // soft blend across the joint at each end of the bone
         const blend = (child, parent, width) => {
           const [a, b] = segs[child], ax = b.clone().sub(a).normalize(), t = p.clone().sub(a).dot(ax);
           const w = THREE.MathUtils.smoothstep(t, -width, width);
@@ -235,7 +333,7 @@ export function buildRig(parts, J, mode = 'roblox') {
       const e = Object.entries(W).filter(([, w]) => w > 0.001).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = e.reduce((a, [, w]) => a + w, 0);
       for (let k = 0; k < 4; k++) { si[i * 4 + k] = e[k] ? IDX[e[k][0]] : 0; sw[i * 4 + k] = e[k] ? e[k][1] / sum : 0; }
     }
-    if (mode === 'smooth' && g.index) {   // 🫧 an arm (or leg) glued along its side to the body: open that seam, so the limb can lift away without
+    if (md === 'smooth' && g.index) {   // 🫧 an arm (or leg) glued along its side to the body: open that seam, so the limb can lift away without
       // pulling a sheet of skin with it. Near the shoulder / hip joint the skin stays joined (that is where it should bend).
       const idx = g.index, keep = [], ks = Object.keys(CH), at = (b) => new THREE.Vector3(...J[b]), q = new THREE.Vector3();
       const root = { armL: [at('LeftArm'), armR * 0.9], armR: [at('RightArm'), armR * 0.9], legL: [at('LeftUpLeg'), legR * 1.1], legR: [at('RightUpLeg'), legR * 1.1] };
@@ -250,7 +348,7 @@ export function buildRig(parts, J, mode = 'roblox') {
       }
       g.setIndex(keep);
     }
-    if (mode !== 'smooth') {   // each triangle: the bone most of its corners chose
+    if (md !== 'smooth') {   // each triangle: the bone most of its corners chose
       for (let t = 0; t + 2 < n; t += 3) {
         const a = si[t * 4], b = si[(t + 1) * 4], c = si[(t + 2) * 4], win = a === b || a === c ? a : b === c ? b : a;
         for (let k = 0; k < 3; k++) { si[(t + k) * 4] = win; sw[(t + k) * 4] = 1; for (let j = 1; j < 4; j++) { si[(t + k) * 4 + j] = 0; sw[(t + k) * 4 + j] = 0; } }

@@ -1,5 +1,5 @@
 // 🦴 Rig Studio — the app screens: 1 Import · 2 Bones · 3 Face · 4 Pose & test (+ save / send to the panel)
-import { THREE, H0, BONES, MIRROR, NICE, MOVES, parseFile, bake, autoJoints, buildRig, applyPose, moveClip, clipFromData, retarget, testFace, putFace, removeFace, autoFace, skinColour, colourAt, exportGlb } from './core.js';
+import { THREE, H0, BONES, MIRROR, NICE, MOVES, parseFile, bake, prepare, autoJoints, buildRig, applyPose, moveClip, clipFromData, retarget, testFace, putFace, removeFace, autoFace, skinColour, colourAt, exportGlb } from './core.js';
 
 const VERSION = '1.0';
 const $ = (s, r = document) => r.querySelector(s);
@@ -44,6 +44,7 @@ const onPlane = (x, y, point) => { const n = cam.getWorldDirection(new THREE.Vec
 
 /* ---------- state ---------- */
 let C = null;            // the open character (saved record)
+let prepInfo = {};       // what prepare() found: own bones? arms brought down?
 let parts = null, srcCache = new Map(), rig = null, shown = null, playing = null, playT = 0, mixer = null, selected = 'LeftForeArm', faceKind = 'normal', mirror = true, picking = false;
 let loopOn = false, last = 0;
 const STEP_NAMES = { 2: 'Bones', 3: 'Face', 4: 'Pose & test' };
@@ -128,8 +129,9 @@ async function open(id) {
   busy('Opening ' + C.name + '…'); await tick();
   try {
     let src = srcCache.get(C.id); if (!src) { src = await parseFile(C.file, C.name + '.' + C.ext); srcCache.set(C.id, src); }
-    parts = bake(src.scene.clone(true), C.rot || 0);
-    if (!C.joints) { C.joints = autoJoints(parts); C.step = 2; await save(); }
+    const pr = prepare(src, C.rot || 0); parts = pr.parts; prepInfo = pr;
+    if (!C.joints) { C.joints = pr.joints; if (pr.ownSkin) C.mode = 'own'; C.step = 2; await save(); }
+    if (C.mode === 'own' && !pr.ownSkin) C.mode = 'smooth';
   } catch (e) { busy(); toast('⚠️ ' + (e.message || e), 5000); return home(); }
   busy();
   step(C.step || 2);
@@ -166,24 +168,24 @@ function stepBones() {
   const g = new THREE.Group(); for (const p of parts) { const mats = (Array.isArray(p.mats) ? p.mats : [p.mats]).map((m) => { const c = m.clone(); c.transparent = true; c.opacity = 0.55; c.depthWrite = false; return c; }); g.add(new THREE.Mesh(p.g, Array.isArray(p.mats) ? mats : mats[0])); }
   bakedView = g; show(g);
   Object.assign(camS, { yaw: 0, pitch: 0.06, dist: 4.4, ty: 0.9 });
-  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">🤖 Found by itself — drag a dot to fix it · drag elsewhere to turn</span></div>
+  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">${prepInfo.own ? '🦴 Its own bones were found and used' : '🤖 Found by itself'}${prepInfo.lowered ? ' · arms brought down' : ''} — drag a dot to fix it</span></div>
     <div class="seg" id="views"><button data-y="0" class="on">Front</button><button data-y="90">Side</button><button data-y="180">Back</button><button data-y="turn">↻ Turn model</button></div>
     <div class="chips" id="chips">${BONES.map(([n]) => `<button data-b="${n}" class="${n === selected ? 'on' : ''}">${NICE[n]}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="mir" ${mirror ? 'checked' : ''}> 🪞 Mirror: moving a left joint moves the right one too</label>
-    <div class="seg" id="mode"><button data-m="roblox" class="${C.mode !== 'smooth' ? 'on' : ''}">🧱 Roblox style</button><button data-m="smooth" class="${C.mode === 'smooth' ? 'on' : ''}">🫧 Smooth skin</button></div>
-    <p class="note">🧱 every part turns like a block at its joint (best for blocky characters). 🫧 soft bends at elbows and knees (best for round characters).</p>
+    <div class="seg" id="mode">${prepInfo.ownSkin ? `<button data-m="own" class="${C.mode === 'own' ? 'on' : ''}">🦴 Its own skin</button>` : ''}<button data-m="roblox" class="${C.mode === 'roblox' || !C.mode ? 'on' : ''}">🧱 Roblox style</button><button data-m="smooth" class="${C.mode === 'smooth' ? 'on' : ''}">🫧 Smooth skin</button></div>
+    <p class="note">${prepInfo.ownSkin ? '🦴 uses the bends the character came with (best when it already had bones). ' : ''}🧱 every part turns like a block at its joint (best for blocky characters). 🫧 soft bends at elbows and knees (best for round characters).</p>
     <div class="btns"><button class="btn" id="auto">🤖 Auto again</button><button class="btn y" id="next">Next ➜</button></div><div class="pad"></div>`;
   attach($('#v')); startLoop(); wireView('bones');
   $('#back').onclick = () => home();
   $('#views').onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.y === 'turn') { C.rot = ((C.rot || 0) + 90) % 360; busy('Turning…'); await tick(); const src = srcCache.get(C.id); parts = bake(src.scene.clone(true), C.rot); C.joints = autoJoints(parts); busy(); await save(); stepBones(); toast('↻ Turned 90° — the face should look at you in Front'); return; }
+    if (b.dataset.y === 'turn') { C.rot = ((C.rot || 0) + 90) % 360; busy('Turning…'); await tick(); const src = srcCache.get(C.id); const pr = prepare(src, C.rot); parts = pr.parts; prepInfo = pr; C.joints = pr.joints; busy(); await save(); stepBones(); toast('↻ Turned 90° — the face should look at you in Front'); return; }
     camS.yaw = +b.dataset.y * Math.PI / 180; $('#views').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
   };
   $('#chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; selected = b.dataset.b; $('#chips').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
   $('#mir').onchange = (e) => { mirror = e.target.checked; };
   $('#mode').onclick = async (e) => { const b = e.target.closest('button'); if (!b) return; C.mode = b.dataset.m; $('#mode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); await save(); };
-  $('#auto').onclick = async () => { busy('Finding the joints…'); await tick(); C.joints = autoJoints(parts); busy(); await save(); toast('🤖 Joints placed again'); };
+  $('#auto').onclick = async () => { busy('Finding the joints…'); await tick(); const pr = prepare(srcCache.get(C.id), C.rot || 0); parts = pr.parts; prepInfo = pr; C.joints = pr.joints; busy(); await save(); stepBones(); toast('🤖 Joints placed again'); };
   $('#next').onclick = async () => { busy('Building the skeleton…'); await tick(); rebuild(); busy(); if (!C.face) { C.face = autoFace(C.joints); C.skin = ''; } step(3); };
 }
 
