@@ -96,16 +96,24 @@ export function prepare(src, rot = 0) {
     for (const s of ['Left', 'Right']) {
       const arm = map[s + 'Arm'], fore = map[s + 'ForeArm'], hand = map[s + 'Hand'] || fore, dir = w(hand).sub(w(arm)).normalize();
       if (dir.y > -0.9) {   // spread arms: turn the upper arm (and straighten the elbow) so the arm hangs
-        const side = Math.sign(w(arm).x - w(map.Hips).x) || (s === 'Left' ? 1 : -1);
+        // "outward" = from the body to this shoulder, flat (works whichever way the file's character faces)
+        const out = w(arm).sub(w(map.Hips)); out.y = 0; if (out.lengthSq() < 1e-8) out.set(s === 'Left' ? 1 : -1, 0, 0); out.normalize();
+        const down = new THREE.Vector3(0, -Math.cos(0.15), 0).addScaledVector(out, Math.sin(0.15));
         for (const b of [arm, fore]) keep.push([b, b.quaternion.clone()]);
         const turnTo = (bone, from, to) => { const q = new THREE.Quaternion().setFromUnitVectors(from, to), pw = bone.parent.getWorldQuaternion(new THREE.Quaternion()), bw = bone.getWorldQuaternion(new THREE.Quaternion()); bone.quaternion.copy(pw.clone().invert().multiply(q).multiply(bw)); scene.updateMatrixWorld(true); };
-        turnTo(arm, w(fore).sub(w(arm)).normalize(), DOWN(side));
-        if (hand !== fore) turnTo(fore, w(hand).sub(w(fore)).normalize(), DOWN(side));
+        turnTo(arm, w(fore).sub(w(arm)).normalize(), down);
+        if (hand !== fore) turnTo(fore, w(hand).sub(w(fore)).normalize(), down);
         lowered = true;
       }
     }
   }
-  const parts = bake(scene, rot);
+  // 🧭 which way does it face? Its own bones tell: the left hip must end up on +x (then the face looks at +z, the front)
+  let face = 0;
+  if (map) {
+    const l = map.LeftUpLeg.getWorldPosition(new THREE.Vector3()).sub(map.RightUpLeg.getWorldPosition(new THREE.Vector3()));
+    if (Math.hypot(l.x, l.z) > 1e-6) face = Math.round(Math.atan2(l.z, l.x) * 180 / Math.PI);
+  }
+  const parts = bake(scene, rot + face);
   let J = null;
   if (map) {   // the file's own joint spots, moved into our space
     J = autoJoints(parts);
@@ -152,7 +160,7 @@ export function prepare(src, rot = 0) {
       return { parts: newParts, joints: J2, lowered: true, own: false, ownSkin: false };
     }
   }
-  return { parts, joints: J, lowered, own, ownSkin };
+  return { parts, joints: J, lowered, own, ownSkin, turned: face };
 }
 
 /* ---------------- 🤖 automatic joints ---------------- */

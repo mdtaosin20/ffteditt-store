@@ -168,7 +168,7 @@ function stepBones() {
   const g = new THREE.Group(); for (const p of parts) { const mats = (Array.isArray(p.mats) ? p.mats : [p.mats]).map((m) => { const c = m.clone(); c.transparent = true; c.opacity = 0.55; c.depthWrite = false; return c; }); g.add(new THREE.Mesh(p.g, Array.isArray(p.mats) ? mats : mats[0])); }
   bakedView = g; show(g);
   Object.assign(camS, { yaw: 0, pitch: 0.06, dist: 4.4, ty: 0.9 });
-  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">${prepInfo.own ? '🦴 Its own bones were found and used' : '🤖 Found by itself'}${prepInfo.lowered ? ' · arms brought down' : ''} — drag a dot to fix it</span></div>
+  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">${prepInfo.own ? '🦴 Its own bones were found and used' : '🤖 Found by itself'}${prepInfo.turned ? ' · turned to face you' : ''}${prepInfo.lowered ? ' · arms brought down' : ''} — drag a dot to fix it</span></div>
     <div class="seg" id="views"><button data-y="0" class="on">Front</button><button data-y="90">Side</button><button data-y="180">Back</button><button data-y="turn">↻ Turn model</button></div>
     <div class="chips" id="chips">${BONES.map(([n]) => `<button data-b="${n}" class="${n === selected ? 'on' : ''}">${NICE[n]}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="mir" ${mirror ? 'checked' : ''}> 🪞 Mirror: moving a left joint moves the right one too</label>
