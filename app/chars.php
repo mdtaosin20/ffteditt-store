@@ -44,7 +44,7 @@ function ch_for_game(string $game): array
     foreach (ch_list() as $c) if ($c['on'] && in_array($game, $c['games'], true)) $out[] = [
         'id' => $c['id'], 'name' => $c['name'], 'url' => '/api/charfile.php?id=' . $c['id'] . '&v=' . (int) ($c['ver'] ?? $c['added']),
         'scale' => (float) $c['scale'], 'rot' => (int) $c['rot'], 'lift' => (float) $c['lift'], 'h' => (float) $c['h'], 'idle' => $c['idle'], 'run' => $c['run'], 'kick' => $c['kick'],
-        'rig' => (object) ($c['rig'] ?? []), 'eyes' => $c['eyes'] ?? [], 'eye_size' => (float) ($c['eye_size'] ?? 0.03), 'lid' => (string) ($c['lid'] ?? ''), 'thumb' => !empty($c['thumb']), 'v' => (int) ($c['ver'] ?? 0), 'face' => ch_face($c)];   // 🦴 auto-rig fixes + 👀 eyes
+        'rig' => (object) ($c['rig'] ?? []), 'eyes' => $c['eyes'] ?? [], 'eye_size' => (float) ($c['eye_size'] ?? 0.03), 'lid' => (string) ($c['lid'] ?? ''), 'thumb' => !empty($c['thumb']), 'v' => (int) ($c['ver'] ?? 0), 'face' => ch_face($c), 'studio' => !empty($c['studio'])];   // 🦴 auto-rig fixes + 👀 eyes
     return $out;
 }
 
@@ -52,5 +52,38 @@ function ch_for_game(string $game): array
 function ch_face(array $c): array
 {
     $f = (array) ($c['face'] ?? []);
-    return ['on' => !isset($f['on']) || !empty($f['on']), 'y' => (float) ($f['y'] ?? 0), 'x' => (float) ($f['x'] ?? 0), 's' => (float) ($f['s'] ?? 1), 'skin' => (string) ($f['skin'] ?? ''), 'cover' => !isset($f['cover']) || !empty($f['cover'])];
+    $o = ['on' => !isset($f['on']) || !empty($f['on']), 'y' => (float) ($f['y'] ?? 0), 'x' => (float) ($f['x'] ?? 0), 's' => (float) ($f['s'] ?? 1), 'skin' => (string) ($f['skin'] ?? ''), 'cover' => !isset($f['cover']) || !empty($f['cover'])];
+    if (!empty($f['box']) && is_array($f['box'])) $o['box'] = array_map('floatval', $f['box']);   // 🦴 the face box from the Rig Studio app (parts of the height)
+    return $o;
+}
+
+/** 🦴 the secret key the Rig Studio app uses to send characters here (made once; "new key" makes the old one stop working) */
+function ch_rig_key(bool $new = false): string
+{
+    $k = (string) setting_get('rig_key');
+    if ($new || strlen($k) < 20) { $k = 'rs_' . bin2hex(random_bytes(16)); setting_set('rig_key', $k); }
+    return $k;
+}
+/** what the Rig Studio app wrote inside a .glb (bones kind, face box…), or [] */
+function ch_studio_meta(string $path): array
+{
+    $fh = fopen($path, 'rb'); $h = (string) fread($fh, 20);
+    if (substr($h, 0, 4) !== 'glTF') { fclose($fh); return []; }
+    $len = unpack('V', substr($h, 12, 4))[1];
+    $j = json_decode((string) fread($fh, min($len, 8 * 1048576)), true); fclose($fh);
+    if (!is_array($j)) return [];
+    foreach ((array) ($j['nodes'] ?? []) as $n) if (isset($n['extras']['rigStudio']) && is_array($n['extras']['rigStudio'])) return $n['extras']['rigStudio'];
+    return [];
+}
+/** a character from the Rig Studio app: its face box becomes the face spot the games use */
+function ch_apply_studio(array &$c, array $m): void
+{
+    $c['studio'] = 1;
+    $f = (array) ($m['face'] ?? []); $H = max(0.1, (float) ($m['height'] ?? 1.8));
+    if ($f) {
+        $old = (array) ($c['face'] ?? []);
+        $c['face'] = ['on' => !empty($f['on']), 'y' => 0, 'x' => 0, 's' => 1, 'cover' => !isset($f['cover']) || !empty($f['cover']),
+            'skin' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($m['skin'] ?? '')) ? (string) $m['skin'] : (string) ($old['skin'] ?? ''),
+            'box' => ['x' => round((float) ($f['x'] ?? 0) / $H, 4), 'y' => round((float) ($f['y'] ?? 0) / $H, 4), 'w' => round((float) ($f['w'] ?? 0) / $H, 4), 'h' => round((float) ($f['h'] ?? 0) / $H, 4)]];
+    }
 }

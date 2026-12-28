@@ -218,18 +218,21 @@ function mostCommon(cols) {
 }
 /** where the face goes on this character (measured once per character + settings) */
 function facePlace(rig, fs, rotDeg, memo) {
-  const key = 'face:' + [fs.y, fs.x, fs.s, rotDeg].join(',');
+  const bx = fs.box && fs.box.w > 0 ? fs.box : null;   // 🦴 a face box drawn in the Rig Studio app (parts of the height)
+  const key = 'face:' + [fs.y, fs.x, fs.s, rotDeg, bx ? [bx.x, bx.y, bx.w, bx.h].join('/') : ''].join(',');
   if (memo && memo[key]) return memo[key];
   const g = rig.group, par = g.parent, keep = [g.position.clone(), g.quaternion.clone(), g.scale.clone()];
   if (par) par.remove(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.scale.setScalar(1); g.updateMatrixWorld(true);
-  const H = rig.H, neckY = rig.cut.neck * H, headH = Math.max(1e-4, H - neckY), r = (rotDeg || 0) * Math.PI / 180;
+  const H = rig.H, neckY = rig.cut.neck * H, r = (rotDeg || 0) * Math.PI / 180;
+  let headH = bx ? bx.h * H * 1.12 / 0.92 : Math.max(1e-4, H - neckY);
   const front = new THREE.Vector3(-Math.sin(r), 0, Math.cos(r)), right = new THREE.Vector3(Math.cos(r), 0, Math.sin(r)), far = Math.max(rig.size.x, rig.size.z, H) * 2;
   const rc = new THREE.Raycaster(), meshes = rig.meshes;
   const shoot = (o, dir) => { rc.set(o, dir); return rc.intersectObjects(meshes, false)[0] || null; };
-  const cy = (neckY + H) / 2 + (fs.y || 0) * headH;
+  const cy = bx ? bx.y * H : (neckY + H) / 2 + (fs.y || 0) * headH;
   const sideX = (sg) => { const h = shoot(new THREE.Vector3(0, cy, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg)); return h ? h.point.dot(right) : sg * rig.size.x * 0.15; };
-  const headW = Math.max(headH * 0.4, Math.abs(sideX(1) - sideX(-1)));
-  const at = (dx, dy) => shoot(new THREE.Vector3(0, cy + dy, 0).addScaledVector(right, (fs.x || 0) * headW + dx).addScaledVector(front, far), front.clone().negate());
+  const headW = bx ? bx.w * H / 0.88 : Math.max(headH * 0.4, Math.abs(sideX(1) - sideX(-1)));
+  const offX = bx ? bx.x * H : (fs.x || 0) * headW;
+  const at = (dx, dy) => shoot(new THREE.Vector3(0, cy + dy, 0).addScaledVector(right, offX + dx).addScaledVector(front, far), front.clone().negate());
   const hit = at(0, 0);
   let out = null;
   if (hit) {
@@ -292,9 +295,40 @@ const cache = new Map();   // url → Promise<gltf>
 export const loadModel = (url) => { if (!cache.has(url)) cache.set(url, new Promise((ok, no) => loader.load(url, ok, undefined, no))); return cache.get(url); };
 
 /** one character, ready to stand in for a player: fitted to the game's player height, its size / turn / lift from Admin */
+/** 🦴 a character made in the Rig Studio app already has 21 bones (Mixamo names). Use them: the games turn the same 4 bones as always
+ *  (legs + arms), and the elbows / knees / chest follow by themselves, so kicks and jumps look less stiff. */
+export function isStudio(scene) { let y = false; scene.traverse((o) => { if (o.userData && o.userData.rigStudio) y = true; }); return y; }
+function studioRig(scene) {
+  const c = scene.clone(true), byName = {}, meshes = [];
+  c.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+  c.traverse((o) => { if (o.isSkinnedMesh) { o.bind(new THREE.Skeleton(o.skeleton.bones.map((b) => byName[b.name]), o.skeleton.boneInverses), o.bindMatrix); o.frustumCulled = false; o.castShadow = true; meshes.push(o); } });
+  const B = byName; if (!B.Hips || !B.LeftArm || !B.RightUpLeg || !B.Head) return null;
+  const group = new THREE.Group(); group.add(c); group.updateMatrixWorld(true);
+  const box = new THREE.Box3(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
+  const size = box.getSize(new THREE.Vector3()), H = size.y || 1.8, w = (b) => b.getWorldPosition(new THREE.Vector3());
+  c.position.y -= box.min.y;
+  // the games' legL / armL are on the -x side (the character's right)
+  const rig = { group, meshes, root: B.Hips, hips: B.Hips, spine: B.Spine || B.Hips, head: B.Head, legL: B.RightUpLeg, legR: B.LeftUpLeg, armL: B.RightArm, armR: B.LeftArm, H, size, studio: B,
+    cut: { hip: (w(B.Hips).y - box.min.y) / H, neck: (w(B.Neck || B.Head).y - box.min.y) / H, torso: Math.abs(w(B.LeftArm).x) / (size.x / 2 || 1) } };
+  // the elbows, knees and chest follow the 4 bones the games move (every frame, just before the picture is made)
+  const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
+  group.updateMatrixWorld = (force) => {
+    for (const [th, kn, ft] of [['LeftUpLeg', 'LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg', 'RightFoot']]) if (B[kn]) {
+      const a = B[th].rotation.x;   // leg swung back (+) → the knee bends; swung forward → it straightens for the kick
+      B[kn].rotation.x = cl(a * 1.25, 0, 1.6) + 0.04; if (B[ft]) B[ft].rotation.x = -cl(a * 0.35, -0.3, 0.5);
+    }
+    for (const [ar, fa] of [['LeftArm', 'LeftForeArm'], ['RightArm', 'RightForeArm']]) if (B[fa]) {
+      const a = B[ar].rotation; B[fa].rotation.x = -cl(0.18 + Math.abs(a.x) * 0.45 + Math.abs(a.z) * 0.25, 0, 1.5);
+    }
+    up(force);
+  };
+  return rig;
+}
+
 export function makeCharacter(gltf, ch, faces) {
   const key = JSON.stringify(ch.rig || {}); gltf.userData.rigMemo = gltf.userData.rigMemo || {}; const memo = gltf.userData.rigMemo[key] = gltf.userData.rigMemo[key] || {};
-  const rig = autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
+  if (gltf.userData.studio === undefined) gltf.userData.studio = isStudio(gltf.scene);
+  const rig = (gltf.userData.studio && studioRig(gltf.scene)) || autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
   if (!rig) return null;
   const face = addFace(rig, ch, faces, memo);   // 😀 a face picture (it has its own eyes: no blinking lids then)
   if (!face) addEyes(rig, ch);

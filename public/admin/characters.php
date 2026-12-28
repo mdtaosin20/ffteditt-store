@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $c = ch_add($cid, $m['ext'], $m['name'], $have);
         $json(['have' => $have, 'done' => true, 'char' => $c]);
     }
+    if ($do === 'rigkey') $json(['key' => ch_rig_key(!empty($_POST['new']))]);   // 🦴 the Rig Studio app's key
     $l = ch_list(); $k = null; foreach ($l as $i => $c) if ($c['id'] === $id) $k = $i;
     if ($k === null) $json(['error' => 'Unknown character'], 400);
     if ($do === 'save') {
@@ -55,8 +56,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $c['eye_size'] = round(max(0.005, min(0.12, (float) ($_POST['eye_size'] ?? 0.03))), 3);
         $c['lid'] = preg_match('/^#[0-9a-f]{6}$/i', (string) ($_POST['lid'] ?? '')) ? (string) $_POST['lid'] : '';
         $fc = (array) json_decode((string) ($_POST['face'] ?? '{}'), true);   // 😀 where the expression faces sit
+        $old = (array) ($c['face'] ?? []);
         $c['face'] = ['on' => !empty($fc['on']), 'y' => round(max(-0.4, min(0.4, (float) ($fc['y'] ?? 0))), 3), 'x' => round(max(-0.3, min(0.3, (float) ($fc['x'] ?? 0))), 3),
             's' => round(max(0.4, min(1.8, (float) ($fc['s'] ?? 1))), 3), 'cover' => !isset($fc['cover']) || !empty($fc['cover']), 'skin' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($fc['skin'] ?? '')) ? (string) $fc['skin'] : ''];
+        if (!empty($old['box'])) $c['face']['box'] = $old['box'];   // 🦴 the Rig Studio face box stays
         $c['ver'] = time();
         $png = (string) ($_POST['thumb'] ?? '');
         if (preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $png, $mm) && strlen($mm[1]) < 2000000) { file_put_contents(ch_dir('thumbs') . "/{$id}.png", base64_decode($mm[1])); $c['thumb'] = true; }
@@ -88,6 +91,11 @@ page_start('Characters', 'chars', $admin);
         <span><?= e($c['name']) ?><small class="muted"><?= $c['size'] >= 1048576 ? round($c['size'] / 1048576, 1) . ' MB' : max(1, round($c['size'] / 1024)) . ' KB' ?><?= $c['on'] ? '' : ' · off' ?></small></span></a>
     <?php endforeach; if (!$list): ?><p class="muted small">No characters yet.</p><?php endif; ?>
   </div>
+  <details class="small cl-rs"><summary>🦴 Rig Studio key (for the app)</summary>
+    <p class="muted">The Rig Studio app sends finished characters (21 bones, face spot) straight here. In the app: ⚙️ Settings → your panel's address <b><?= e((isset($_SERVER['HTTP_HOST']) ? 'https://' . $_SERVER['HTTP_HOST'] : '')) ?></b> and this key. Keep it secret.</p>
+    <div class="cl-btn2"><input id="rsKey" class="input" type="password" readonly value="" style="flex:1;min-width:0"><button type="button" class="btn btn-ghost btn-sm" id="rsShow">👁 Show</button><button type="button" class="btn btn-blue btn-sm" id="rsCopy">📋 Copy</button></div>
+    <p><button type="button" class="btn btn-ghost btn-sm" id="rsNew">↻ New key</button> <small class="muted">(the old key stops working)</small></p>
+  </details>
   <details class="small"><summary>How to export</summary>
     <p><b>Blender:</b> File → Export → <b>glTF 2.0</b> → Format: <b>glTF Binary (.glb)</b> → tick <i>Include: Selected Objects</i> if you want only the character → Animation ✅ if it has animations.</p>
     <p><b>Blockbench:</b> File → Export → <b>Export glTF Model</b> → tick <i>Embed textures</i> → save as <b>.glb</b>.</p>
@@ -185,6 +193,11 @@ page_start('Characters', 'chars', $admin);
   ['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) up(f); });
+  // 🦴 Rig Studio key
+  const rk = $('rsKey'), getKey = async (fresh) => { const r = await post({ do: 'rigkey', new: fresh ? '1' : '' }); if (r.key) rk.value = r.key; return r.key; };
+  $('rsShow').addEventListener('click', async () => { if (!rk.value) await getKey(false); rk.type = rk.type === 'password' ? 'text' : 'password'; });
+  $('rsCopy').addEventListener('click', async () => { const k = rk.value || await getKey(false); try { await navigator.clipboard.writeText(k); $('rsCopy').textContent = '✅ Copied'; } catch (e) { rk.type = 'text'; rk.select(); } });
+  $('rsNew').addEventListener('click', async () => { if (!confirm('Make a new key? The app needs the new one then.')) return; await getKey(true); rk.type = 'text'; });
 })();
 </script>
 <?php if ($c): ?>
@@ -194,7 +207,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { autoRig, paintParts, addEyes, addFace, surfaceColor } from '/game/chars3d.js?v=4';
+import { autoRig, paintParts, addEyes, addFace, surfaceColor } from '/game/chars3d.js?v=5';
 const C = <?= json_encode($c + ['facecfg' => ch_face($c)], JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
@@ -275,7 +288,7 @@ const later = () => { clearTimeout(rbT); rbT = setTimeout(rebuild, 120); };
 let faces = null, face = null, faceExpr = 'normal';
 const fset = Object.assign({ on: true, y: 0, x: 0, s: 1, cover: true, skin: '' }, C.facecfg || {});
 $('fcOn').checked = fset.on; $('fcY').value = fset.y; $('fcX').value = fset.x; $('fcS').value = fset.s; $('fcCover').checked = fset.cover; if (fset.skin) $('fcSkin').value = fset.skin;
-const faceCfg = () => ({ on: $('fcOn').checked, y: +$('fcY').value, x: +$('fcX').value, s: +$('fcS').value, cover: $('fcCover').checked, skin: fset.skin });
+const faceCfg = () => ({ on: $('fcOn').checked, y: +$('fcY').value, x: +$('fcX').value, s: +$('fcS').value, cover: $('fcCover').checked, skin: fset.skin, box: fset.box });
 function faceUi() {
   const n = faces ? Object.values(faces).reduce((a, l) => a + l.length, 0) : 0;
   $('oFy').textContent = Math.round(+$('fcY').value * 100) + '%'; $('oFx').textContent = Math.round(+$('fcX').value * 100) + '%'; $('oFs').textContent = '×' + (+$('fcS').value).toFixed(2);
