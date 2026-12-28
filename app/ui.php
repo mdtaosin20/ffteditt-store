@@ -90,6 +90,7 @@ function nav_items(): array
 {
     return [
         'dashboard' => ['Dashboard',           'dashboard.php', 'home'],
+        'blocks'    => ['🧱 Block Studio',     'blocks.php',    'grid'],
         'titles'    => ['Title Generator',     'titles.php',    'pencil'],
         'bpost'     => ['Auto Upload (Buffer)', 'bpost.php',    'live'],
         'gbrain'    => ['Growth Brain',        'gbrain.php',    'spark'],

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { DecalGeometry } from '/game/vendor/DecalGeometry.js';
+import { buildBlock, drawnFace } from '/game/blockchar.js?v=1';   // 🧱 Block Studio characters
 
 export const PLAYER_H = 1.8;          // Admin's "normal player" height (m)
 export const GAME_H = 3.25;           // the same player in the games' units (feet → top of the hair)
@@ -298,17 +299,27 @@ export const loadModel = (url) => { if (!cache.has(url)) cache.set(url, new Prom
 /** 🦴 a character made in the Rig Studio app already has 21 bones (Mixamo names). Use them: the games turn the same 4 bones as always
  *  (legs + arms), and the elbows / knees / chest follow by themselves, so kicks and jumps look less stiff. */
 export function isStudio(scene) { let y = false; scene.traverse((o) => { if (o.userData && o.userData.rigStudio) y = true; }); return y; }
+// the bones each Rig Studio rig type uses (🦴 Full 21 = Mixamo names, 🟦 R15 / 🟥 R6 = Roblox names; "Left Arm" is loaded as "Left_Arm")
+const STUDIO_NAMES = {
+  full: { Hips: 'Hips', Spine: 'Spine', Neck: 'Neck', Head: 'Head', LeftArm: 'LeftArm', RightArm: 'RightArm', LeftForeArm: 'LeftForeArm', RightForeArm: 'RightForeArm', LeftUpLeg: 'LeftUpLeg', RightUpLeg: 'RightUpLeg', LeftLeg: 'LeftLeg', RightLeg: 'RightLeg', LeftFoot: 'LeftFoot', RightFoot: 'RightFoot' },
+  r15: { Hips: 'LowerTorso', Spine: 'UpperTorso', Neck: 'Head', Head: 'Head', LeftArm: 'LeftUpperArm', RightArm: 'RightUpperArm', LeftForeArm: 'LeftLowerArm', RightForeArm: 'RightLowerArm', LeftUpLeg: 'LeftUpperLeg', RightUpLeg: 'RightUpperLeg', LeftLeg: 'LeftLowerLeg', RightLeg: 'RightLowerLeg', LeftFoot: 'LeftFoot', RightFoot: 'RightFoot' },
+  r6: { Hips: 'Torso', Spine: 'Torso', Neck: 'Head', Head: 'Head', LeftArm: 'Left Arm', RightArm: 'Right Arm', LeftUpLeg: 'Left Leg', RightUpLeg: 'Right Leg' },
+};
 function studioRig(scene) {
   const c = scene.clone(true), byName = {}, meshes = [];
-  c.traverse((o) => { if (o.isBone) byName[o.name] = o; });
-  c.traverse((o) => { if (o.isSkinnedMesh) { o.bind(new THREE.Skeleton(o.skeleton.bones.map((b) => byName[b.name]), o.skeleton.boneInverses), o.bindMatrix); o.frustumCulled = false; o.castShadow = true; meshes.push(o); } });
-  const B = byName; if (!B.Hips || !B.LeftArm || !B.RightUpLeg || !B.Head) return null;
+  let type = 'full'; scene.traverse((o) => { if (o.userData && o.userData.rigStudio && o.userData.rigStudio.rig) type = o.userData.rigStudio.rig; });
+  const key = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
+  c.traverse((o) => { if (o.isBone) byName[key(o.name)] = o; });
+  c.traverse((o) => { if (o.isSkinnedMesh) { o.bind(new THREE.Skeleton(o.skeleton.bones.map((b) => byName[key(b.name)]), o.skeleton.boneInverses), o.bindMatrix); o.frustumCulled = false; o.castShadow = true; meshes.push(o); } });
+  const N = STUDIO_NAMES[type] || STUDIO_NAMES.full, B = {};
+  for (const k in N) if (byName[key(N[k])]) B[k] = byName[key(N[k])];
+  if (!B.Hips || !B.LeftArm || !B.RightUpLeg || !B.Head) return null;
   const group = new THREE.Group(); group.add(c); group.updateMatrixWorld(true);
   const box = new THREE.Box3(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
   const size = box.getSize(new THREE.Vector3()), H = size.y || 1.8, w = (b) => b.getWorldPosition(new THREE.Vector3());
   c.position.y -= box.min.y;
   // the games' legL / armL are on the -x side (the character's right)
-  const rig = { group, meshes, root: B.Hips, hips: B.Hips, spine: B.Spine || B.Hips, head: B.Head, legL: B.RightUpLeg, legR: B.LeftUpLeg, armL: B.RightArm, armR: B.LeftArm, H, size, studio: B,
+  const rig = { group, meshes, root: B.Hips, hips: B.Hips, spine: B.Spine || B.Hips, head: B.Head, legL: B.RightUpLeg, legR: B.LeftUpLeg, armL: B.RightArm, armR: B.LeftArm, H, size, studio: B, type,
     cut: { hip: (w(B.Hips).y - box.min.y) / H, neck: (w(B.Neck || B.Head).y - box.min.y) / H, torso: Math.abs(w(B.LeftArm).x) / (size.x / 2 || 1) } };
   // the elbows, knees and chest follow the 4 bones the games move (every frame, just before the picture is made)
   const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
@@ -325,7 +336,34 @@ function studioRig(scene) {
   return rig;
 }
 
+/** 🧱 a Block Studio character (made in the panel, no file): smooth R15 or classic R6 */
+function makeBlock(ch, faces) {
+  const bc = buildBlock({ rig: ch.block.rig, colors: ch.block.colors }), B = bc.B, group = new THREE.Group(); group.add(bc.root);
+  // the games' legL / armL are on the -x side (the character's right)
+  const rig = { group, meshes: bc.meshes, root: B.hips, hips: B.hips, spine: B.chest, head: B.neck, legL: B.legR, legR: B.legL, armL: B.armR, armR: B.armL, H: bc.H, size: bc.size, block: bc,
+    cut: { hip: 2 / bc.H, neck: 4 / bc.H, torso: 0.5 } };
+  if (bc.kind === 'r15') {   // the knees and elbows follow the 4 parts the games turn (every frame, just before the picture)
+    const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
+    group.updateMatrixWorld = (force) => {
+      for (const sd of ['L', 'R']) {
+        const a = B['leg' + sd].rotation.x; B['knee' + sd].rotation.x = cl(a * 1.25, 0, 1.6) + 0.04;
+        const r = B['arm' + sd].rotation; B['elbow' + sd].rotation.x = -cl(0.18 + Math.abs(r.x) * 0.45 + Math.abs(r.z) * 0.25, 0, 1.5);
+      }
+      up(force);
+    };
+  }
+  // 😀 the face: its own chosen face when calm; the Faces library (a mix per player) or the drawn faces for the other moments
+  const fixed = ch.block.face ? faceTex(ch.block.face) : null, mine = {};
+  if (faces) for (const e of FACE_EXPR) { const L = faces[e] || []; if (L.length) mine[e] = L[Math.floor(Math.random() * L.length)]; }
+  const texOf = (e) => { if (e === 'normal' && fixed) return fixed; for (const x of FACE_FALL[e] || [e]) if (mine[x]) return faceTex(mine[x]); return drawnFace(e); };
+  let cur = ''; const face = { mine, get: () => cur, set(e) { if (e === cur) return; cur = e; bc.setFace(texOf(e)); } }; face.set('normal');
+  const s = Math.min(GAME_H / bc.H, 2.0 / 4) * (ch.scale || 1);
+  const holder = new THREE.Group(); group.scale.setScalar(s); group.rotation.y = (ch.rot || 0) * Math.PI / 180; holder.add(group);
+  return { holder, rig, face, top: bc.H * s };
+}
+
 export function makeCharacter(gltf, ch, faces) {
+  if (ch && ch.block) return makeBlock(ch, faces);
   const key = JSON.stringify(ch.rig || {}); gltf.userData.rigMemo = gltf.userData.rigMemo || {}; const memo = gltf.userData.rigMemo[key] = gltf.userData.rigMemo[key] || {};
   if (gltf.userData.studio === undefined) gltf.userData.studio = isStudio(gltf.scene);
   const rig = (gltf.userData.studio && studioRig(gltf.scene)) || autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
@@ -368,6 +406,7 @@ export function charKit(game, opt = {}) {
     let left = ids.filter((id) => !models.has(id)).length;
     if (ui.msg) ui.msg.textContent = left ? `⏳ loading ${left} character(s)…` : '';
     ids.forEach((id) => { if (models.has(id)) return; const c = list.find((x) => x.id === id);
+      if (c.block) { models.set(id, { block: true }); left--; return; }   // 🧱 built here, nothing to download
       loadModel(c.url).then((g) => { models.set(id, g); if (--left <= 0 && ui.msg) ui.msg.textContent = ''; fire(); })
         .catch(() => { if (ui.msg) ui.msg.textContent = '⚠️ ' + c.name + ' could not be loaded'; }); });
     if (!left) fire();
@@ -383,13 +422,13 @@ export function charKit(game, opt = {}) {
   .ck3 .it select{width:100%;background:#121a35;color:#fff;border:1px solid #2a3a70;border-radius:6px;padding:3px;font-size:12px}.ck3 .bt{display:flex;gap:6px;margin-top:8px}
   .ck3 .bt button{flex:1;border:1px solid #2f4290;border-radius:9px;background:#1d2a5a;color:#fff;padding:7px;font:700 12px system-ui,sans-serif;cursor:pointer}.ck3 .m{font:12px system-ui,sans-serif;color:#9fb0d6;margin-top:6px}`;
   const slotsInfo = () => (opt.slots ? opt.slots() : []);   // [{label}] — one per player
-  const thumb = (id) => { const c = list.find((x) => x.id === id); return c && c.thumb ? `/api/charfile.php?id=${c.id}&thumb=1&v=${c.v || 0}` : ''; };
+  const thumb = (id) => { const c = list.find((x) => x.id === id); return c && c.thumbUrl ? c.thumbUrl : c && c.thumb ? `/api/charfile.php?id=${c.id}&thumb=1&v=${c.v || 0}` : ''; };
   const draw = () => {
     if (!ui.box) return;
     const S = slotsInfo();
     if (!list.length) {   // nothing uploaded for this game yet: say where to do it
       ui.box.innerHTML = `<h4>🧍 PLAYERS</h4><div class="seg"><button class="on">Normal players</button><button disabled style="opacity:.45">My 3D characters</button></div>
-        <div class="m">No 3D characters for this game yet — Admin panel → <b>Characters</b> → upload a .glb, tick <b>Use this character in the games</b> and this game, then 💾 Save.</div>`;
+        <div class="m">No 3D characters for this game yet — Admin panel → <b>🧱 Block Studio</b> → make one and tick <b>🎮 use in the games</b> (or <b>Characters</b> → upload a .glb).</div>`;
       ui.msg = null; return;
     }
     ui.box.innerHTML = `<h4>🧍 PLAYERS</h4><div class="seg"><button data-m="0" class="${st.on ? '' : 'on'}">Normal players</button><button data-m="1" class="${st.on ? 'on' : ''}">My 3D characters</button></div>`

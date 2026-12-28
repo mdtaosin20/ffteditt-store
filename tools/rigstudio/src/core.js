@@ -24,6 +24,21 @@ export const MIRROR = (n) => n.startsWith('Left') ? 'Right' + n.slice(4) : n.sta
 export const NICE = { Hips: 'Hips', Spine: 'Spine', Spine1: 'Chest', Neck: 'Neck', Head: 'Head', LeftShoulder: 'L shoulder', LeftArm: 'L arm', LeftForeArm: 'L elbow', LeftHand: 'L hand',
   RightShoulder: 'R shoulder', RightArm: 'R arm', RightForeArm: 'R elbow', RightHand: 'R hand', LeftUpLeg: 'L hip', LeftLeg: 'L knee', LeftFoot: 'L ankle', LeftToeBase: 'L toes',
   RightUpLeg: 'R hip', RightLeg: 'R knee', RightFoot: 'R ankle', RightToeBase: 'R toes' };
+/* 🟦 R15 and 🟥 R6: the Roblox rigs. Each bone: [Roblox name, parent, the joint (of our 21) where it turns] + which of our 21 parts it takes */
+const side = (n, f) => [n, ...['Left', 'Right'].flatMap((s) => f(s))];
+export const RIGS = {
+  r15: { label: 'R15', bones: [['LowerTorso', null, 'Hips'], ['UpperTorso', 'LowerTorso', 'Spine'], ['Head', 'UpperTorso', 'Neck'],
+    ...['Left', 'Right'].flatMap((s) => [[s + 'UpperArm', 'UpperTorso', s + 'Arm'], [s + 'LowerArm', s + 'UpperArm', s + 'ForeArm'], [s + 'Hand', s + 'LowerArm', s + 'Hand'],
+      [s + 'UpperLeg', 'LowerTorso', s + 'UpLeg'], [s + 'LowerLeg', s + 'UpperLeg', s + 'Leg'], [s + 'Foot', s + 'LowerLeg', s + 'Foot']])],
+    of: (n) => ({ Hips: 'LowerTorso', Spine: 'UpperTorso', Spine1: 'UpperTorso', Neck: 'Head', Head: 'Head' }[n] || n.replace(/Shoulder$/, '!').replace(/(Left|Right)!/, 'UpperTorso')
+      .replace(/(Left|Right)Arm$/, '$1UpperArm').replace(/(Left|Right)ForeArm$/, '$1LowerArm').replace(/(Left|Right)UpLeg$/, '$1UpperLeg').replace(/(Left|Right)Leg$/, '$1LowerLeg').replace(/(Left|Right)ToeBase$/, '$1Foot')) },
+  r6: { label: 'R6', bones: [['Torso', null, 'Hips'], ['Head', 'Torso', 'Neck'], ['Left Arm', 'Torso', 'LeftArm'], ['Right Arm', 'Torso', 'RightArm'], ['Left Leg', 'Torso', 'LeftUpLeg'], ['Right Leg', 'Torso', 'RightUpLeg']],
+    of: (n) => /^(Hips|Spine|Spine1|LeftShoulder|RightShoulder)$/.test(n) ? 'Torso' : /^(Neck|Head)$/.test(n) ? 'Head' : /^Left(Arm|ForeArm|Hand)$/.test(n) ? 'Left Arm' : /^Right(Arm|ForeArm|Hand)$/.test(n) ? 'Right Arm' : n.startsWith('Left') ? 'Left Leg' : 'Right Leg' },
+  full: { label: 'Full 21', bones: BONES.map(([n, p]) => [n, p, n]), of: (n) => n },
+};
+export const NICE_RBX = { LowerTorso: 'Lower torso', UpperTorso: 'Upper torso', Head: 'Head', Torso: 'Torso', LeftUpperArm: 'L upper arm', LeftLowerArm: 'L elbow', LeftHand: 'L hand', RightUpperArm: 'R upper arm', RightLowerArm: 'R elbow', RightHand: 'R hand',
+  LeftUpperLeg: 'L upper leg', LeftLowerLeg: 'L knee', LeftFoot: 'L foot', RightUpperLeg: 'R upper leg', RightLowerLeg: 'R knee', RightFoot: 'R foot', 'Left Arm': 'L arm', 'Right Arm': 'R arm', 'Left Leg': 'L leg', 'Right Leg': 'R leg' };
+void side;
 const CHAIN = (n) => n.startsWith('LeftShoulder') || /^Left(Arm|ForeArm|Hand)$/.test(n) ? 'armL' : /^Right(Shoulder|Arm|ForeArm|Hand)$/.test(n) ? 'armR'
   : /^Left(UpLeg|Leg|Foot|ToeBase)$/.test(n) ? 'legL' : /^Right(UpLeg|Leg|Foot|ToeBase)$/.test(n) ? 'legR' : 'body';
 
@@ -53,7 +68,7 @@ export function bake(scene, rot = 0) {
       const s = new THREE.MeshStandardMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null, transparent: !!m.transparent, opacity: m.opacity ?? 1, vertexColors: !!m.vertexColors, roughness: 0.75, metalness: 0, side: m.side });
       s.name = m.name; return s;
     });
-    parts.push({ g, mats: Array.isArray(o.material) ? mats : mats[0], src: o });
+    parts.push({ g, mats: Array.isArray(o.material) ? mats : mats[0], src: o, name: o.name || (o.parent && o.parent.name) || '' });
   });
   if (!parts.length) throw new Error('No 3D shape found in this file');
   const box = new THREE.Box3(); for (const p of parts) { p.g.computeBoundingBox(); box.union(p.g.boundingBox); }
@@ -67,11 +82,11 @@ export function bake(scene, rot = 0) {
 
 /* ---------------- 🦴 characters that already have bones (Mixamo, Unreal, VRoid, Blender…) ---------------- */
 const ALIAS = {
-  Hips: ['hips', 'pelvis', 'jbipchips', 'root_hips', 'hip'], Spine: ['spine', 'spine01', 'jbipcspine', 'spine_01'], Spine1: ['spine2', 'chest', 'spine1', 'spine02', 'jbipcchest', 'upperchest', 'spine03'],
+  Hips: ['hips', 'pelvis', 'jbipchips', 'root_hips', 'hip', 'lowertorso'], Spine: ['spine', 'spine01', 'jbipcspine', 'spine_01', 'uppertorso'], Spine1: ['spine2', 'chest', 'spine1', 'spine02', 'jbipcchest', 'upperchest', 'spine03'],
   Neck: ['neck', 'neck01', 'jbipcneck'], Head: ['head', 'jbipchead'],
   LeftShoulder: ['leftshoulder', 'claviclel', 'shoulderl', 'lshoulder', 'jbiplshoulder'], LeftArm: ['leftarm', 'upperarml', 'leftupperarm', 'larm', 'arml', 'jbiplupperarm', 'upperarm_l'],
   LeftForeArm: ['leftforearm', 'lowerarml', 'leftlowerarm', 'forearml', 'lforearm', 'jbipllowerarm'], LeftHand: ['lefthand', 'handl', 'lhand', 'jbiplhand'],
-  LeftUpLeg: ['leftupleg', 'thighl', 'leftupperleg', 'upperlegl', 'lthigh', 'jbiplupperleg'], LeftLeg: ['leftleg', 'calfl', 'leftlowerleg', 'lowerlegl', 'shinl', 'lcalf', 'jbipllowerleg'],
+  LeftUpLeg: ['leftupleg', 'thighl', 'leftupperleg', 'upperlegl', 'lthigh', 'jbiplupperleg'], LeftLeg: ['leftlowerleg', 'leftleg', 'calfl', 'lowerlegl', 'shinl', 'lcalf', 'jbipllowerleg'],
   LeftFoot: ['leftfoot', 'footl', 'lfoot', 'jbiplfoot'], LeftToeBase: ['lefttoebase', 'balll', 'lefttoes', 'toel', 'toesl', 'jbipltoebase'],
 };
 for (const k of Object.keys(ALIAS)) if (k.startsWith('Left')) ALIAS['Right' + k.slice(4)] = ALIAS[k].map((a) => a.replace(/^left/, 'right').replace(/l$/, 'r').replace(/^l(?=[a-z])/, 'r').replace('jbipl', 'jbipr'));
@@ -86,6 +101,51 @@ export function findSkeleton(scene) {
 }
 const armsOut = (J) => { for (const s of ['Left', 'Right']) { const a = new THREE.Vector3(...J[s + 'Arm']), h = new THREE.Vector3(...J[s + 'Hand']), d = h.sub(a).normalize(); if (d.y > -0.9) return true; } return false; };   // more than ~25° away from hanging down
 const DOWN = (s) => new THREE.Vector3(s * Math.sin(0.15), -Math.cos(0.15), 0);   // hanging, 9° away from the body
+/* ---------------- 🟦 Roblox characters made of named parts (R15: LeftUpperArm…, R6: "Left Arm"…) ---------------- */
+const RBX15 = { lowertorso: 'Hips', uppertorso: 'Spine1', head: 'Head', leftupperarm: 'LeftArm', leftlowerarm: 'LeftForeArm', lefthand: 'LeftHand', rightupperarm: 'RightArm', rightlowerarm: 'RightForeArm', righthand: 'RightHand',
+  leftupperleg: 'LeftUpLeg', leftlowerleg: 'LeftLeg', leftfoot: 'LeftFoot', rightupperleg: 'RightUpLeg', rightlowerleg: 'RightLeg', rightfoot: 'RightFoot' };
+const RBX6 = { torso: 'Spine1', head: 'Head', leftarm: 'LeftArm', rightarm: 'RightArm', leftleg: 'LeftUpLeg', rightleg: 'RightUpLeg' };
+const pnorm = (s) => String(s || '').toLowerCase().replace(/\.\d+$/, '').replace(/[^a-z]/g, '');
+/** which Roblox rig the file's part names (or bone names) show: 'r15', 'r6' or null */
+export function robloxKind(scene, parts) {
+  const names = new Set(); scene.traverse((o) => names.add(pnorm(o.name))); if (parts) for (const p of parts) names.add(pnorm(p.name));
+  const n15 = Object.keys(RBX15).filter((k) => names.has(k)).length, n6 = Object.keys(RBX6).filter((k) => names.has(k)).length;
+  return n15 >= 8 ? 'r15' : n6 >= 5 && !names.has('uppertorso') ? 'r6' : null;
+}
+/** joints from the boxes of the Roblox parts (where the pieces meet) */
+function rbxJoints(parts, kind, J) {
+  const T = kind === 'r15' ? RBX15 : RBX6, box = {};
+  for (const p of parts) { const k = pnorm(p.name); if (T[k]) { p.rbx = T[k]; p.g.computeBoundingBox(); box[k] = box[k] ? box[k].union(p.g.boundingBox) : p.g.boundingBox.clone(); } }
+  const c = (b) => b.getCenter(new THREE.Vector3()), h = (b) => b.max.y - b.min.y, mid = (a, b) => (a + b) / 2;
+  const set = (n, x, y, z) => { J[n] = [x, y, z]; };
+  if (kind === 'r15') {
+    const lt = box.lowertorso, ut = box.uppertorso, hd = box.head;
+    if (lt) { const q = c(lt); set('Hips', q.x, q.y, q.z); if (ut) set('Spine', q.x, mid(lt.max.y, ut.min.y), q.z); }
+    if (ut) { const q = c(ut); set('Spine1', q.x, q.y, q.z); set('Neck', q.x, hd ? mid(ut.max.y, hd.min.y) : ut.max.y, q.z); }
+    if (hd) { const q = c(hd); set('Head', q.x, hd.min.y + h(hd) * 0.3, q.z); }
+    for (const s of ['left', 'right']) {
+      const S = s === 'left' ? 'Left' : 'Right', ua = box[s + 'upperarm'], la = box[s + 'lowerarm'], hn = box[s + 'hand'], ul = box[s + 'upperleg'], ll = box[s + 'lowerleg'], ft = box[s + 'foot'];
+      if (ua) { const q = c(ua), w = Math.min(ua.max.x - ua.min.x, ua.max.z - ua.min.z); set(S + 'Arm', q.x, ua.max.y - Math.min(h(ua) * 0.3, w * 0.5), q.z); }
+      if (ua && la) { const q = c(la); set(S + 'ForeArm', q.x, mid(ua.min.y, la.max.y), q.z); }
+      if (la && hn) { const q = c(hn); set(S + 'Hand', q.x, mid(la.min.y, hn.max.y), q.z); }
+      if (ul) { const q = c(ul); set(S + 'UpLeg', q.x, ul.max.y - h(ul) * 0.12, q.z); }
+      if (ul && ll) { const q = c(ll); set(S + 'Leg', q.x, mid(ul.min.y, ll.max.y), q.z); }
+      if (ll && ft) { const q = c(ft); set(S + 'Foot', q.x, mid(ll.min.y, ft.max.y), q.z); set(S + 'ToeBase', q.x, ft.min.y + h(ft) * 0.3, ft.max.z - (ft.max.z - ft.min.z) * 0.25); }
+      if (J[S + 'Arm'] && J.Spine1) set(S + 'Shoulder', mid(J[S + 'Arm'][0], J.Spine1[0]), J[S + 'Arm'][1], J[S + 'Arm'][2]);
+    }
+  } else {
+    const t = box.torso, hd = box.head;
+    if (t) { const q = c(t); set('Hips', q.x, t.min.y + h(t) * 0.25, q.z); set('Spine', q.x, t.min.y + h(t) * 0.5, q.z); set('Spine1', q.x, t.min.y + h(t) * 0.75, q.z); set('Neck', q.x, t.max.y, q.z); }
+    if (hd) { const q = c(hd); set('Head', q.x, hd.min.y + h(hd) * 0.3, q.z); }
+    for (const s of ['left', 'right']) {
+      const S = s === 'left' ? 'Left' : 'Right', a = box[s + 'arm'], l = box[s + 'leg'];
+      if (a) { const q = c(a); set(S + 'Arm', q.x, a.max.y - h(a) * 0.25, q.z); set(S + 'ForeArm', q.x, a.min.y + h(a) * 0.45, q.z); set(S + 'Hand', q.x, a.min.y + h(a) * 0.12, q.z); }
+      if (a && J.Spine1) set(S + 'Shoulder', mid(J[S + 'Arm'][0], J.Spine1[0]), J[S + 'Arm'][1], J[S + 'Arm'][2]);
+      if (l) { const q = c(l); set(S + 'UpLeg', q.x, l.max.y - h(l) * 0.04, q.z); set(S + 'Leg', q.x, l.min.y + h(l) * 0.5, q.z); set(S + 'Foot', q.x, l.min.y + h(l) * 0.1, q.z); set(S + 'ToeBase', q.x, l.min.y + h(l) * 0.03, l.max.z - (l.max.z - l.min.z) * 0.2); }
+    }
+  }
+  return J;
+}
 /** open a file for rigging: arms brought down if they are spread (T-pose / A-pose), joints from the file's own bones if it has them */
 export function prepare(src, rot = 0) {
   const scene = src.scene; scene.updateMatrixWorld(true);
@@ -109,6 +169,12 @@ export function prepare(src, rot = 0) {
   }
   // 🧭 which way does it face? Its own bones tell: the left hip must end up on +x (then the face looks at +z, the front)
   let face = 0;
+  const kind = robloxKind(scene);
+  if (!map && kind) {   // Roblox parts: the left arm must end up on +x
+    const ctr = (want) => { const b = new THREE.Box3(); scene.traverse((o) => { if (o.isMesh && want.includes(pnorm(o.name || (o.parent && o.parent.name)))) b.expandByObject(o); }); return b.isEmpty() ? null : b.getCenter(new THREE.Vector3()); };
+    const L = ctr(['leftupperarm', 'leftlowerarm', 'lefthand', 'leftarm']), R = ctr(['rightupperarm', 'rightlowerarm', 'righthand', 'rightarm']);
+    if (L && R) { const l = L.sub(R); face = Math.round(Math.atan2(l.z, l.x) * 180 / Math.PI); }
+  }
   if (map) {
     const l = map.LeftUpLeg.getWorldPosition(new THREE.Vector3()).sub(map.RightUpLeg.getWorldPosition(new THREE.Vector3()));
     if (Math.hypot(l.x, l.z) > 1e-6) face = Math.round(Math.atan2(l.z, l.x) * 180 / Math.PI);
@@ -142,6 +208,7 @@ export function prepare(src, rot = 0) {
   }
   for (const [b, q] of keep) b.quaternion.copy(q);
   scene.updateMatrixWorld(true);
+  if (!J && kind) { J = rbxJoints(parts, kind, autoJoints(parts)); return { parts, joints: J, lowered: false, own: false, ownSkin: false, turned: face, kind }; }
   if (!J) {
     J = autoJoints(parts);
     if (armsOut(J)) {   // a model without bones in T-pose: bend its arms down with a quick soft rig, then use that as the shape
@@ -160,7 +227,7 @@ export function prepare(src, rot = 0) {
       return { parts: newParts, joints: J2, lowered: true, own: false, ownSkin: false };
     }
   }
-  return { parts, joints: J, lowered, own, ownSkin, turned: face };
+  return { parts, joints: J, lowered, own, ownSkin, turned: face, kind };
 }
 
 /* ---------------- 🤖 automatic joints ---------------- */
@@ -260,7 +327,7 @@ const segOf = (J, n) => {   // the bone's line: from its joint to its child (or 
 const segDist = (p, [a, b], out) => { const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / Math.max(1e-9, ab.lengthSq()), 0, 1); if (out) out.t = t; return p.distanceTo(a.clone().addScaledVector(ab, t)); };
 
 /** build the rigged character: SkinnedMeshes + 21 bones. mode 'roblox' (every point follows one bone) or 'smooth' (soft bends) */
-export function buildRig(parts, J, mode = 'roblox') {
+export function buildRig(parts, J, mode = 'roblox', type = 'full') {
   const root = new THREE.Group(); root.name = 'Character';
   const bones = {};
   for (const [n, p] of BONES) {
@@ -286,6 +353,13 @@ export function buildRig(parts, J, mode = 'roblox') {
   const p = new THREE.Vector3(), o = {};
   const meshes = [];
   for (const part of parts) {
+    if (part.rbx && IDX[part.rbx] !== undefined) {   // 🟦 a Roblox part (LeftUpperArm, Torso…): the whole piece follows its bone
+      const g = part.g.clone(), n = g.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { si[i * 4] = IDX[part.rbx]; sw[i * 4] = 1; }
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      const sm = new THREE.SkinnedMesh(g, Array.isArray(part.mats) ? part.mats.map((m) => m.clone()) : part.mats.clone()); sm.name = part.name || 'Body' + meshes.length; sm.frustumCulled = false;
+      root.add(sm); sm.bind(skeleton, new THREE.Matrix4()); meshes.push(sm); continue;
+    }
     if (mode === 'own' && part.own) {   // 🦴 the file's own skin (moved onto our bones)
       const g = part.g.clone();
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(part.own.si.slice(), 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(part.own.sw.slice(), 4));
@@ -370,7 +444,30 @@ export function buildRig(parts, J, mode = 'roblox') {
     meshes.push(sm);
   }
   skeleton.calculateInverses();
-  return { root, bones, skeleton, meshes, J };
+  const r21 = { root, bones, skeleton, meshes, J, type: 'full', list: RIGS.full.bones };
+  return type === 'full' || !RIGS[type] ? r21 : toType(r21, type);
+}
+/** the same character on the R15 / R6 bones: every point's weights go to the Roblox part that holds it (elbows, knees… merge in R6) */
+function toType(r, type) {
+  const T = RIGS[type], root = new THREE.Group(); root.name = 'Character';
+  const bones = {};
+  for (const [n, p, j] of T.bones) { const b = new THREE.Bone(); b.name = n; bones[n] = b; const at = new THREE.Vector3(...r.J[j]); if (p) at.sub(new THREE.Vector3(...r.J[T.bones.find((x) => x[0] === p)[2]])); b.position.copy(at); if (p) bones[p].add(b); }
+  root.add(bones[T.bones[0][0]]); root.updateMatrixWorld(true);
+  const list = T.bones.map(([n]) => bones[n]), skeleton = new THREE.Skeleton(list), TI = Object.fromEntries(T.bones.map(([n], i) => [n, i]));
+  const map = BONES.map(([n]) => TI[T.of(n)] ?? 0);
+  const meshes = [];
+  for (const m of r.meshes) {
+    const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count, a = new Uint16Array(n * 4), w = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const acc = {}; for (let k = 0; k < 4; k++) { const x = sw.getComponent(i, k); if (x > 0) { const t = map[si.getComponent(i, k)]; acc[t] = (acc[t] || 0) + x; } }
+      const e = Object.entries(acc).sort((p, q) => q[1] - p[1]).slice(0, 4), sum = e.reduce((s2, [, x]) => s2 + x, 0) || 1;
+      for (let k = 0; k < 4; k++) { a[i * 4 + k] = e[k] ? +e[k][0] : 0; w[i * 4 + k] = e[k] ? e[k][1] / sum : (k === 0 ? 1 : 0); }
+    }
+    const g2 = g.clone(); g2.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(a, 4)); g2.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+    const sm = new THREE.SkinnedMesh(g2, m.material); sm.name = m.name; sm.frustumCulled = false; root.add(sm); sm.bind(skeleton, new THREE.Matrix4()); meshes.push(sm);
+  }
+  skeleton.calculateInverses();
+  return { root, bones, skeleton, meshes, J: r.J, type, list: T.bones };
 }
 
 /** connected pieces of a mesh (points at the same spot count as joined) */
@@ -409,9 +506,9 @@ export const MOVES = {
       LeftUpLeg: [-Math.max(0, a) * 0.7, 0, 0], RightUpLeg: [-Math.max(0, -a) * 0.7, 0, 0], LeftLeg: [Math.max(0, a) * 1.2, 0, 0], RightLeg: [Math.max(0, -a) * 1.2, 0, 0], Head: [0, 0, -a * 0.2] }; } },
 };
 /** put a pose on the bones: {Bone: [x,y,z] radians} on top of the manual pose */
-export function applyPose(rig, pose, manual = {}) {
-  for (const [n] of BONES) { const b = rig.bones[n], m = manual[n] || [0, 0, 0], q = pose[n] || [0, 0, 0]; b.rotation.set(m[0] + q[0], m[1] + q[1], m[2] + q[2]); }
-  rig.bones.Hips.position.set(rig.J.Hips[0], rig.J.Hips[1] + (pose._y || 0), rig.J.Hips[2]);
+export function applyPose(rig, pose, manual = {}) {   // pose: by our 21 joints · manual: by the rig's own bone names
+  for (const [n, , j] of rig.list) { const b = rig.bones[n], m = manual[n] || [0, 0, 0], q = pose[j] || [0, 0, 0]; b.rotation.set(m[0] + q[0], m[1] + q[1], m[2] + q[2]); }
+  const r0 = rig.list[0]; rig.bones[r0[0]].position.set(rig.J[r0[2]][0], rig.J[r0[2]][1] + (pose._y || 0), rig.J[r0[2]][2]);
 }
 /** a test move → an animation clip (30 frames a second), saved inside the .glb so other apps can play it too */
 export function moveClip(name) {
@@ -424,9 +521,10 @@ export function moveClip(name) {
   }
   return { name: mv.label, times, q, y };
 }
-export function clipFromData(d, rig) {
-  const tracks = []; for (const b in d.q) tracks.push(new THREE.QuaternionKeyframeTrack(b + '.quaternion', d.times, d.q[b]));
-  if (d.y) { const v = []; for (let i = 0; i < d.times.length; i++) v.push(rig.J.Hips[0] + (d.x ? d.x[i] : 0), rig.J.Hips[1] + d.y[i], rig.J.Hips[2] + (d.z ? d.z[i] : 0)); tracks.push(new THREE.VectorKeyframeTrack('Hips.position', d.times, v)); }
+export function clipFromData(d, rig) {   // (moves are kept by our 21 joints; each rig bone takes the turn of its joint)
+  const tracks = []; for (const [n, , j] of rig.list) if (d.q[j]) tracks.push(new THREE.QuaternionKeyframeTrack(n + '.quaternion', d.times, d.q[j]));
+  const r0 = rig.list[0], H = rig.J[r0[2]];
+  if (d.y) { const v = []; for (let i = 0; i < d.times.length; i++) v.push(H[0] + (d.x ? d.x[i] : 0), H[1] + d.y[i], H[2] + (d.z ? d.z[i] : 0)); tracks.push(new THREE.VectorKeyframeTrack(r0[0] + '.position', d.times, v)); }
   return new THREE.AnimationClip(d.name, -1, tracks);
 }
 
@@ -545,7 +643,7 @@ export function skinColour(rig, face) {
 /** the finished character as one .glb: bones, skin, the test moves + your Mixamo moves, the face box in "extras" */
 export async function exportGlb(rig, meta, clipsData) {
   removeFace(rig); applyPose(rig, {}, {});
-  rig.root.userData.rigStudio = { v: 1, bones: 'mixamo', mode: meta.mode, face: meta.face, skin: meta.skin || '', height: H0, joints: rig.J };
+  rig.root.userData.rigStudio = { v: 2, rig: rig.type, bones: rig.type === 'full' ? 'mixamo' : 'roblox-' + rig.type, mode: meta.mode, face: meta.face, skin: meta.skin || '', height: H0, joints: rig.J };
   const clips = clipsData.map((d) => clipFromData(d, rig));
   // colour pictures without see-through parts are saved as JPEG (a much smaller file)
   for (const m of rig.meshes.flatMap((x) => Array.isArray(x.material) ? x.material : [x.material])) if (m.map && !m.transparent && !(m.alphaTest > 0)) m.map.userData.mimeType = 'image/jpeg';

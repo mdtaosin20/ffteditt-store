@@ -1,5 +1,5 @@
 // 🦴 Rig Studio — the app screens: 1 Import · 2 Bones · 3 Face · 4 Pose & test (+ save / send to the panel)
-import { THREE, H0, BONES, MIRROR, NICE, MOVES, parseFile, bake, prepare, autoJoints, buildRig, applyPose, moveClip, clipFromData, retarget, testFace, putFace, removeFace, autoFace, skinColour, colourAt, exportGlb } from './core.js';
+import { THREE, H0, BONES, MIRROR, NICE, NICE_RBX, RIGS, MOVES, parseFile, bake, prepare, autoJoints, buildRig, applyPose, moveClip, clipFromData, retarget, testFace, putFace, removeFace, autoFace, skinColour, colourAt, exportGlb } from './core.js';
 
 const VERSION = '1.0';
 const $ = (s, r = document) => r.querySelector(s);
@@ -45,7 +45,7 @@ const onPlane = (x, y, point) => { const n = cam.getWorldDirection(new THREE.Vec
 /* ---------- state ---------- */
 let C = null;            // the open character (saved record)
 let prepInfo = {};       // what prepare() found: own bones? arms brought down?
-let parts = null, srcCache = new Map(), rig = null, shown = null, playing = null, playT = 0, mixer = null, selected = 'LeftForeArm', faceKind = 'normal', mirror = true, picking = false;
+let parts = null, srcCache = new Map(), rig = null, shown = null, playing = null, playT = 0, mixer = null, selected = 'LeftForeArm', selB = '', faceKind = 'normal', mirror = true, picking = false;
 let loopOn = false, last = 0;
 const STEP_NAMES = { 2: 'Bones', 3: 'Face', 4: 'Pose & test' };
 
@@ -130,7 +130,8 @@ async function open(id) {
   try {
     let src = srcCache.get(C.id); if (!src) { src = await parseFile(C.file, C.name + '.' + C.ext); srcCache.set(C.id, src); }
     const pr = prepare(src, C.rot || 0); parts = pr.parts; prepInfo = pr;
-    if (!C.joints || C.prepV !== 2) { C.joints = pr.joints; if (pr.ownSkin) C.mode = 'own'; C.prepV = 2; C.step = 2; C.face = null; await save(); }   // (characters opened by an older version: find the joints again)
+    if (!C.joints || C.prepV !== 3) { C.joints = pr.joints; if (pr.ownSkin) C.mode = 'own'; C.type = pr.kind || C.type || 'r15'; C.prepV = 3; C.step = 2; C.face = null; C.pose = {}; await save(); }   // (characters opened by an older version: find the joints again)
+    if (!RIGS[C.type]) C.type = 'r15';
     if (C.mode === 'own' && !pr.ownSkin) C.mode = 'smooth';
   } catch (e) { busy(); toast('⚠️ ' + (e.message || e), 5000); return home(); }
   busy();
@@ -151,7 +152,7 @@ function head(n) {
     <div class="steps">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
 }
 function rebuild() {
-  rig = buildRig(parts, C.joints, C.mode || 'roblox');
+  rig = buildRig(parts, C.joints, C.mode || 'roblox', C.type || 'r15');
   show(rig.root);
 }
 async function step(n) {
@@ -168,9 +169,11 @@ function stepBones() {
   const g = new THREE.Group(); for (const p of parts) { const mats = (Array.isArray(p.mats) ? p.mats : [p.mats]).map((m) => { const c = m.clone(); c.transparent = true; c.opacity = 0.55; c.depthWrite = false; return c; }); g.add(new THREE.Mesh(p.g, Array.isArray(p.mats) ? mats : mats[0])); }
   bakedView = g; show(g);
   Object.assign(camS, { yaw: 0, pitch: 0.06, dist: 4.4, ty: 0.9 });
-  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">${prepInfo.own ? '🦴 Its own bones were found and used' : '🤖 Found by itself'}${prepInfo.turned ? ' · turned to face you' : ''}${prepInfo.lowered ? ' · arms brought down' : ''} — drag a dot to fix it</span></div>
+  app.innerHTML = head(2) + `<div class="view" id="v"><span class="lbl">${prepInfo.kind ? (prepInfo.kind === 'r6' ? '🟥 Roblox R6 parts found' : '🟦 Roblox R15 parts found') : prepInfo.own ? '🦴 Its own bones were found and used' : '🤖 Found by itself'}${prepInfo.turned ? ' · turned to face you' : ''}${prepInfo.lowered ? ' · arms brought down' : ''} — drag a dot to fix it</span></div>
     <div class="seg" id="views"><button data-y="0" class="on">Front</button><button data-y="90">Side</button><button data-y="180">Back</button><button data-y="turn">↻ Turn model</button></div>
-    <div class="chips" id="chips">${BONES.map(([n]) => `<button data-b="${n}" class="${n === selected ? 'on' : ''}">${NICE[n]}</button>`).join('')}</div>
+    <div class="seg" id="rtype">${['r15', 'r6', 'full'].map((t) => `<button data-t="${t}" class="${C.type === t ? 'on' : ''}">${{ r15: '🟦 R15', r6: '🟥 R6', full: '🦴 Full 21' }[t]}</button>`).join('')}</div>
+    <p class="note" id="rnote"></p>
+    <div class="chips" id="chips"></div>
     <label class="chk"><input type="checkbox" id="mir" ${mirror ? 'checked' : ''}> 🪞 Mirror: moving a left joint moves the right one too</label>
     <div class="seg" id="mode">${prepInfo.ownSkin ? `<button data-m="own" class="${C.mode === 'own' ? 'on' : ''}">🦴 Its own skin</button>` : ''}<button data-m="roblox" class="${C.mode === 'roblox' || !C.mode ? 'on' : ''}">🧱 Roblox style</button><button data-m="smooth" class="${C.mode === 'smooth' ? 'on' : ''}">🫧 Smooth skin</button></div>
     <p class="note">${prepInfo.ownSkin ? '🦴 uses the bends the character came with (best when it already had bones). ' : ''}🧱 every part turns like a block at its joint (best for blocky characters). 🫧 soft bends at elbows and knees (best for round characters).</p>
@@ -182,6 +185,13 @@ function stepBones() {
     if (b.dataset.y === 'turn') { C.rot = ((C.rot || 0) + 90) % 360; busy('Turning…'); await tick(); const src = srcCache.get(C.id); const pr = prepare(src, C.rot); parts = pr.parts; prepInfo = pr; C.joints = pr.joints; busy(); await save(); stepBones(); toast('↻ Turned 90° — the face should look at you in Front'); return; }
     camS.yaw = +b.dataset.y * Math.PI / 180; $('#views').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
   };
+  const chips = () => {
+    const T = RIGS[C.type]; if (!T.bones.some((x) => x[2] === selected)) selected = T.bones[3] ? T.bones[3][2] : 'Neck';
+    $('#chips').innerHTML = T.bones.map(([n, , j]) => `<button data-b="${j}" class="${j === selected ? 'on' : ''}">${C.type === 'full' ? NICE[j] : NICE_RBX[n] || n}</button>`).join('');
+    $('#rnote').textContent = { r15: '🟦 R15 — Roblox\'s 15 parts: arms bend at the elbow, legs at the knee, hands and feet turn. Best for videos.', r6: '🟥 R6 — classic Roblox: 6 parts (head, torso, 2 arms, 2 legs). Arms and legs swing straight, no elbows or knees.', full: '🦴 Full 21 — the Mixamo skeleton (neck, chest, shoulders and toes too). For Mixamo moves and other apps.' }[C.type];
+  };
+  chips();
+  $('#rtype').onclick = async (e) => { const b = e.target.closest('button'); if (!b) return; C.type = b.dataset.t; C.pose = {}; $('#rtype').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); chips(); await save(); };
   $('#chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; selected = b.dataset.b; $('#chips').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
   $('#mir').onchange = (e) => { mirror = e.target.checked; };
   $('#mode').onclick = async (e) => { const b = e.target.closest('button'); if (!b) return; C.mode = b.dataset.m; $('#mode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); await save(); };
@@ -238,7 +248,7 @@ function stepPose() {
   Object.assign(camS, { yaw: 0.5, pitch: 0.12, dist: 4.4, ty: 0.9 });
   const moves = C.moves || [];
   app.innerHTML = head(4) + `<div class="view" id="v"><span class="lbl">Tap a joint, then drag it (or the sliders) to bend · drag elsewhere to turn · pinch to zoom</span></div>
-    <div class="chips" id="sel"><b style="font-size:13px;align-self:center">Joint:</b> <button class="on" id="selb">${NICE[selected]}</button></div>
+    <div class="chips" id="sel"><b style="font-size:13px;align-self:center">${RIGS[C.type].label} · Joint:</b> <button class="on" id="selb"></button></div>
     <div class="sl"><label><span>Bend (forward / back)</span><b id="v0"></b></label><input type="range" id="r0" min="-180" max="180" step="1"></div>
     <div class="sl"><label><span>Side (out / in)</span><b id="v2"></b></label><input type="range" id="r2" min="-180" max="180" step="1"></div>
     <div class="sl"><label><span>Twist</span><b id="v1"></b></label><input type="range" id="r1" min="-180" max="180" step="1"></div>
@@ -249,9 +259,10 @@ function stepPose() {
     <div class="btns"><button class="btn" id="prev">↩ Face</button></div>
     <p class="note">The bends here are only to test. The games move the character themselves (kick, jump, cheer…). Saved inside the .glb: the 21 bones, the skin, the face spot, the 5 test moves and your Mixamo moves.</p><div class="pad"></div>`;
   attach($('#v')); startLoop();
-  const sliders = () => { const r = C.pose[selected] || [0, 0, 0]; for (const i of [0, 1, 2]) { $('#r' + i).value = Math.round(r[i] * 180 / Math.PI); $('#v' + i).textContent = Math.round(r[i] * 180 / Math.PI) + '°'; } $('#selb').textContent = NICE[selected]; };
+  if (!rig.bones[selB]) selB = (rig.list.find((x) => /ForeArm|LowerArm/.test(x[0])) || rig.list.find((x) => /Arm/.test(x[0])) || rig.list[0])[0];
+  const sliders = () => { const r = C.pose[selB] || [0, 0, 0]; for (const i of [0, 1, 2]) { $('#r' + i).value = Math.round(r[i] * 180 / Math.PI); $('#v' + i).textContent = Math.round(r[i] * 180 / Math.PI) + '°'; } $('#selb').textContent = boneLabel(selB); };
   sliders();
-  for (const i of [0, 1, 2]) $('#r' + i).oninput = (e) => { stopPlay(); const r = (C.pose[selected] ||= [0, 0, 0]); r[i] = +e.target.value * Math.PI / 180; $('#v' + i).textContent = e.target.value + '°'; applyPose(rig, {}, C.pose); };
+  for (const i of [0, 1, 2]) $('#r' + i).oninput = (e) => { stopPlay(); const r = (C.pose[selB] ||= [0, 0, 0]); r[i] = +e.target.value * Math.PI / 180; $('#v' + i).textContent = e.target.value + '°'; applyPose(rig, {}, C.pose); };
   for (const i of [0, 1, 2]) $('#r' + i).onchange = () => save();
   $('#tests').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const on = playing && playing.name === b.dataset.m; stopPlay(); if (!on) { playing = { name: b.dataset.m }; playT = 0; b.classList.add('on'); } };
   $('#mv').onclick = async (e) => {
@@ -293,7 +304,7 @@ async function finish(how) {
   let bytes;
   try {
     const clips = ['kick', 'jump', 'wave', 'run', 'dance'].map(moveClip).concat(C.moves || []);
-    bytes = await exportGlb(rig, { mode: C.mode, face: C.face, skin: C.skin || C.skinAuto || '' }, clips);
+    bytes = await exportGlb(rig, { mode: C.mode, face: C.face, skin: C.skin || C.skinAuto || '' }, clips);   // (the rig type travels in rig.type)
   } catch (e) { busy(); toast('⚠️ ' + (e.message || e), 6000); return; }
   finally { applyPose(rig, {}, C.pose || {}); putFace(rig, C.face, testFace(faceKind), C.skin || C.skinAuto); }
   const name = (C.name || 'character').replace(/[^\w\- ]+/g, '').trim() + '.glb';
@@ -320,7 +331,13 @@ async function finish(how) {
 }
 
 /* ---------- touch / mouse on the 3D view ---------- */
-function jointWorld(n) { if (rig) return rig.bones[n].getWorldPosition(new THREE.Vector3()); return new THREE.Vector3(...C.joints[n]); }
+const boneLabel = (n) => C.type === 'full' ? NICE[n] || n : NICE_RBX[n] || n;
+/** the dots on the view: in Bones = the joints of the chosen rig type (by our joint names), in Pose = the rig's own bones */
+function dots() {
+  if (mode === 'pose' && rig) return rig.list.map(([n, p]) => ({ k: n, pk: p, pos: rig.bones[n].getWorldPosition(new THREE.Vector3()), bend: /ForeArm|LowerArm|LowerLeg|^(Left|Right)Leg$/.test(n), on: n === selB }));
+  const T = RIGS[C.type || 'r15'], jOf = Object.fromEntries(T.bones.map(([n, , j]) => [n, j]));
+  return T.bones.map(([n, p, j]) => ({ k: j, pk: p ? jOf[p] : null, pos: new THREE.Vector3(...C.joints[j]), bend: /ForeArm|^(Left|Right)Leg$/.test(j), on: j === selected }));
+}
 function faceRect() {   // the face box on screen
   const f = C.face, a = toScreen(new THREE.Vector3(f.x - f.w / 2, f.y + f.h / 2, faceZ)), b = toScreen(new THREE.Vector3(f.x + f.w / 2, f.y - f.h / 2, faceZ));
   return { x0: a[0], y0: a[1], x1: b[0], y1: b[1] };
@@ -349,9 +366,10 @@ function wireView(m, onFaceDone, onSelect) {
     }
     // the nearest joint dot
     let best = null, bd = 28;
-    for (const [n] of BONES) { const s = toScreen(jointWorld(n)), d = Math.hypot(s[0] - x, s[1] - y); if (d < bd) { bd = d; best = n; } }
+    for (const d0 of dots()) { const s = toScreen(d0.pos), d = Math.hypot(s[0] - x, s[1] - y); if (d < bd) { bd = d; best = d0.k; } }
     if (best) {
-      selected = best; document.querySelectorAll('#chips button').forEach((b) => b.classList.toggle('on', b.dataset.b === best)); onSelect && onSelect();
+      if (m === 'bones') { selected = best; document.querySelectorAll('#chips button').forEach((b) => b.classList.toggle('on', b.dataset.b === best)); } else selB = best;
+      onSelect && onSelect();
       drag = m === 'bones' ? { k: 'joint', n: best } : { k: 'bend', n: best, x, y, r: (C.pose[best] || [0, 0, 0]).slice() };
       if (m === 'pose') stopPlay();
     } else drag = { k: 'orbit', x, y, yaw: camS.yaw, pitch: camS.pitch };
@@ -399,11 +417,11 @@ function drawOverlay() {
     const [mx, my] = at(...f.mouth); ovg.strokeStyle = '#ff8fa3'; ovg.beginPath(); ovg.ellipse(mx, my, 22, 9, 0, 0, 7); ovg.stroke();
     return;
   }
-  const P = {}; for (const [n] of BONES) P[n] = toScreen(jointWorld(n));
+  const D = dots(), P = {}; for (const d of D) P[d.k] = toScreen(d.pos);
   ovg.lineCap = 'round'; ovg.lineWidth = 4; ovg.strokeStyle = mode === 'pose' ? 'rgba(255,212,59,.55)' : '#ffd43b';
-  for (const [n, p] of BONES) if (p) { ovg.beginPath(); ovg.moveTo(P[p][0], P[p][1]); ovg.lineTo(P[n][0], P[n][1]); ovg.stroke(); }
-  for (const [n] of BONES) {
-    const bend = /ForeArm|Leg$/.test(n) && !/UpLeg/.test(n), on = n === selected, r = on ? 10 : bend ? 8 : 6;
+  for (const d of D) if (d.pk && P[d.pk]) { ovg.beginPath(); ovg.moveTo(P[d.pk][0], P[d.pk][1]); ovg.lineTo(P[d.k][0], P[d.k][1]); ovg.stroke(); }
+  for (const d of D) {
+    const n = d.k, bend = d.bend, on = d.on, r = on ? 10 : bend ? 8 : 6;
     ovg.beginPath(); ovg.arc(P[n][0], P[n][1], r, 0, 7); ovg.fillStyle = on ? '#ff4d6d' : bend ? '#ff8fa3' : '#fff'; ovg.fill(); ovg.lineWidth = 2.5; ovg.strokeStyle = '#0b1126'; ovg.stroke();
     if (on) { ovg.setLineDash([6, 5]); ovg.strokeStyle = '#ff4d6d'; ovg.lineWidth = 2; ovg.beginPath(); ovg.arc(P[n][0], P[n][1], 20, 0, 7); ovg.stroke(); ovg.setLineDash([]); }
   }
