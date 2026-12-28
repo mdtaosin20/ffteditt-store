@@ -10,7 +10,7 @@ import { AUTO, autoPrep, autoStart, autoSend } from '/game/autorun.js?v=2';
 import { setupBgMusic } from '/game/bgmusic.js?v=2';
 import { setupMyVoice, voiceRun } from '/game/myvoice-game.js?v=2';
 import { genStadium, genBall, newSeed, BALL_GROUPS } from '/game/variety.js?v=1';
-import { charKit } from '/game/chars3d.js?v=10';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
+import { charKit, cheer, cheerEnd, cheerMix } from '/game/chars3d.js?v=11';   // 🧍 your own 3D characters (Admin → Characters) instead of the players
 import { makeGrass } from '/game/grass.js?v=1';
 import { makeHeroKit } from '/game/hero.js?v=2';
 import { makeNumKid } from '/game/numkid.js?v=1';
@@ -811,7 +811,7 @@ async function main() {
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ map: tex(240, 180, draw) })); fl.position.set(0, fy, 0); fl.scale.set(1 / HW(), 1 / HH(), 1); p.add(fl);
     if (!NUMK) nameTag(code, fy, p);
     team.add(p);
-    return { p, legL: ch.rig.legL, legR: ch.rig.legR, armL: ch.rig.armL, armR: ch.rig.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2(), char: true, face: ch.face };
+    return { p, legL: ch.rig.legL, legR: ch.rig.legR, armL: ch.rig.armL, armR: ch.rig.armR, eyes: [], kicks: [], blinkAt: 99, look: new THREE.Vector2(), char: true, face: ch.face, rig: ch.rig };
   };
   const viaChar = (code, i, fb) => { const ch = CH && CH.make(i); return ch ? buildChar(code, i, ch) : fb(code, i); };
   const buildTeams = (codes) => {
@@ -1013,15 +1013,12 @@ async function main() {
         for (const k of pl.kicks) { const d = t - k; if (d > -0.3 && d < 0) a = -0.9 * Math.sin((d + 0.3) / 0.3 * Math.PI / 2); if (d >= 0 && d < 0.25) a = -0.9 * (1 - d / 0.25) + 1.1 * Math.sin(d / 0.25 * Math.PI); }
         const since = t - play.touchT;
         if (since > 0) {
-          // the cup was touched: everybody jumps and dances, arms up in the air
-          const go = Math.min(1, since / 0.25) * (1 - back), ph = since * 9 + i * 1.3, hop = Math.abs(Math.sin(ph));
-          pl.p.position.y = hop * 0.55 * go;
-          pl.p.rotation.y = Math.sin(since * 5 + i) * 0.35 * go;
-          pl.armL.rotation.set(0, 0, -(2.5 + Math.sin(ph * 2) * 0.35) * go); pl.armR.rotation.set(0, 0, (2.5 + Math.sin(ph * 2 + 1) * 0.35) * go);
-          pl.legL.rotation.set(-(1 - hop) * 0.5 * go, 0, 0); pl.legR.rotation.set(-(1 - hop) * 0.5 * go, 0, 0);
+          // 🎉 the cup was touched: everybody celebrates, each player in his OWN way (8 styles, a new mix every play)
+          if (!play.cheers) play.cheers = cheerMix();
+          cheer(pl, play.cheers[i % play.cheers.length], since, i, Math.min(1, since / 0.25) * (1 - back));
           return;
         }
-        pl.p.rotation.y = 0; pl.armL.rotation.z = 0; pl.armR.rotation.z = 0;
+        pl.p.rotation.y = 0; pl.armL.rotation.z = 0; pl.armR.rotation.z = 0; cheerEnd(pl);
         pl.legR.rotation.x = -a; pl.legL.rotation.x = a * 0.2; pl.armL.rotation.x = a * 0.5; pl.armR.rotation.x = -a * 0.5;
         pl.p.position.y = Math.abs(Math.sin(now / 330 + i)) * 0.04;
         // after kicking, while the balls roll: each player does his own small thing (not too much, the balls stay the show)

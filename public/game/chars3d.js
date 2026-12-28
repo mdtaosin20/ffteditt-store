@@ -295,6 +295,85 @@ const loader = new GLTFLoader();
 const cache = new Map();   // url → Promise<gltf>
 export const loadModel = (url) => { if (!cache.has(url)) cache.set(url, new Promise((ok, no) => loader.load(url, ok, undefined, no))); return cache.get(url); };
 
+// 🎉 after the cup is touched every player celebrates in his OWN way: a different style each (shuffled every round)
+export const CHEERS = ['hop', 'star', 'pump', 'spin', 'plane', 'lasso', 'sway', 'disco'];
+export const CHEER_NAMES = { hop: 'পা ফাঁক লাফ', star: 'স্টার জাম্প', pump: 'হাঁটু তোলা + ঘুষি', spin: 'ঘুরে লাফ', plane: 'উড়োজাহাজ', lasso: 'হাত ঘোরানো', sway: 'দুই হাত দোলানো', disco: 'ডিস্কো' };
+const cheerSm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** the pose of style `k`, `s` seconds after the touch, for player `i`. Turns in radians; per side: [0] = the -x side, [1] = the +x side.
+ *  arm: [swing (− = forward / up the front), out (raise to the side: 2.5 = over the head), elbow bend, turn about the upright]
+ *  leg: [swing (− = forward), out (apart), knee bend] · y: lift (× the player's height) · spin / lean / roll: the whole body */
+export function cheerPose(k, s, i) {
+  const P = { y: 0, spin: 0, lean: 0, roll: 0, arm: [[0, 0, 0.2, 0], [0, 0, 0.2, 0]], leg: [[0, 0, 0.1], [0, 0, 0.1]] }, one = i % 2;
+  if (k === 'star') {   // ⭐ jumping jacks: arms up + legs wide, then together, a small hop each time
+    const ph = s * 7 + i * 1.1, open = (1 - Math.cos(ph)) / 2, air = Math.abs(Math.sin(ph));
+    P.y = air * 0.07;
+    for (const d of [0, 1]) { P.arm[d] = [0, 0.2 + open * 2.8, 0.12, 0]; P.leg[d] = [0, 0.04 + open * 0.42, 0.12 + (1 - air) * 0.35]; }
+  } else if (k === 'pump') {   // 👊 running on the spot with high knees, one fist punching the sky
+    const ph = s * 11 + i, a = Math.sin(ph), pu = Math.max(0, Math.sin(s * 8 + i));
+    P.y = 0.01 + Math.abs(Math.cos(ph)) * 0.045; P.lean = 0.05; P.spin = Math.sin(s * 2.5 + i) * 0.25;
+    P.leg[0] = [-1.2 * Math.max(0, a), 0.06, 0.1 + 1.9 * Math.max(0, a)]; P.leg[1] = [-1.2 * Math.max(0, -a), 0.06, 0.1 + 1.9 * Math.max(0, -a)];
+    P.arm[one] = [-(2.3 + 0.6 * pu), 0.25, 1.1 * (1 - pu), 0]; P.arm[1 - one] = [(one ? a : -a) * 0.8, 0.12, 1.3, 0];
+  } else if (k === 'spin') {   // 🌀 crouch, jump, a whole turn in the air, land soft
+    const C = 1.3, u = ((s + i * 0.37) % C) / C;
+    const air = u > 0.2 && u < 0.8 ? Math.sin((u - 0.2) / 0.6 * Math.PI) : 0, crouch = u < 0.2 ? Math.sin(u / 0.2 * Math.PI) : u > 0.8 ? Math.sin((u - 0.8) / 0.2 * Math.PI) * 0.8 : 0;
+    P.y = air * 0.22 - crouch * 0.04; P.spin = Math.PI * 2 * cheerSm(0.24, 0.78, u); P.lean = crouch * 0.18;
+    for (const d of [0, 1]) { P.arm[d] = [crouch * 0.7, 0.25 + air * 2.4, 0.3 + air * 0.6, 0]; P.leg[d] = [-air * 0.55 - crouch * 0.45, 0.06, air * 1.2 + crouch * 1.1]; }
+  } else if (k === 'plane') {   // ✈️ arms out like wings, tilting and turning, quick little steps
+    const r = Math.sin(s * 3.6 + i), st = Math.sin(s * 12 + i);
+    P.roll = r * 0.2; P.spin = Math.sin(s * 1.5 + i) * 0.8; P.lean = 0.14; P.y = Math.abs(Math.cos(s * 12 + i)) * 0.03;
+    P.arm[0] = [0, 1.5 - r * 0.15, 0.05, 0]; P.arm[1] = [0, 1.5 + r * 0.15, 0.05, 0];
+    P.leg[0] = [-0.55 * Math.max(0, st), 0.05, 0.1 + 0.9 * Math.max(0, st)]; P.leg[1] = [-0.55 * Math.max(0, -st), 0.05, 0.1 + 0.9 * Math.max(0, -st)];
+  } else if (k === 'lasso') {   // 🔄 one arm whirls round over the head (like a shirt), the other hand on the hip, bouncing
+    const b = Math.abs(Math.sin(s * 8 + i));
+    P.y = b * 0.04; P.spin = Math.sin(s * 2 + i) * 0.4;
+    P.arm[one] = [0, 2.8, 0.3, s * 13]; P.arm[1 - one] = [0.15, 0.6, 1.5, 0];
+    for (const d of [0, 1]) P.leg[d] = [-0.1 - (1 - b) * 0.15, 0.1, 0.2 + (1 - b) * 0.35];
+  } else if (k === 'sway') {   // 🙌 both arms up, swaying left and right together, knees bouncing
+    const w = Math.sin(s * 4 + i), b = Math.abs(Math.sin(s * 8 + i));
+    P.roll = w * 0.08; P.y = b * 0.025;
+    P.arm[0] = [0, 2.75 + w * 0.45, 0.15, 0]; P.arm[1] = [0, 2.75 - w * 0.45, 0.15, 0];
+    for (const d of [0, 1]) P.leg[d] = [0, 0.1, 0.15 + (1 - b) * 0.25];
+  } else if (k === 'disco') {   // 🕺 one arm points up high, then down across the body; the other hand on the hip
+    const d5 = Math.sin(s * 4.5 + i), o = (d5 + 1) / 2, b = Math.abs(Math.sin(s * 9 + i));
+    P.spin = d5 * 0.3; P.y = b * 0.02;
+    P.arm[one] = [-0.5 * (1 - o), -0.4 + 2.8 * o, 0.05, 0]; P.arm[1 - one] = [0.25, 0.55, 1.6, 0];
+    for (const d of [0, 1]) P.leg[d] = [d === one ? -0.3 * (1 - o) : 0, 0.1, 0.2 + b * 0.3];
+  } else {   // 🦘 hop: legs apart in the air, one knee tucks higher (they swap every hop), arms up
+    const ph = s * 9 + i * 1.3, hop = Math.abs(Math.sin(ph)), land = 1 - hop, hi = Math.sin(ph) >= 0 ? 0 : 1;
+    P.y = hop * 0.17; P.spin = Math.sin(s * 5 + i) * 0.35; P.lean = land * 0.08;
+    for (const d of [0, 1]) { const up = hop * (d === hi ? 1 : 0.4);
+      P.arm[d] = [0, 2.5 + Math.sin(ph * 2 + d) * 0.35, 0.3 + hop * 0.3, 0];
+      P.leg[d] = [-(0.15 + 0.75 * up) + land * 0.1, 0.12 + 0.3 * hop, 0.25 + 1.3 * up + land * 0.35]; }
+  }
+  return P;
+}
+/** a fresh mix of styles for one round (no two players the same while there are enough styles) */
+export function cheerMix() { const a = CHEERS.slice(); for (let j = a.length - 1; j > 0; j--) { const r = Math.floor(Math.random() * (j + 1)); [a[j], a[r]] = [a[r], a[j]]; } return a; }
+// the flag / card / name above a player are flat sheets right in its group: they stay put (still easy to read), the rest turns with the cheer
+function cheerBody(pl) {
+  if (pl.body) return pl.body;
+  const b = new THREE.Group(); b.name = 'cheerBody';
+  for (const o of pl.p.children.slice()) if (!(o.isSprite || (o.isMesh && o.geometry && o.geometry.type === 'PlaneGeometry'))) b.add(o);
+  pl.p.add(b); return (pl.body = b);
+}
+/** 🎉 put game player `pl` (p, legL/R, armL/R and, for a character, its rig) in cheer style `k`; `go` 0…1 blends it in / out */
+export function cheer(pl, k, s, i, go) {
+  const P = cheerPose(k, s, i), H = GAME_H * (pl.p.scale.y || 1), arms = [pl.armL, pl.armR], legs = [pl.legL, pl.legR];
+  pl.p.position.y = P.y * H * go; pl.p.rotation.set(0, 0, 0); cheerBody(pl).rotation.set(P.lean * go, P.spin * go, P.roll * go);
+  for (const d of [0, 1]) {   // the games' L side is the -x side: "out" turns it the other way round
+    const sg = d ? 1 : -1, a = P.arm[d], l = P.leg[d];
+    if (arms[d]) arms[d].rotation.set(a[0] * go, a[3] * sg * go, a[1] * sg * go);
+    if (legs[d]) legs[d].rotation.set(l[0] * go, 0, l[1] * sg * go);
+  }
+  if (pl.rig) { pl.rig.tuck = [P.leg[0][2] * go, P.leg[1][2] * go]; pl.rig.bend = [P.arm[0][2] * go, P.arm[1][2] * go]; }
+}
+/** the cheer is over (a new play / the rewind): the body stands straight again, the knees and elbows follow the legs and arms again */
+export function cheerEnd(pl) {
+  pl.p.rotation.x = 0; pl.p.rotation.z = 0; if (pl.body) pl.body.rotation.set(0, 0, 0);
+  for (const o of [pl.armL, pl.armR, pl.legL, pl.legR]) if (o) { o.rotation.y = 0; o.rotation.z = 0; }
+  if (pl.rig) pl.rig.tuck = pl.rig.bend = null;
+}
+
 /** one character, ready to stand in for a player: fitted to the game's player height, its size / turn / lift from Admin */
 /** 🦴 a character made in the Rig Studio app already has 21 bones (Mixamo names). Use them: the games turn the same 4 bones as always
  *  (legs + arms), and the elbows / knees / chest follow by themselves, so kicks and jumps look less stiff. */
@@ -336,12 +415,13 @@ export function studioRig(scene, kind) {
   // the elbows, knees and chest follow the 4 bones the games move (every frame, just before the picture is made)
   const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
   group.updateMatrixWorld = (force) => {
-    if (rig.follow !== false) for (const [th, kn, ft] of [['LeftUpLeg', 'LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg', 'RightFoot']]) if (B[kn]) {
+    // (🎉 while cheering, rig.tuck / rig.bend give the knees / elbows directly: [the games' L side, R side])
+    if (rig.follow !== false) for (const [th, kn, ft, gi] of [['LeftUpLeg', 'LeftLeg', 'LeftFoot', 1], ['RightUpLeg', 'RightLeg', 'RightFoot', 0]]) if (B[kn]) {
       const a = B[th].rotation.x;   // leg swung back (+) → the knee bends; swung forward → it straightens for the kick
-      B[kn].rotation.x = cl(a * 1.25, 0, 1.6) + 0.04; if (B[ft]) B[ft].rotation.x = -cl(a * 0.35, -0.3, 0.5);
+      B[kn].rotation.x = rig.tuck ? rig.tuck[gi] : cl(a * 1.25, 0, 1.6) + 0.04; if (B[ft]) B[ft].rotation.x = rig.tuck ? 0 : -cl(a * 0.35, -0.3, 0.5);
     }
-    if (rig.follow !== false) for (const [ar, fa] of [['LeftArm', 'LeftForeArm'], ['RightArm', 'RightForeArm']]) if (B[fa]) {
-      const a = B[ar].rotation; B[fa].rotation.x = -cl(0.18 + Math.abs(a.x) * 0.45 + Math.abs(a.z) * 0.25, 0, 1.5);
+    if (rig.follow !== false) for (const [ar, fa, gi] of [['LeftArm', 'LeftForeArm', 1], ['RightArm', 'RightForeArm', 0]]) if (B[fa]) {
+      const a = B[ar].rotation; B[fa].rotation.x = rig.bend ? -rig.bend[gi] : -cl(0.18 + Math.abs(a.x) * 0.45 + Math.abs(a.z) * 0.25, 0, 1.5);
     }
     up(force);
   };
@@ -358,8 +438,9 @@ function makeBlock(ch, faces) {
     const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
     group.updateMatrixWorld = (force) => {
       for (const sd of ['L', 'R']) {
-        const a = B['leg' + sd].rotation.x; B['knee' + sd].rotation.x = cl(a * 1.25, 0, 1.6) + 0.04;
-        const r = B['arm' + sd].rotation; B['elbow' + sd].rotation.x = -cl(0.18 + Math.abs(r.x) * 0.45 + Math.abs(r.z) * 0.25, 0, 1.5);
+        const gi = sd === 'L' ? 1 : 0;   // (the block's L side is the games' R side; 🎉 rig.tuck / rig.bend: knees / elbows set by the cheer)
+        const a = B['leg' + sd].rotation.x; B['knee' + sd].rotation.x = rig.tuck ? rig.tuck[gi] : cl(a * 1.25, 0, 1.6) + 0.04;
+        const r = B['arm' + sd].rotation; B['elbow' + sd].rotation.x = rig.bend ? -rig.bend[gi] : -cl(0.18 + Math.abs(r.x) * 0.45 + Math.abs(r.z) * 0.25, 0, 1.5);
       }
       up(force);
     };
