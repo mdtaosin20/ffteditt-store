@@ -150,7 +150,7 @@ page_start('Block Studio', 'blocks', $admin);
 <script type="module">
 import * as THREE from 'three';
 import { buildBlock, playMove, MOVES, PARTS, PART_NAMES, HAIR, fixColors, drawnFace } from '/game/blockchar.js?v=2';
-import { loadModel, makeCharacter } from '/game/chars3d.js?v=8';
+import { loadModel, makeCharacter } from '/game/chars3d.js?v=9';
 {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
   const DATA = <?= json_encode($data, JSON_UNESCAPED_UNICODE) ?>, UP = <?= json_encode($upData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
@@ -173,7 +173,7 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=8';
   new ResizeObserver(fit).observe(view); fit();
 
   // ---------- the character ----------
-  let ch = null, upRig = null, T = 0;
+  let ch = null, upRig = null, upClips = null, clipOn = false, T = 0;
   const holder = new THREE.Group(); holder.position.y = 0.2; scene.add(holder);
   let ownFace = null;   // the face chosen from the Faces library (shown when calm)
   const rebuild = () => {
@@ -188,12 +188,25 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=8';
     const faces = await fetch('/api/faces.php').then((r) => r.json()).then((j) => j.faces).catch(() => null);
     const g = await loadModel(UP.url); const made = makeCharacter(g, UP, faces);
     upRig = made.rig; const s = 5.4 / (made.top || 5.4); made.holder.scale.setScalar(s); holder.add(made.holder); ch = { up: true, face: made.face };
-    $('bsInfo').textContent = made.rig.studio ? '🦴 Bones from Rig Studio (' + (made.rig.type || 'full').toUpperCase() + ') — elbows and knees follow.' : '🤖 Bones found by themselves (arms and legs swing straight, like 6 rig). For 15 rig bends, rig it in Rig Studio.';
+    const T = { full: 'Full 21', r15: '15 রিগ (R15)', r6: '6 রিগ (R6)' }[made.rig.type || 'full'];
+    $('bsInfo').textContent = !made.rig.studio ? '🤖 This file has no usable bones: they were found by themselves (arms and legs swing straight, like 6 rig). For 15 rig bends, rig it in Rig Studio.'
+      : (g.userData.studio === 'studio' ? '🦴 Bones from Rig Studio — ' : '🦴 Its own bones were found and used — ') + T + '. Elbows and knees bend.';
+    // its own moves (inside the file) can be played too
+    if (g.animations && g.animations.length) {
+      const rest = []; made.rig.group.traverse((o) => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
+      upClips = { mixer: new THREE.AnimationMixer(made.rig.group), rest, list: g.animations };
+      upClips.html = g.animations.map((c, i) => `<button data-clip="${i}">🎬 ${c.name.replace(/</g, '')}</button>`).join('');
+    }
   } else rebuild();
 
   // ---------- controls ----------
-  $('bsMoves').innerHTML = Object.entries(MOVES).map(([k, m]) => `<button data-m="${k}" class="${k === st.move ? 'on' : ''}">${m.name}</button>`).join('');
-  $('bsMoves').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.move = b.dataset.m; T = 0; for (const x of $('bsMoves').children) x.classList.toggle('on', x === b); });
+  $('bsMoves').innerHTML = Object.entries(MOVES).map(([k, m]) => `<button data-m="${k}" class="${k === st.move ? 'on' : ''}">${m.name}</button>`).join('') + (upClips ? upClips.html : '');   // (+ the file's own moves)
+  $('bsMoves').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; for (const x of $('bsMoves').children) x.classList.toggle('on', x === b); T = 0;
+    if (upClips) { upClips.mixer.stopAllAction(); for (const [o, q, p] of upClips.rest) { o.quaternion.copy(q); o.position.copy(p); } }
+    if (b.dataset.clip !== undefined) { clipOn = true; upRig.follow = false; upClips.mixer.clipAction(upClips.list[+b.dataset.clip]).reset().play(); st.move = 'idle'; return; }
+    clipOn = false; if (upRig) upRig.follow = true; st.move = b.dataset.m;
+  });
   if (!UP) {
     const rigBtns = () => { for (const x of $('bsRig').children) x.classList.toggle('on', x.dataset.r === st.rig); }; rigBtns();
     $('bsRig').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.rig = b.dataset.r; rigBtns(); rebuild(); });
@@ -252,6 +265,7 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=8';
   const frame = (now) => {
     const dt = Math.min(0.05, (now - prev) / 1000); prev = now; T += dt;
     if (ch && !ch.up) { const mood = playMove(ch, st.move, T, dt); ch.setFace(mood === 'normal' && ownFace ? ownFace : drawnFace(mood)); }
+    else if (upRig && clipOn) upClips.mixer.update(dt);
     else if (upRig) { upMove(MOVES[st.move].f(T), dt); if (ch.face) ch.face.set(MOVES[st.move].mood); }
     place(); R.render(scene, cam); requestAnimationFrame(frame);
   };

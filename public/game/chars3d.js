@@ -299,15 +299,27 @@ export const loadModel = (url) => { if (!cache.has(url)) cache.set(url, new Prom
 /** 🦴 a character made in the Rig Studio app already has 21 bones (Mixamo names). Use them: the games turn the same 4 bones as always
  *  (legs + arms), and the elbows / knees / chest follow by themselves, so kicks and jumps look less stiff. */
 export function isStudio(scene) { let y = false; scene.traverse((o) => { if (o.userData && o.userData.rigStudio) y = true; }); return y; }
+/** 🦴 a file that already has a skeleton the games can turn directly: bones named like Mixamo (Hips, LeftArm…) or Roblox R15 / R6
+ *  (LowerTorso, LeftUpperArm… / Torso, "Left Arm"…) that stand straight at rest (no turned bones). Returns 'full' | 'r15' | 'r6' or null */
+export function ownSkeleton(scene) {
+  const names = new Set(); let straight = true, skinned = false;
+  scene.traverse((o) => { if (o.isSkinnedMesh) skinned = true; if (o.isBone) { names.add(String(o.name).toLowerCase().replace(/[^a-z0-9]/g, '')); if (Math.abs(o.quaternion.w) < 0.999) straight = false; } });
+  if (!skinned || !straight) return null;
+  const has = (...n) => n.every((x) => names.has(x));
+  if (has('hips', 'leftarm', 'rightarm', 'leftupleg', 'rightupleg', 'head')) return 'full';
+  if (has('lowertorso', 'leftupperarm', 'rightupperarm', 'leftupperleg', 'rightupperleg', 'head')) return 'r15';
+  if (has('torso', 'leftarm', 'rightarm', 'leftleg', 'rightleg', 'head')) return 'r6';
+  return null;
+}
 // the bones each Rig Studio rig type uses (🦴 Full 21 = Mixamo names, 🟦 R15 / 🟥 R6 = Roblox names; "Left Arm" is loaded as "Left_Arm")
 const STUDIO_NAMES = {
   full: { Hips: 'Hips', Spine: 'Spine', Neck: 'Neck', Head: 'Head', LeftArm: 'LeftArm', RightArm: 'RightArm', LeftForeArm: 'LeftForeArm', RightForeArm: 'RightForeArm', LeftUpLeg: 'LeftUpLeg', RightUpLeg: 'RightUpLeg', LeftLeg: 'LeftLeg', RightLeg: 'RightLeg', LeftFoot: 'LeftFoot', RightFoot: 'RightFoot' },
   r15: { Hips: 'LowerTorso', Spine: 'UpperTorso', Neck: 'Head', Head: 'Head', LeftArm: 'LeftUpperArm', RightArm: 'RightUpperArm', LeftForeArm: 'LeftLowerArm', RightForeArm: 'RightLowerArm', LeftUpLeg: 'LeftUpperLeg', RightUpLeg: 'RightUpperLeg', LeftLeg: 'LeftLowerLeg', RightLeg: 'RightLowerLeg', LeftFoot: 'LeftFoot', RightFoot: 'RightFoot' },
   r6: { Hips: 'Torso', Spine: 'Torso', Neck: 'Head', Head: 'Head', LeftArm: 'Left Arm', RightArm: 'Right Arm', LeftUpLeg: 'Left Leg', RightUpLeg: 'Right Leg' },
 };
-function studioRig(scene) {
+function studioRig(scene, kind) {
   const c = scene.clone(true), byName = {}, meshes = [];
-  let type = 'full'; scene.traverse((o) => { if (o.userData && o.userData.rigStudio && o.userData.rigStudio.rig) type = o.userData.rigStudio.rig; });
+  let type = kind || 'full'; scene.traverse((o) => { if (o.userData && o.userData.rigStudio && o.userData.rigStudio.rig) type = o.userData.rigStudio.rig; });
   const key = (n) => String(n).toLowerCase().replace(/[^a-z0-9]/g, '');
   c.traverse((o) => { if (o.isBone) byName[key(o.name)] = o; });
   c.traverse((o) => { if (o.isSkinnedMesh) { o.bind(new THREE.Skeleton(o.skeleton.bones.map((b) => byName[key(b.name)]), o.skeleton.boneInverses), o.bindMatrix); o.frustumCulled = false; o.castShadow = true; meshes.push(o); } });
@@ -324,11 +336,11 @@ function studioRig(scene) {
   // the elbows, knees and chest follow the 4 bones the games move (every frame, just before the picture is made)
   const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
   group.updateMatrixWorld = (force) => {
-    for (const [th, kn, ft] of [['LeftUpLeg', 'LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg', 'RightFoot']]) if (B[kn]) {
+    if (rig.follow !== false) for (const [th, kn, ft] of [['LeftUpLeg', 'LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg', 'RightFoot']]) if (B[kn]) {
       const a = B[th].rotation.x;   // leg swung back (+) → the knee bends; swung forward → it straightens for the kick
       B[kn].rotation.x = cl(a * 1.25, 0, 1.6) + 0.04; if (B[ft]) B[ft].rotation.x = -cl(a * 0.35, -0.3, 0.5);
     }
-    for (const [ar, fa] of [['LeftArm', 'LeftForeArm'], ['RightArm', 'RightForeArm']]) if (B[fa]) {
+    if (rig.follow !== false) for (const [ar, fa] of [['LeftArm', 'LeftForeArm'], ['RightArm', 'RightForeArm']]) if (B[fa]) {
       const a = B[ar].rotation; B[fa].rotation.x = -cl(0.18 + Math.abs(a.x) * 0.45 + Math.abs(a.z) * 0.25, 0, 1.5);
     }
     up(force);
@@ -365,12 +377,12 @@ function makeBlock(ch, faces) {
 export function makeCharacter(gltf, ch, faces) {
   if (ch && ch.block) return makeBlock(ch, faces);
   const key = JSON.stringify(ch.rig || {}); gltf.userData.rigMemo = gltf.userData.rigMemo || {}; const memo = gltf.userData.rigMemo[key] = gltf.userData.rigMemo[key] || {};
-  if (gltf.userData.studio === undefined) gltf.userData.studio = isStudio(gltf.scene);
-  const rig = (gltf.userData.studio && studioRig(gltf.scene)) || autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
+  if (gltf.userData.studio === undefined) gltf.userData.studio = isStudio(gltf.scene) ? 'studio' : ownSkeleton(gltf.scene);   // its own bones when it has usable ones
+  const rig = (gltf.userData.studio && studioRig(gltf.scene, gltf.userData.studio === 'studio' ? null : gltf.userData.studio)) || autoRig(gltf.scene.clone(true), Object.assign({}, ch.rig || {}, { _memo: memo }));
   if (!rig) return null;
   const face = addFace(rig, ch, faces, memo);   // 😀 a face picture (it has its own eyes: no blinking lids then)
   if (!face) addEyes(rig, ch);
-  const s = Math.min(GAME_H / rig.H, 1.75 / (rig.size.x || 1)) * (ch.scale || 1);   // as tall as a player, but never wider than the room between two players
+  const s = (rig.studio ? GAME_H / rig.H : Math.min(GAME_H / rig.H, 1.75 / (rig.size.x || 1))) * (ch.scale || 1);   // as tall as a player (a model without bones: never wider than the room between two players)
   const holder = new THREE.Group();
   rig.group.scale.setScalar(s); rig.group.rotation.y = (ch.rot || 0) * Math.PI / 180; rig.group.position.y = (ch.lift || 0) * GAME_H / PLAYER_H;
   holder.add(rig.group);
