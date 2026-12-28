@@ -150,7 +150,7 @@ page_start('Block Studio', 'blocks', $admin);
 <script type="module">
 import * as THREE from 'three';
 import { buildBlock, playMove, MOVES, PARTS, PART_NAMES, HAIR, fixColors, drawnFace } from '/game/blockchar.js?v=2';
-import { loadModel, makeCharacter } from '/game/chars3d.js?v=11';
+import { loadModel, makeCharacter } from '/game/chars3d.js?v=12';
 {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
   const DATA = <?= json_encode($data, JSON_UNESCAPED_UNICODE) ?>, UP = <?= json_encode($upData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;

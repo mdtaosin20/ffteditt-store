@@ -210,12 +210,13 @@ export function surfaceColor(h) {
   return c;
 }
 /** the colour that shows up most often (similar colours count together), averaged */
-function mostCommon(cols) {
+function mostCommon(cols) {   // cols: THREE.Color or {c, w} (w = how much that spot counts)
   if (!cols.length) return null;
   const bins = new Map();
-  for (const c of cols) { const s = c.clone().convertLinearToSRGB(), key = [s.r, s.g, s.b].map((v) => Math.round(v * 10)).join(','); const b = bins.get(key) || { n: 0, c: new THREE.Color(0, 0, 0) }; b.n++; b.c.add(c); bins.set(key, b); }
+  for (const x of cols) { const c = x.isColor ? x : x.c, w = x.isColor ? 1 : x.w, s = c.clone().convertLinearToSRGB(), key = [s.r, s.g, s.b].map((v) => Math.round(v * 10)).join(',');
+    const b = bins.get(key) || { n: 0, m: 0, c: new THREE.Color(0, 0, 0) }; b.n += w; b.m++; b.c.add(c); bins.set(key, b); }
   let best = null; for (const b of bins.values()) if (!best || b.n > best.n) best = b;
-  return best.c.multiplyScalar(1 / best.n);
+  return best.c.multiplyScalar(1 / best.m);
 }
 /** where the face goes on this character (measured once per character + settings) */
 function facePlace(rig, fs, rotDeg, memo) {
@@ -225,11 +226,28 @@ function facePlace(rig, fs, rotDeg, memo) {
   const g = rig.group, par = g.parent, keep = [g.position.clone(), g.quaternion.clone(), g.scale.clone()];
   if (par) par.remove(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.scale.setScalar(1); g.updateMatrixWorld(true);
   const H = rig.H, neckY = rig.cut.neck * H, r = (rotDeg || 0) * Math.PI / 180;
-  let headH = bx ? bx.h * H * 1.12 / 0.92 : Math.max(1e-4, H - neckY);
   const front = new THREE.Vector3(-Math.sin(r), 0, Math.cos(r)), right = new THREE.Vector3(Math.cos(r), 0, Math.sin(r)), far = Math.max(rig.size.x, rig.size.z, H) * 2;
   const rc = new THREE.Raycaster(), meshes = rig.meshes;
   const shoot = (o, dir) => { rc.set(o, dir); return rc.intersectObjects(meshes, false)[0] || null; };
-  const cy = bx ? bx.y * H : (neckY + H) / 2 + (fs.y || 0) * headH;
+  const side = (sg, y) => shoot(new THREE.Vector3(0, y, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg));
+  // 🎩 where the head itself ends: going up from the neck, a hat's brim or big hair makes the outline suddenly wider,
+  //    and a fringe or a cap's peak sticks out in front — once the head has been going for a while, that is not the head any more
+  let top = H;
+  if (!bx) {
+    const N = 40, step = (H - neckY) / N; let start = null, pw = 0, pd = null;
+    for (let k = 1; k < N; k++) {
+      const y = neckY + k * step, a = side(1, y), b = side(-1, y);
+      if (!a || !b) { if (start != null) { top = y - step / 2; break; } continue; }
+      const w = a.point.dot(right) - b.point.dot(right), f = shoot(new THREE.Vector3(0, y, 0).addScaledVector(front, far), front.clone().negate()), d = f ? f.point.dot(front) : null;
+      if (start == null) start = y;
+      else if (w > pw * 1.25) { if (y - start < 0.5 * pw) start = y; else { top = y - step / 2; break; } }   // (the neck → head step only moves the start)
+      else if (d != null && pd != null && d - pd > 0.15 * pw && y - start >= 0.6 * pw) { top = y - step / 2; break; }
+      pw = w; pd = d;
+    }
+    if (top - neckY < 0.3 * (H - neckY)) top = H;   // (nothing sensible found: the old way)
+  }
+  let headH = bx ? bx.h * H * 1.12 / 0.92 : Math.max(1e-4, top - neckY);
+  const cy = bx ? bx.y * H : (neckY + top) / 2 + (fs.y || 0) * headH;
   const sideX = (sg) => { const h = shoot(new THREE.Vector3(0, cy, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg)); return h ? h.point.dot(right) : sg * rig.size.x * 0.15; };
   const headW = bx ? bx.w * H / 0.88 : Math.max(headH * 0.4, Math.abs(sideX(1) - sideX(-1)));
   const offX = bx ? bx.x * H : (fs.x || 0) * headW;
@@ -237,13 +255,19 @@ function facePlace(rig, fs, rotDeg, memo) {
   const hit = at(0, 0);
   let out = null;
   if (hit) {
-    // skin colour: the head's own colour (picture × material colour × vertex colour) at many spots around the EDGE of the head's front
-    // and on top of the head — not near the middle, where the model's old face (often painted lighter) is. The most common colour wins.
+    // skin colour: the head's own colour (picture × material colour × vertex colour) at many spots around the lower EDGE of the face
+    // and on the cheeks — not the middle (the model's old face) and not the top (a hat, a cap, hair). The hands vote too
+    // (they are mostly bare skin). The most common colour wins.
     const pts = [];
-    for (const [rr, n] of [[0.47, 32], [0.42, 24]]) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; pts.push(at(Math.cos(a) * headW * rr, Math.sin(a) * headH * rr)); }
-    const up = new THREE.Vector3(0, -1, 0);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) pts.push(shoot(new THREE.Vector3(0, H + far, 0).addScaledVector(right, i * headW * 0.3).addScaledVector(front, j * headW * 0.25), up));
-    const skin = mostCommon(pts.filter((h) => h && h.point.y > neckY + headH * 0.05).map(surfaceColor).filter(Boolean));
+    for (const [rr, n] of [[0.47, 32], [0.42, 24]]) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; if (Math.sin(a) > 0.35) continue; pts.push(at(Math.cos(a) * headW * rr, Math.sin(a) * headH * rr)); }
+    for (const sg of [1, -1]) for (const dy of [-0.25, -0.12, 0, 0.1]) pts.push(side(sg, cy + dy * headH));
+    const cols = pts.filter((h) => h && h.point.y > neckY + headH * 0.05 && h.point.y < top).map(surfaceColor).filter(Boolean).map((c) => ({ c, w: 1 }));
+    for (const hb of rig.hands || []) {   // 🖐 just below the wrist, from the front
+      const p = hb.getWorldPosition(new THREE.Vector3()), h = shoot(p.clone().add(new THREE.Vector3(0, -0.035 * H, 0)).addScaledVector(front, far), front.clone().negate());
+      const c = h && h.point.y < p.y + 0.02 * H && h.point.y > p.y - 0.12 * H ? surfaceColor(h) : null;
+      if (c) cols.push({ c, w: Math.max(2, cols.length * 0.2) });
+    }
+    const skin = mostCommon(cols);
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : front.clone();
     if (n.dot(front) < 0.3) n.copy(front);   // a slanted spot: project straight from the front
     const ori = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(hit.point.clone().add(n), hit.point, new THREE.Vector3(0, 1, 0)));
@@ -410,7 +434,7 @@ export function studioRig(scene, kind) {
   const size = box.getSize(new THREE.Vector3()), H = size.y || 1.8, w = (b) => b.getWorldPosition(new THREE.Vector3());
   c.position.y -= box.min.y;
   // the games' legL / armL are on the -x side (the character's right)
-  const rig = { group, meshes, root: B.Hips, hips: B.Hips, spine: B.Spine || B.Hips, head: B.Head, legL: B.RightUpLeg, legR: B.LeftUpLeg, armL: B.RightArm, armR: B.LeftArm, H, size, studio: B, type,
+  const rig = { hands: ['lefthand', 'righthand'].map((k) => byName[k]).filter(Boolean), group, meshes, root: B.Hips, hips: B.Hips, spine: B.Spine || B.Hips, head: B.Head, legL: B.RightUpLeg, legR: B.LeftUpLeg, armL: B.RightArm, armR: B.LeftArm, H, size, studio: B, type,
     cut: { hip: (w(B.Hips).y - box.min.y) / H, neck: (w(B.Neck || B.Head).y - box.min.y) / H, torso: Math.abs(w(B.LeftArm).x) / (size.x / 2 || 1) } };
   // the elbows, knees and chest follow the 4 bones the games move (every frame, just before the picture is made)
   const up = group.updateMatrixWorld.bind(group), cl = THREE.MathUtils.clamp;
