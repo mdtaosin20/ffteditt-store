@@ -218,6 +218,61 @@ function mostCommon(cols) {   // cols: THREE.Color or {c, w} (w = how much that 
   let best = null; for (const b of bins.values()) if (!best || b.n > best.n) best = b;
   return best.c.multiplyScalar(1 / best.m);
 }
+const triIds = (g, t) => { const idx = g.index; return idx ? [idx.getX(t * 3), idx.getX(t * 3 + 1), idx.getX(t * 3 + 2)] : [t * 3, t * 3 + 1, t * 3 + 2]; };
+function triColor(m, ids, t) {   // a triangle's own colour (as surfaceColor, at its middle)
+  const g = m.geometry, grp = g.groups.find((x) => t * 3 >= x.start && t * 3 < x.start + x.count), uvA = g.attributes.uv;
+  let uv = null; if (uvA) { uv = new THREE.Vector2(); for (const i of ids) uv.x += uvA.getX(i) / 3, uv.y += uvA.getY(i) / 3; }
+  return surfaceColor({ object: m, face: { a: ids[0], b: ids[1], c: ids[2], materialIndex: grp ? grp.materialIndex : 0 }, uv });
+}
+const colDist = (a, b) => { const x = a.clone().convertLinearToSRGB(), y = b.clone().convertLinearToSRGB(); return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b); };
+/** 🧽 the model's OWN face made of little blocks standing out of the head (eyes, a smile): under the new face they would poke through.
+ *  A bit inside the face area whose colour is not the skin, with the skin's surface right behind it, is one of them.
+ *  Returns Map(mesh number → Set(triangle numbers)) */
+function faceStickers(meshes, o) {
+  const tris = [], hide = new Map(), W = o.headW, ray = new THREE.Ray(), hp = new THREE.Vector3();
+  meshes.forEach((m, mi) => {
+    const g = m.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; if (n > 300000) return;
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let t = 0; t < n; t++) {
+      const ids = triIds(g, t); for (let k = 0; k < 3; k++) m.getVertexPosition(ids[k], v[k]).applyMatrix4(m.matrixWorld);
+      const c = v[0].clone().add(v[1]).add(v[2]).multiplyScalar(1 / 3);
+      if (c.y < o.bot - W * 0.1 || c.y > o.top + W * 0.1 || Math.abs(c.dot(o.right) - o.offX) > W * 0.8 || c.dot(o.front) < o.depth - W * 1.3) continue;
+      const nrm = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0])); if (nrm.lengthSq() < 1e-24) continue;
+      tris.push({ m, mi, t, ids, a: v[0].clone(), b: v[1].clone(), c: v[2].clone(), cen: c, nrm: nrm.normalize(), col: undefined });
+    }
+  });
+  const col = (x) => (x.col === undefined ? (x.col = triColor(x.m, x.ids, x.t)) : x.col);
+  for (const x of tris) {
+    if (Math.abs(x.cen.dot(o.right) - o.offX) > W * 0.55 || x.cen.y < o.bot || x.cen.y > o.top || x.cen.dot(o.front) < o.depth - W * 0.5) continue;
+    const cx = col(x); if (!cx || colDist(cx, o.skin) < 0.15) continue;   // (skin-coloured bits stay)
+    // the head's skin surface just behind it, or just in front of it (a block half sunk in the head: its sides and back are inside)
+    let found = false;
+    for (const [sg, j] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) {   // (j: a hair to the side, in case the line runs right along an edge)
+      ray.set(x.cen.clone().addScaledVector(o.front, 0.002 * W * sg).addScaledVector(o.right, 0.004 * W * j).add(new THREE.Vector3(0, 0.003 * W * j, 0)), sg > 0 ? o.front.clone() : o.front.clone().negate());
+      for (const y of tris) {
+        if (y === x || y.nrm.dot(o.front) < 0.3) continue;   // (only a surface that faces the front: the head under the block)
+        if (!ray.intersectTriangle(y.a, y.b, y.c, false, hp) || hp.distanceTo(ray.origin) > 0.3 * W) continue;
+        const cy = col(y); if (cy && colDist(cy, o.skin) < 0.15) { found = true; break; }
+      }
+      if (found) break;
+    }
+    if (found) { if (!hide.has(x.mi)) hide.set(x.mi, new Set()); hide.get(x.mi).add(x.t); }
+  }
+  // (safety: the head itself must still be there in the middle of the face — otherwise nothing is hidden)
+  for (const [dx, dy] of [[0, 0], [-0.2, 0], [0.2, 0], [0, 0.2], [0, -0.2]]) {
+    ray.set(new THREE.Vector3(0, (o.bot + o.top) / 2 + dy * (o.top - o.bot), 0).addScaledVector(o.right, o.offX + dx * W).addScaledVector(o.front, o.depth + W), o.front.clone().negate());
+    if (!tris.some((y) => !(hide.get(y.mi) || new Set()).has(y.t) && ray.intersectTriangle(y.a, y.b, y.c, false, hp))) return new Map();
+  }
+  return hide;
+}
+/** the same mesh without some triangles (they become empty points): for the decals, and to hide the model's old 3D face */
+function withoutTris(g, set) {
+  const n = (g.index ? g.index.count : g.attributes.position.count) / 3, arr = new (g.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(n * 3);
+  for (let t = 0; t < n; t++) { const ids = triIds(g, t), gone = set.has(t); for (let k = 0; k < 3; k++) arr[t * 3 + k] = gone ? ids[0] : ids[k]; }
+  const g2 = new THREE.BufferGeometry(); for (const k in g.attributes) g2.setAttribute(k, g.attributes[k]);
+  g2.morphAttributes = g.morphAttributes; g2.morphTargetsRelative = g.morphTargetsRelative; for (const x of g.groups) g2.addGroup(x.start, x.count, x.materialIndex);
+  g2.setIndex(new THREE.BufferAttribute(arr, 1)); g2.boundingBox = g.boundingBox; g2.boundingSphere = g.boundingSphere; return g2;
+}
 /** where the face goes on this character (measured once per character + settings) */
 function facePlace(rig, fs, rotDeg, memo) {
   const bx = fs.box && fs.box.w > 0 ? fs.box : null;   // 🦴 a face box drawn in the Rig Studio app (parts of the height)
@@ -271,18 +326,20 @@ function facePlace(rig, fs, rotDeg, memo) {
       if (c) cols.push({ c, w: Math.max(2, cols.length * 0.2) });
     }
     const skin = mostCommon(cols);
+    const hide = skin ? faceStickers(meshes, { bot, top, offX, right, front, headW, depth: hit.point.dot(front), skin }) : new Map();
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : front.clone();
     if (n.dot(front) < 0.3) n.copy(front);   // a slanted spot: project straight from the front
     const ori = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(hit.point.clone().add(n), hit.point, new THREE.Vector3(0, 1, 0)));
     const inv = new THREE.Matrix4().copy(rig.head.matrixWorld).invert();
     // (the bits of the head that turn away from the front are left out: there the picture would be pulled long, like it sticks out)
-    const mk = (size, min) => { const geo = new DecalGeometry(hit.object, hit.point, ori, size), N = geo.attributes.normal, keep = [];
+    const mi = meshes.indexOf(hit.object), proj = hide.has(mi) ? Object.assign(new THREE.Mesh(withoutTris(hit.object.geometry, hide.get(mi))), { matrixWorld: hit.object.matrixWorld.clone() }) : hit.object;
+    const mk = (size, min) => { const geo = new DecalGeometry(proj, hit.point, ori, size), N = geo.attributes.normal, keep = [];
       for (let t = 0; t < N.count / 3; t++) { let d = 0; for (let k = t * 3; k < t * 3 + 3; k++) d += N.getX(k) * n.x + N.getY(k) * n.y + N.getZ(k) * n.z; if (d / 3 >= min) keep.push(t * 3, t * 3 + 1, t * 3 + 2); }
       if (keep.length < N.count) geo.setIndex(keep);
       geo.applyMatrix4(inv); return geo; };
     const s = fs.s || 1;
     const hm = matOf(hit);
-    out = { skin, mat: { metalness: (hm && hm.metalness) || 0, emissive: hm && hm.emissive ? hm.emissive.clone().multiplyScalar(hm.emissiveIntensity ?? 1) : null, env: (hm && hm.envMapIntensity) ?? 1 }, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7), 0.2), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7), 0.3), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
+    out = { hide, skin, mat: { metalness: (hm && hm.metalness) || 0, emissive: hm && hm.emissive ? hm.emissive.clone().multiplyScalar(hm.emissiveIntensity ?? 1) : null, env: (hm && hm.envMapIntensity) ?? 1 }, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7), 0.2), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7), 0.3), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
   }
   g.position.copy(keep[0]); g.quaternion.copy(keep[1]); g.scale.copy(keep[2]); if (par) par.add(g); g.updateMatrixWorld(true);
   if (memo) memo[key] = out;
@@ -301,6 +358,7 @@ export function addFace(rig, ch, faces, memo) {
   for (const e of FACE_EXPR) { const L = faces[e] || []; if (L.length) mine[e] = L[Math.floor(Math.random() * L.length)]; }
   const urlOf = (e) => { for (const x of FACE_FALL[e] || [e]) if (mine[x]) return mine[x]; return mine.normal || all[0]; };
   Object.values(mine).forEach(faceTex);   // start loading now, so they are ready when the moment comes
+  if (fs.cover && pl.hide) pl.hide.forEach((set, mi) => { const m = rig.meshes[mi]; if (m && set.size) m.geometry = withoutTris(m.geometry, set); });   // 🧽 (this player's copy only)
   if (fs.cover) {
     const col = fs.skin ? new THREE.Color(fs.skin) : pl.skin ? pl.skin.clone() : new THREE.Color('#e9c27b');
     const pm = new THREE.MeshStandardMaterial({ map: soft(), color: col, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: pl.rough, metalness: pl.mat.metalness, envMapIntensity: pl.mat.env });

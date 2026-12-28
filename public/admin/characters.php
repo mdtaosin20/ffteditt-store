@@ -207,7 +207,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { OrbitControls } from '/game/vendor/OrbitControls.js';
 import { RoomEnvironment } from '/game/vendor/RoomEnvironment.js';
-import { autoRig, paintParts, addEyes, addFace, surfaceColor, isStudio, ownSkeleton, studioRig } from '/game/chars3d.js?v=13';
+import { autoRig, paintParts, addEyes, addFace, surfaceColor, isStudio, ownSkeleton, studioRig } from '/game/chars3d.js?v=14';
 const C = <?= json_encode($c + ['facecfg' => ch_face($c)], JSON_UNESCAPED_UNICODE) ?>, $ = (id) => document.getElementById(id), post = window.CL_POST;
 const PLAYER_H = 1.8;   // a normal game player is this tall — the character is fitted to it, then “Size” makes it bigger/smaller
 const view = $('clView');
