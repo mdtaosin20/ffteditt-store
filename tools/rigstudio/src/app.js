@@ -130,7 +130,7 @@ async function open(id) {
   try {
     let src = srcCache.get(C.id); if (!src) { src = await parseFile(C.file, C.name + '.' + C.ext); srcCache.set(C.id, src); }
     const pr = prepare(src, C.rot || 0); parts = pr.parts; prepInfo = pr;
-    if (!C.joints) { C.joints = pr.joints; if (pr.ownSkin) C.mode = 'own'; C.step = 2; await save(); }
+    if (!C.joints || C.prepV !== 2) { C.joints = pr.joints; if (pr.ownSkin) C.mode = 'own'; C.prepV = 2; C.step = 2; C.face = null; await save(); }   // (characters opened by an older version: find the joints again)
     if (C.mode === 'own' && !pr.ownSkin) C.mode = 'smooth';
   } catch (e) { busy(); toast('⚠️ ' + (e.message || e), 5000); return home(); }
   busy();
