@@ -232,7 +232,8 @@ function facePlace(rig, fs, rotDeg, memo) {
   const side = (sg, y) => shoot(new THREE.Vector3(0, y, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg));
   // 🎩 where the head itself ends: going up from the neck, a hat's brim or big hair makes the outline suddenly wider,
   //    and a fringe or a cap's peak sticks out in front — once the head has been going for a while, that is not the head any more
-  let top = H;
+  //    …and where it starts: the neck bone can sit inside the body, so the body's top (wider) or a thin neck (narrower) comes first
+  let top = H, bot = neckY;
   if (!bx) {
     const N = 40, step = (H - neckY) / N; let start = null, pw = 0, pd = null;
     for (let k = 1; k < N; k++) {
@@ -240,14 +241,16 @@ function facePlace(rig, fs, rotDeg, memo) {
       if (!a || !b) { if (start != null) { top = y - step / 2; break; } continue; }
       const w = a.point.dot(right) - b.point.dot(right), f = shoot(new THREE.Vector3(0, y, 0).addScaledVector(front, far), front.clone().negate()), d = f ? f.point.dot(front) : null;
       if (start == null) start = y;
-      else if (w > pw * 1.25) { if (y - start < 0.5 * pw) start = y; else { top = y - step / 2; break; } }   // (the neck → head step only moves the start)
+      else if (w > pw * 1.25) { if (y - start < 0.5 * pw) start = y; else { top = y - step / 2; break; } }   // (a thin neck → the head: the head starts here)
+      else if (w < pw * 0.8 && y - start < 0.6 * pw) start = y;   // (the body's top → the head: the head starts here)
       else if (d != null && pd != null && d - pd > 0.15 * pw && y - start >= 0.6 * pw) { top = y - step / 2; break; }
       pw = w; pd = d;
     }
-    if (top - neckY < 0.3 * (H - neckY)) top = H;   // (nothing sensible found: the old way)
+    if (start != null) bot = Math.max(neckY, start - step / 2);
+    if (top - bot < 0.25 * (H - neckY)) { top = H; bot = neckY; }   // (nothing sensible found: the old way)
   }
-  let headH = bx ? bx.h * H * 1.12 / 0.92 : Math.max(1e-4, top - neckY);
-  const cy = bx ? bx.y * H : (neckY + top) / 2 + (fs.y || 0) * headH;
+  let headH = bx ? bx.h * H * 1.12 / 0.92 : Math.max(1e-4, top - bot);
+  const cy = bx ? bx.y * H : (bot + top) / 2 + (fs.y || 0) * headH;
   const sideX = (sg) => { const h = shoot(new THREE.Vector3(0, cy, 0).addScaledVector(right, sg * far), right.clone().multiplyScalar(-sg)); return h ? h.point.dot(right) : sg * rig.size.x * 0.15; };
   const headW = bx ? bx.w * H / 0.88 : Math.max(headH * 0.4, Math.abs(sideX(1) - sideX(-1)));
   const offX = bx ? bx.x * H : (fs.x || 0) * headW;
@@ -261,7 +264,7 @@ function facePlace(rig, fs, rotDeg, memo) {
     const pts = [];
     for (const [rr, n] of [[0.47, 32], [0.42, 24]]) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; if (Math.sin(a) > 0.35) continue; pts.push(at(Math.cos(a) * headW * rr, Math.sin(a) * headH * rr)); }
     for (const sg of [1, -1]) for (const dy of [-0.25, -0.12, 0, 0.1]) pts.push(side(sg, cy + dy * headH));
-    const cols = pts.filter((h) => h && h.point.y > neckY + headH * 0.05 && h.point.y < top).map(surfaceColor).filter(Boolean).map((c) => ({ c, w: 1 }));
+    const cols = pts.filter((h) => h && h.point.y > bot + headH * 0.05 && h.point.y < top).map(surfaceColor).filter(Boolean).map((c) => ({ c, w: 1 }));
     for (const hb of rig.hands || []) {   // 🖐 just below the wrist, from the front
       const p = hb.getWorldPosition(new THREE.Vector3()), h = shoot(p.clone().add(new THREE.Vector3(0, -0.035 * H, 0)).addScaledVector(front, far), front.clone().negate());
       const c = h && h.point.y < p.y + 0.02 * H && h.point.y > p.y - 0.12 * H ? surfaceColor(h) : null;
@@ -272,10 +275,14 @@ function facePlace(rig, fs, rotDeg, memo) {
     if (n.dot(front) < 0.3) n.copy(front);   // a slanted spot: project straight from the front
     const ori = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(hit.point.clone().add(n), hit.point, new THREE.Vector3(0, 1, 0)));
     const inv = new THREE.Matrix4().copy(rig.head.matrixWorld).invert();
-    const mk = (size) => { const geo = new DecalGeometry(hit.object, hit.point, ori, size); geo.applyMatrix4(inv); return geo; };
+    // (the bits of the head that turn away from the front are left out: there the picture would be pulled long, like it sticks out)
+    const mk = (size, min) => { const geo = new DecalGeometry(hit.object, hit.point, ori, size), N = geo.attributes.normal, keep = [];
+      for (let t = 0; t < N.count / 3; t++) { let d = 0; for (let k = t * 3; k < t * 3 + 3; k++) d += N.getX(k) * n.x + N.getY(k) * n.y + N.getZ(k) * n.z; if (d / 3 >= min) keep.push(t * 3, t * 3 + 1, t * 3 + 2); }
+      if (keep.length < N.count) geo.setIndex(keep);
+      geo.applyMatrix4(inv); return geo; };
     const s = fs.s || 1;
     const hm = matOf(hit);
-    out = { skin, mat: { metalness: (hm && hm.metalness) || 0, emissive: hm && hm.emissive ? hm.emissive.clone().multiplyScalar(hm.emissiveIntensity ?? 1) : null, env: (hm && hm.envMapIntensity) ?? 1 }, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7)), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7)), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
+    out = { skin, mat: { metalness: (hm && hm.metalness) || 0, emissive: hm && hm.emissive ? hm.emissive.clone().multiplyScalar(hm.emissiveIntensity ?? 1) : null, env: (hm && hm.envMapIntensity) ?? 1 }, patch: mk(new THREE.Vector3(headW * 0.98 * s, headH * 0.92 * s, headW * 0.7), 0.2), face: mk(new THREE.Vector3(headW * 0.88 * s, headW * 0.88 * s, headW * 0.7), 0.3), rough: (hit.object.material && hit.object.material.roughness) ?? 0.7 };
   }
   g.position.copy(keep[0]); g.quaternion.copy(keep[1]); g.scale.copy(keep[2]); if (par) par.add(g); g.updateMatrixWorld(true);
   if (memo) memo[key] = out;
