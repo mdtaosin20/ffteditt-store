@@ -130,6 +130,10 @@ page_start('Block Studio', 'blocks', $admin);
     <div class="bs-parts" id="bsParts"></div>
     <div class="bs-pal" id="bsPal"></div>
     <div class="bs-chk"><label><input type="checkbox" id="bsSameA" checked> দুই হাত একই রং</label><label><input type="checkbox" id="bsSameL" checked> দুই পা একই রং</label></div>
+    <p class="muted small" style="margin:2px 0 0">↑ = উপরের অর্ধেক (হাতা / হাফপ্যান্ট) · ↓ = নিচের অর্ধেক (হাত / পা)</p>
+    <h3 style="margin-top:14px">💇 চুল</h3>
+    <div class="bs-parts" id="bsHair"></div>
+    <div class="sl" style="margin-top:12px"><label class="field"><span>গেমে সাইজ <b id="bsScV"></b></span><input type="range" id="bsSc" min="0.6" max="1.4" step="0.05"></label></div>
     <h3 style="margin-top:14px">😀 মুখ <small class="muted">(গেমে মুহূর্ত অনুযায়ী মুখ বদলায়; এটা শান্ত অবস্থার মুখ)</small></h3>
     <div class="bs-faces" id="bsFaces"></div>
     <label class="field" style="margin-top:12px"><span>নাম</span><input class="input" id="bsName" maxlength="40" placeholder="Red Runner"></label>
@@ -145,13 +149,13 @@ page_start('Block Studio', 'blocks', $admin);
 <script type="importmap">{ "imports": { "three": "/game/vendor/three.module.js" } }</script>
 <script type="module">
 import * as THREE from 'three';
-import { buildBlock, playMove, MOVES, PARTS, PART_NAMES, DEFAULT_COLORS, drawnFace } from '/game/blockchar.js?v=1';
-import { loadModel, makeCharacter } from '/game/chars3d.js?v=7';
+import { buildBlock, playMove, MOVES, PARTS, PART_NAMES, HAIR, fixColors, drawnFace } from '/game/blockchar.js?v=2';
+import { loadModel, makeCharacter } from '/game/chars3d.js?v=8';
 {
   const csrf = <?= json_encode(csrf_token()) ?>, $ = (id) => document.getElementById(id);
   const DATA = <?= json_encode($data, JSON_UNESCAPED_UNICODE) ?>, UP = <?= json_encode($upData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
   const FACES = <?= json_encode(array_map(fn ($f) => $f['id'], $facesNormal)) ?>;
-  const st = { rig: DATA.rig || 'r15', colors: Object.assign({}, DEFAULT_COLORS, DATA.colors || {}), face: DATA.face || '', name: DATA.name || '', on: DATA.on !== false, part: 'body', move: 'idle' };
+  const st = { rig: DATA.rig || 'r15', colors: fixColors(DATA.colors || {}), hair: DATA.hair || 'short', scale: DATA.scale || 1, face: DATA.face || '', name: DATA.name || '', on: DATA.on !== false, part: 'body', move: 'idle' };
 
   // ---------- the stage: sky, grass, a round stage with a gold edge, soft shadows ----------
   const view = $('bsView'), R = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -174,7 +178,7 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=7';
   let ownFace = null;   // the face chosen from the Faces library (shown when calm)
   const rebuild = () => {
     holder.clear(); ownFace = st.face ? new THREE.TextureLoader().load('/api/facefile.php?id=' + st.face) : null; if (ownFace) ownFace.colorSpace = THREE.SRGBColorSpace;
-    ch = buildBlock({ rig: st.rig, colors: st.colors, face: ownFace || drawnFace('normal') }); holder.add(ch.root);
+    ch = buildBlock({ rig: st.rig, colors: st.colors, hair: st.hair, face: ownFace || drawnFace('normal') }); holder.add(ch.root);
   };
   // moves on an uploaded character: the same moves, on the 4 parts the games turn (its elbows / knees follow if it has them)
   const upMove = (p, dt) => { const k = 1 - Math.exp(-dt * 14), map = { legR: upRig.legL, legL: upRig.legR, armR: upRig.armL, armL: upRig.armR };
@@ -194,11 +198,11 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=7';
     const rigBtns = () => { for (const x of $('bsRig').children) x.classList.toggle('on', x.dataset.r === st.rig); }; rigBtns();
     $('bsRig').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.rig = b.dataset.r; rigBtns(); rebuild(); });
     const PAL = ['#d94848', '#f5a524', '#ffd43b', '#f1c27d', '#8d5a3b', '#22c55e', '#2f9e6a', '#4aa3ff', '#2f4f8f', '#7b4ae2', '#ff6bb5', '#ffffff', '#b9c4d2', '#26313f'];
-    const parts = () => { $('bsParts').innerHTML = PARTS.map((p) => `<button data-p="${p}" class="${p === st.part ? 'on' : ''}"><i style="background:${st.colors[p]}"></i>${PART_NAMES[p]}</button>`).join('');
+    const parts = () => { $('bsParts').innerHTML = PARTS.filter((p) => p !== 'hair' || st.hair !== 'none').map((p) => `<button data-p="${p}" class="${p === st.part ? 'on' : ''}"><i style="background:${st.colors[p]}"></i>${PART_NAMES[p]}</button>`).join('');
       $('bsPal').innerHTML = PAL.map((c) => `<button data-c="${c}" style="background:${c}" class="${st.colors[st.part] === c ? 'on' : ''}" title="${c}"></button>`).join('') + `<input type="color" id="bsCustom" value="${st.colors[st.part]}" title="any colour">`;
       $('bsCustom').addEventListener('input', (e) => paint(e.target.value)); };
     const paint = (c) => {
-      const twin = { armL: 'armR', armR: 'armL', legL: 'legR', legR: 'legL' }[st.part], same = st.part.startsWith('arm') ? $('bsSameA').checked : $('bsSameL').checked;
+      const twin = { armL: 'armR', armR: 'armL', legL: 'legR', legR: 'legL', armLlow: 'armRlow', armRlow: 'armLlow', legLlow: 'legRlow', legRlow: 'legLlow' }[st.part], same = st.part.startsWith('arm') ? $('bsSameA').checked : $('bsSameL').checked;
       st.colors[st.part] = c; ch.setColor(st.part, c); if (twin && same) { st.colors[twin] = c; ch.setColor(twin, c); }
       for (const b of $('bsParts').children) b.querySelector('i').style.background = st.colors[b.dataset.p];
       for (const b of $('bsPal').querySelectorAll('[data-c]')) b.classList.toggle('on', b.dataset.c === c);
@@ -208,11 +212,15 @@ import { loadModel, makeCharacter } from '/game/chars3d.js?v=7';
     parts();
     $('bsFaces').innerHTML = `<button data-f="" class="${st.face ? '' : 'on'}" title="drawn"><img src="${drawnFace('normal').image.toDataURL()}" alt=""></button>` + FACES.map((f) => `<button data-f="${f}" class="${st.face === f ? 'on' : ''}"><img loading="lazy" src="/api/facefile.php?id=${f}" alt=""></button>`).join('');
     $('bsFaces').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.face = b.dataset.f; for (const x of $('bsFaces').children) x.classList.toggle('on', x === b); rebuild(); });
+    const hairs = () => { $('bsHair').innerHTML = Object.entries(HAIR).map(([k, n]) => `<button data-h="${k}" class="${k === st.hair ? 'on' : ''}">${n}</button>`).join(''); };
+    hairs(); $('bsHair').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.hair = b.dataset.h; hairs(); rebuild(); if (st.hair !== 'none') { st.part = 'hair'; parts(); } });
+    const sc = () => { $('bsScV').textContent = '×' + (+st.scale).toFixed(2) + (Math.abs(st.scale - 1) < 0.01 ? ' (সাধারণ খেলোয়াড়ের সমান)' : ''); };
+    $('bsSc').value = st.scale; sc(); $('bsSc').addEventListener('input', (e) => { st.scale = +e.target.value; sc(); });
     $('bsName').value = st.name; $('bsOn').checked = st.on;
     $('bsSave').addEventListener('click', async () => {
       st.name = $('bsName').value.trim(); st.on = $('bsOn').checked;
       const f = new FormData(); f.append('csrf', csrf); f.append('do', 'save'); f.append('id', DATA.id || '');
-      f.append('data', JSON.stringify({ name: st.name, rig: st.rig, colors: st.colors, face: st.face, on: st.on })); f.append('thumb', shot());
+      f.append('data', JSON.stringify({ name: st.name, rig: st.rig, colors: st.colors, hair: st.hair, scale: st.scale, face: st.face, on: st.on })); f.append('thumb', shot());
       $('bsMsg').textContent = '⏳'; const r = await fetch('blocks.php', { method: 'POST', body: f, credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({ error: 'no answer' }));
       if (r.error) { $('bsMsg').textContent = '⚠️ ' + r.error; return; }
       $('bsMsg').textContent = '✅ Saved' + (st.on ? ' — it is in the games\' 🧍 PLAYERS menu now' : ''); if (!DATA.id) location.replace('blocks.php?id=' + r.id);

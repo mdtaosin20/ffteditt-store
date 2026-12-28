@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/game/vendor/GLTFLoader.js';
 import { DecalGeometry } from '/game/vendor/DecalGeometry.js';
-import { buildBlock, drawnFace } from '/game/blockchar.js?v=1';   // 🧱 Block Studio characters
+import { buildBlock, drawnFace } from '/game/blockchar.js?v=2';   // 🧱 Block Studio characters
 
 export const PLAYER_H = 1.8;          // Admin's "normal player" height (m)
 export const GAME_H = 3.25;           // the same player in the games' units (feet → top of the hair)
@@ -338,7 +338,7 @@ function studioRig(scene) {
 
 /** 🧱 a Block Studio character (made in the panel, no file): smooth R15 or classic R6 */
 function makeBlock(ch, faces) {
-  const bc = buildBlock({ rig: ch.block.rig, colors: ch.block.colors }), B = bc.B, group = new THREE.Group(); group.add(bc.root);
+  const bc = buildBlock({ rig: ch.block.rig, colors: ch.block.colors, hair: ch.block.hair }), B = bc.B, group = new THREE.Group(); group.add(bc.root);
   // the games' legL / armL are on the -x side (the character's right)
   const rig = { group, meshes: bc.meshes, root: B.hips, hips: B.hips, spine: B.chest, head: B.neck, legL: B.legR, legR: B.legL, armL: B.armR, armR: B.armL, H: bc.H, size: bc.size, block: bc,
     cut: { hip: 2 / bc.H, neck: 4 / bc.H, torso: 0.5 } };
@@ -357,7 +357,7 @@ function makeBlock(ch, faces) {
   if (faces) for (const e of FACE_EXPR) { const L = faces[e] || []; if (L.length) mine[e] = L[Math.floor(Math.random() * L.length)]; }
   const texOf = (e) => { if (e === 'normal' && fixed) return fixed; for (const x of FACE_FALL[e] || [e]) if (mine[x]) return faceTex(mine[x]); return drawnFace(e); };
   let cur = ''; const face = { mine, get: () => cur, set(e) { if (e === cur) return; cur = e; bc.setFace(texOf(e)); } }; face.set('normal');
-  const s = Math.min(GAME_H / bc.H, 2.0 / 4) * (ch.scale || 1);
+  const s = GAME_H / bc.H * (ch.scale || 1);   // as tall as a normal player (Block Studio → size)
   const holder = new THREE.Group(); group.scale.setScalar(s); group.rotation.y = (ch.rot || 0) * Math.PI / 180; holder.add(group);
   return { holder, rig, face, top: bc.H * s };
 }

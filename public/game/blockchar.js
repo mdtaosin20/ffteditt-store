@@ -4,9 +4,20 @@
 import * as THREE from 'three';
 import { mergeVertices } from '/game/vendor/BufferGeometryUtils.js';
 
-export const PARTS = ['head', 'body', 'armL', 'armR', 'legL', 'legR'];   // L = the character's own left (+x)
-export const PART_NAMES = { head: 'মাথা', body: 'শরীর', armL: 'বাম হাত', armR: 'ডান হাত', legL: 'বাম পা', legR: 'ডান পা' };
-export const DEFAULT_COLORS = { head: '#f1c27d', body: '#d94848', armL: '#f1c27d', armR: '#f1c27d', legL: '#2f4f8f', legR: '#2f4f8f' };
+// every part that has its own colour. Arms and legs have two: the top half (sleeve / shorts) and the bottom half (skin / socks).
+// L = the character's own left (+x)
+export const PARTS = ['head', 'hair', 'body', 'armL', 'armLlow', 'armR', 'armRlow', 'legL', 'legLlow', 'legR', 'legRlow'];
+export const PART_NAMES = { head: 'মাথা', hair: 'চুল', body: 'শরীর', armL: 'বাম হাত ↑', armLlow: 'বাম হাত ↓', armR: 'ডান হাত ↑', armRlow: 'ডান হাত ↓',
+  legL: 'বাম পা ↑', legLlow: 'বাম পা ↓', legR: 'ডান পা ↑', legRlow: 'ডান পা ↓' };
+export const DEFAULT_COLORS = { head: '#f1c27d', hair: '#3b2a1e', body: '#d94848', armL: '#d94848', armLlow: '#f1c27d', armR: '#d94848', armRlow: '#f1c27d',
+  legL: '#2f4f8f', legLlow: '#2f4f8f', legR: '#2f4f8f', legRlow: '#2f4f8f' };
+export const HAIR = { none: 'নেই', short: 'ছোট', fringe: 'সামনে ঝুলানো', spiky: 'খাড়া', long: 'লম্বা', bun: 'খোঁপা', cap: 'টুপি' };
+/** colours saved by the first version (one colour per arm / leg) → two halves */
+export function fixColors(c = {}) {
+  const o = Object.assign({}, c);
+  for (const k of ['armL', 'armR', 'legL', 'legR']) if (o[k] && !o[k + 'low']) o[k + 'low'] = o[k];
+  return Object.assign({}, DEFAULT_COLORS, o.hair ? {} : { hair: DEFAULT_COLORS.hair }, o);
+}
 export const BLOCK_H = 5.4;
 
 /** a box with round edges, cut into thin slices along its height (so it can bend smoothly); its top at y = top */
@@ -43,17 +54,29 @@ const joint = (x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z
 
 /** build one character: {rig: 'r15' | 'r6', colors: {head, body, armL, armR, legL, legR}}. Returns {root, B, meshes, H, kind, setColor, setFace} */
 export function buildBlock(opt = {}) {
-  const kind = opt.rig === 'r6' ? 'r6' : 'r15', r15 = kind === 'r15', C = Object.assign({}, DEFAULT_COLORS, opt.colors || {});
-  const root = new THREE.Group(), B = {}, meshes = [], bendy = [], mats = {};
-  const tag = (m, part) => { m.userData.part = part; m.castShadow = true; m.receiveShadow = true; meshes.push(m); (mats[part] ||= []).push(m.material); return m; };
+  const kind = opt.rig === 'r6' ? 'r6' : 'r15', r15 = kind === 'r15', C = fixColors(opt.colors || {});
+  const root = new THREE.Group(), B = {}, meshes = [], bendy = [], mats = {}, twoTone = [];
+  const tag = (m, part) => { m.userData.part = part; m.castShadow = true; m.receiveShadow = true; meshes.push(m); if (!m.userData.two) (mats[part] ||= []).push(m.material); return m; };
   const solid = (g, part) => tag(new THREE.Mesh(g, mat(C[part])), part);
+  // a two-colour piece (arm / leg): the colour of each point comes from which half it is in
+  const paintTwo = (g, split, top, low) => {
+    const p = g.attributes.position, a = new Float32Array(p.count * 3), ct = new THREE.Color(C[top]), cl = new THREE.Color(C[low]);
+    for (let i = 0; i < p.count; i++) { const c = p.getY(i) >= split ? ct : cl; a.set([c.r, c.g, c.b], i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  };
   /** one soft piece bending between two joints a → b: a smooth blend of `band` around b */
-  const bend = (g, a, b, at, band, part, upper) => {
+  const bend = (g, a, b, at, band, part, upper, opt2) => {
     const p = g.attributes.position, n = p.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) { const t = Math.min(1, Math.max(0, (at + band - p.getY(i)) / (2 * band))), w = t * t * (3 - 2 * t); si[i * 4 + 1] = 1; sw[i * 4] = upper ? w : 1 - w; sw[i * 4 + 1] = upper ? 1 - w : w; }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    const m = new THREE.SkinnedMesh(g, mat(C[part])); m.frustumCulled = false; bendy.push([m, a, b]); return tag(m, part);
+    const two = opt2 && opt2.split !== undefined;
+    if (two) paintTwo(g, opt2.split, part, part + 'low');
+    const m = new THREE.SkinnedMesh(g, two ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }) : mat(C[part])); m.frustumCulled = false;
+    if (two) { m.userData.two = { split: opt2.split, top: part, low: part + 'low' }; twoTone.push(m); }
+    bendy.push([m, a, b]); return tag(m, part);
   };
+  /** a solid two-colour piece (R6 arms / legs) */
+  const solidTwo = (g, part, split) => { paintTwo(g, split, part, part + 'low'); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 })); m.userData.two = { split, top: part, low: part + 'low' }; twoTone.push(m); return tag(m, part); };
   B.hips = joint(0, 2, 0); root.add(B.hips);
   let topY;
   if (!r15) { B.chest = B.hips; B.hips.add(solid(soft(2, 2, 1, 0.12, 2), 'body')); topY = 2; }
@@ -63,22 +86,34 @@ export function buildBlock(opt = {}) {
   B.neck.add(solid(soft(0.72, 0.5, 0.62, 0.12, 0.2, 2), 'head'));   // a short neck: head and body always meet
   B.face = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), new THREE.MeshBasicMaterial({ map: opt.face || drawnFace('normal'), transparent: true, depthWrite: false }));
   B.face.position.set(0, 0.62, 0.602); B.face.renderOrder = 2; B.neck.add(B.face);
+  // 💇 hair (on the head, so it moves with it)
+  const hairOn = (g, x = 0, y = 0, z = 0) => { const m = solid(g, 'hair'); m.position.set(x, y, z); B.neck.add(m); return m; };
+  const hs = opt.hair || 'none', cap = () => hairOn(soft(1.3, 0.46, 1.3, 0.2, 1.38, 3));
+  if (hs === 'short') { cap(); hairOn(soft(1.3, 0.62, 0.22, 0.08, 1.24), 0, 0, -0.56); }
+  if (hs === 'fringe') { cap(); hairOn(soft(1.3, 0.7, 0.22, 0.08, 1.24), 0, 0, -0.56); const f = hairOn(soft(0.9, 0.28, 0.18, 0.08, 1.2), -0.18, 0, 0.6); f.rotation.z = 0.18; }
+  if (hs === 'spiky') { cap(); for (let i = 0; i < 7; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 6), mat(C.hair)); k.position.set(-0.45 + (i % 4) * 0.3 + (i > 3 ? 0.15 : 0), 1.52, i > 3 ? -0.2 : 0.15); k.rotation.z = (i % 4 - 1.5) * -0.2; tag(k, 'hair'); B.neck.add(k); } }
+  if (hs === 'long') { cap(); hairOn(soft(1.36, 1.7, 0.3, 0.12, 1.3), 0, 0, -0.58); for (const s of [1, -1]) hairOn(soft(0.2, 1.15, 1.1, 0.08, 1.3), s * 0.66, 0, -0.05); }
+  if (hs === 'bun') { cap(); hairOn(soft(1.3, 0.6, 0.22, 0.08, 1.24), 0, 0, -0.56); const bun = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), mat(C.hair)); bun.position.set(0, 1.45, -0.55); tag(bun, 'hair'); B.neck.add(bun); }
+  if (hs === 'cap') { hairOn(soft(1.32, 0.5, 1.32, 0.22, 1.42, 3)); const brim = hairOn(soft(1.0, 0.1, 0.62, 0.05, 1.0), 0, 0, 0.84); brim.position.y = 0.04; }
   for (const s of [1, -1]) {
     const S = s > 0 ? 'L' : 'R';
     const sh = joint(s * 1.5, topY - 0.5, 0); B.chest.add(sh); B['arm' + S] = sh;
     const hp = joint(s * 0.5, 0, 0); B.hips.add(hp); B['leg' + S] = hp;
     // the legs start a little INSIDE the body, so the waist never opens when they swing
-    if (!r15) { sh.add(solid(soft(1, 2, 1, 0.12, 0.5), 'arm' + S)); hp.add(solid(soft(0.98, 2.3, 0.96, 0.12, 0.3), 'leg' + S)); continue; }
+    if (!r15) { sh.add(solidTwo(soft(1, 2, 1, 0.12, 0.5, 24), 'arm' + S, -0.5)); hp.add(solidTwo(soft(0.98, 2.3, 0.96, 0.12, 0.3, 26), 'leg' + S, -1.0)); continue; }
     const el = new THREE.Bone(); el.position.set(0, -0.5, 0); sh.add(el); B['elbow' + S] = el;
-    sh.add(bend(soft(1, 2, 1, 0.24, 0.5, 24), sh, el, -0.5, 0.42, 'arm' + S));
+    sh.add(bend(soft(1, 2, 1, 0.24, 0.5, 24), sh, el, -0.5, 0.42, 'arm' + S, false, { split: -0.5 }));
     const kn = new THREE.Bone(); kn.position.set(0, -1.0, 0); hp.add(kn); B['knee' + S] = kn;
-    hp.add(bend(soft(0.98, 2.35, 0.96, 0.24, 0.35, 26), hp, kn, -1.0, 0.42, 'leg' + S));
+    hp.add(bend(soft(0.98, 2.35, 0.96, 0.24, 0.35, 26), hp, kn, -1.0, 0.42, 'leg' + S, false, { split: -1.0 }));
   }
   root.updateMatrixWorld(true);
   for (const [m, a, b] of bendy) m.bind(new THREE.Skeleton([a, b]), m.matrixWorld);
   return {
     root, B, meshes, kind, H: BLOCK_H, size: new THREE.Vector3(4, BLOCK_H, 1.2), cur: {},
-    setColor(part, c) { for (const m of mats[part] || []) m.color.set(c); },
+    setColor(part, c) {
+      C[part] = c; for (const m of mats[part] || []) m.color.set(c);
+      for (const m of twoTone) { const t = m.userData.two; if (t.top === part || t.low === part) paintTwo(m.geometry, t.split, t.top, t.low), m.geometry.attributes.color.needsUpdate = true; }
+    },
     setFace(tex) { if (tex && B.face.material.map !== tex) { B.face.material.map = tex; B.face.material.needsUpdate = true; } },
   };
 }
