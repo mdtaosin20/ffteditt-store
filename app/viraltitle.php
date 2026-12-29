@@ -89,6 +89,8 @@ function vt_brand(string $t): string
     $e = vt_emoji(); $t = trim($t);
     if ($t !== '' && vt_reuse()) foreach (vt_winners(20) as $x) if (tg_key($x['t']) === tg_key($t)) return $x['t'];   // a reused winner: exactly as it won
     if ($e === '' || $t === '' || str_contains($t, $e)) return $t;
+    $tail = preg_match('/(\s+#[\p{L}\p{N}_]+)+\s*$/u', $t, $m) ? $m[0] : '';   // (hashtags at the end stay at the end)
+    if ($tail !== '') $t = mb_substr($t, 0, mb_strlen($t) - mb_strlen($m[0]));
     $t = rtrim(preg_replace('/[\s\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]+$/u', '', $t));
-    return $t . ' ' . $e;
+    return $t . ' ' . $e . ($tail !== '' ? ' ' . trim($tail) : '');
 }

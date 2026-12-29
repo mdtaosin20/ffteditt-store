@@ -597,6 +597,7 @@ function bp_write(array &$v, array $jpgs = []): bool
             . "the Facebook caption and the Instagram caption also say Roblox in their first line. Use Roblox trends and words Roblox players search for, but stay true to the video.";
         if ($P) $sys .= gb_hint_text($P);
         if (function_exists('tr_brief') && ($tw = tr_brief()) !== '') $sys .= "\n" . $tw;   // 📈 what goes viral right now (Trend Watch app)
+        $TS = function_exists('tr_style') ? tr_style() : []; if ($TS) $sys .= tr_style_text($TS);   // 🎯 …and the owner's rule: follow that style
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
             . ($cl ? 'Football clubs seen in the video (Club Kick — clubs, not countries): ' . implode(', ', $cl) . "\n" : '') . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')
@@ -614,8 +615,11 @@ function bp_write(array &$v, array $jpgs = []): bool
         }
         if (is_array($r) && trim((string) ($r['title'] ?? '')) !== '') {
             $all = bp_hashtags($v, $game, $tg, (array) ($r['hashtags'] ?? []), $P);
-            $v['title'] = mb_substr(vt_brand((string) $r['title']), 0, 95);
-            $v['desc'] = mb_substr(trim((string) ($r['description'] ?? '')), 0, 1500) . "\n\n" . implode(' ', $all);
+            if (!empty($TS['desc_known'])) $all = array_slice($all, 0, max(3, $TS['desc_tags']));   // 🎯 as many hashtags as the viral ones use
+            $v['title'] = bp_title_tags(vt_brand((string) $r['title']), !empty($TS) && $TS['title_share'] >= 0.5 ? $TS['title_tags'] : 0, $all);   // (the AI forgot them → the first of ours)
+            $dt = trim((string) ($r['description'] ?? ''));
+            if (!empty($TS['desc_known'])) $dt = bp_cap_tags($dt, 0);   // (its hashtags are the list below — not twice)
+            $v['desc'] = mb_substr($dt, 0, 1500) . "\n\n" . implode(' ', $all);
             $v['fb'] = mb_substr(trim((string) ($r['facebook'] ?? '')), 0, 2000);
             $v['pin'] = mb_substr(trim(bp_cap_tags((string) ($r['pinned'] ?? ''), 0)), 0, 300) ?: bp_pin_default($v, $game);
             $ig = trim(bp_cap_tags(mb_substr(trim((string) ($r['instagram'] ?? '')), 0, 2000), 0));
@@ -645,6 +649,17 @@ function bp_write(array &$v, array $jpgs = []): bool
     $v['src'] = 'built-in' . ($P ? '+brain' : ($explore ? '+new' : ''));
     if ($rbx) bp_roblox_fix($v);
     return false;
+}
+
+/** a title with $n hashtags at its end (the viral style; 0 = none) — its own first, then from $fill — never longer than 95 characters (cut at a word) */
+function bp_title_tags(string $t, int $n, array $fill = []): string
+{
+    preg_match_all('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', $t, $m); $tags = array_slice(array_values(array_unique($m[0])), 0, $n);
+    foreach ($fill as $f) { if (count($tags) >= $n) break; if (!in_array(mb_strtolower($f), array_map('mb_strtolower', $tags), true)) $tags[] = $f; }
+    $head = trim(preg_replace(['/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', '/\s{2,}/'], ['', ' '], $t));
+    $tail = $tags ? ' ' . implode(' ', $tags) : '';
+    if (mb_strlen($head . $tail) > 95) { $head = preg_replace('/\s+\S*$/u', '', mb_substr($head, 0, max(20, 95 - mb_strlen($tail)))); }
+    return mb_substr($head . $tail, 0, 95);
 }
 
 /** 🟥 a Roblox video, whoever wrote its texts: Roblox in the title (+ #roblox), the description, Facebook and Instagram */
