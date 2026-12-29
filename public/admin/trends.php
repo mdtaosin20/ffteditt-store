@@ -83,6 +83,26 @@ page_start('Trend Watch', 'trends', $admin);
 </section>
 </div>
 
+<?php $d = $c['desc'] ?? tr_desc_stats($c, []); $pc = fn ($x) => round($x * 100) . '%'; ?>
+<section class="card">
+  <h3>📝 টাইটেলের হ্যাশট্যাগ আর ডেসক্রিপশন</h3>
+  <div class="tw-stats">
+    <div class="tw-stat"><b><?= $pc($d['title_tag_share']) ?></b><small>টাইটেলে হ্যাশট্যাগ আছে</small></div>
+    <div class="tw-stat"><b><?= e((string) $d['avg_title_tags']) ?></b><small>টাইটেলে গড় হ্যাশট্যাগ</small></div>
+    <?php if ($d['known']): ?>
+    <div class="tw-stat"><b><?= e((string) $d['avg_desc_tags']) ?></b><small>ডেসক্রিপশনে গড় হ্যাশট্যাগ</small></div>
+    <div class="tw-stat"><b><?= (int) $d['avg_len'] ?></b><small>গড় ডেসক্রিপশন (অক্ষর)</small></div>
+    <div class="tw-stat"><b><?= $pc($d['empty_share']) ?></b><small>খালি ডেসক্রিপশন</small></div>
+    <div class="tw-stat"><b><?= $pc($d['cta_share']) ?></b><small>like / comment / subscribe বলে</small></div>
+    <?php endif; ?>
+  </div>
+  <?php if (!$d['known']): ?><p class="muted small" style="margin-top:10px">📭 অ্যাপ এখনো ডেসক্রিপশন পাঠাচ্ছে না — অ্যাপ আপডেট হলে এখানে ডেসক্রিপশনের হিসাবও আসবে।</p>
+  <?php else: ?>
+    <?php if ($d['top_tags']): ?><p class="small muted" style="margin:12px 0 6px">ডেসক্রিপশনে সবচেয়ে বেশি হ্যাশট্যাগ</p><div class="tw-tags"><?php foreach ($d['top_tags'] as [$t, $n]): ?><span class="tw-tag"><?= e($t) ?><i><?= (int) $n ?></i></span><?php endforeach; ?></div><?php endif; ?>
+    <?php if ($d['first_lines']): ?><p class="small muted" style="margin:12px 0 4px">ডেসক্রিপশনের প্রথম লাইন যেমন হয়</p><?php foreach ($d['first_lines'] as $fl): ?><div class="tw-pat"><small style="color:#cbd5e1;margin:0">“<?= e($fl) ?>”</small></div><?php endforeach; ?><?php endif; ?>
+  <?php endif; ?>
+</section>
+
 <section class="card">
   <h3>🔥 সবচেয়ে দ্রুত বাড়ছে <small class="muted">(ঘণ্টায় ভিউ ধরে · হলুদ = চ্যানেলের সাবস্ক্রাইবারের তুলনায় কতগুণ ভিউ)</small></h3>
   <?php foreach (array_slice($c['videos'], 0, 25) as $v): ?>
@@ -90,6 +110,7 @@ page_start('Trend Watch', 'trends', $admin);
     <?php if ($v['id'] !== ''): ?><a href="https://www.youtube.com/shorts/<?= e($v['id']) ?>" target="_blank" rel="noopener noreferrer"><?= e($v['title']) ?></a><?php else: ?><b><?= e($v['title']) ?></b><?php endif; ?>
     <?= $v['outlier'] >= 2 ? '<span class="tw-x">×' . e((string) ($v['outlier'] >= 10 ? round($v['outlier']) : $v['outlier'])) . '</span>' : '<span></span>' ?>
     <div class="m"><span>👁 <?= e(tr_k($v['views'])) ?></span><span>⚡ <?= e(tr_k($v['views_per_hour'])) ?>/ঘণ্টা</span><span>🕒 <?= (int) $v['hours_old'] ?> ঘণ্টা</span><span>📺 <?= e($v['channel']) ?> (<?= e(tr_k($v['channel_subs'])) ?>)</span><?php if ($v['hashtags']): ?><span><?= e(implode(' ', array_slice($v['hashtags'], 0, 4))) ?></span><?php endif; ?></div>
+    <?php if ($v['desc_start'] !== ''): ?><div class="m" style="color:#7c8aa5">📝 <?= e(mb_substr($v['desc_start'], 0, 140)) . (mb_strlen($v['desc_start']) > 140 ? '…' : '') ?></div><?php endif; ?>
   </div>
   <?php endforeach; ?>
 </section>

@@ -16,7 +16,7 @@ function tr_key(bool $new = false): string
 function tr_load(): array { $j = json_decode((string) @file_get_contents(tr_dir() . '/latest.json'), true); return is_array($j) ? $j + ['countries' => [], 'runs' => []] : ['countries' => [], 'runs' => []]; }
 
 /** one text from the app: one line, no control characters, at most $max characters */
-function tr_s($x, int $max): string { return mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) (is_scalar($x) ? $x : ''))), 0, $max); }
+function tr_s($x, int $max, bool $lines = false): string { $t = str_replace("\r", '', (string) (is_scalar($x) ? $x : '')); return mb_substr(trim($lines ? preg_replace(['/[\x00-\x09\x0B-\x1F\x7F]+/u', '/\n{3,}/'], [' ', "\n\n"], $t) : preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $t)), 0, $max); }
 function tr_n($x): float { return is_numeric($x) ? max(0.0, (float) $x) : 0.0; }
 function tr_tag($x): string { $t = preg_replace('/[^\p{L}\p{N}_]/u', '', (string) (is_scalar($x) ? $x : '')); return $t === '' ? '' : '#' . mb_strtolower(mb_substr($t, 0, 40)); }
 
@@ -36,18 +36,48 @@ function tr_clean(array $r): array
         foreach (array_slice((array) ($c['videos'] ?? []), 0, 80) as $v) {
             if (!is_array($v) || ($t = tr_s($v['title'] ?? '', 150)) === '') continue;
             $subs = tr_n($v['channel_subs'] ?? 0); $views = tr_n($v['views'] ?? 0); $age = tr_n($v['hours_old'] ?? 0);
-            $vids[] = ['id' => preg_match('/^[A-Za-z0-9_-]{6,20}$/', (string) ($v['id'] ?? '')) ? (string) $v['id'] : '', 'title' => $t, 'desc_start' => tr_s($v['desc_start'] ?? '', 300),
+            $vids[] = ['id' => preg_match('/^[A-Za-z0-9_-]{6,20}$/', (string) ($v['id'] ?? '')) ? (string) $v['id'] : '', 'title' => $t, 'desc_start' => tr_s($v['desc_start'] ?? '', 300, true),
                 'hashtags' => array_values(array_filter(array_map('tr_tag', array_slice((array) ($v['hashtags'] ?? []), 0, 15)))),
+                'desc_len' => (int) tr_n($v['desc_len'] ?? 0), 'desc_hashtags' => array_values(array_filter(array_map('tr_tag', array_slice((array) ($v['desc_hashtags'] ?? []), 0, 30)))), 'desc_links' => (int) tr_n($v['desc_links'] ?? 0),
                 'views' => $views, 'likes' => tr_n($v['likes'] ?? 0), 'comments' => tr_n($v['comments'] ?? 0), 'hours_old' => $age,
                 'views_per_hour' => tr_n($v['views_per_hour'] ?? 0) ?: ($age > 0 ? round($views / $age) : 0),
                 'channel' => tr_s($v['channel'] ?? '', 80), 'channel_subs' => $subs, 'outlier' => tr_n($v['outlier'] ?? 0) ?: ($subs > 0 ? round($views / $subs, 1) : 0),
                 'found_by' => tr_s($v['found_by'] ?? '', 60)];
         }
         usort($vids, fn ($a, $b) => $b['views_per_hour'] <=> $a['views_per_hour']);
+        $ds = is_array($c['desc_stats'] ?? null) ? $c['desc_stats'] : [];
         $out[$cc] = ['top_hashtags' => $tags, 'title_patterns' => $pats, 'avg_title_len' => round(tr_n($c['avg_title_len'] ?? 0), 1),
-                     'emoji_share' => min(1.0, tr_n($c['emoji_share'] ?? 0)), 'videos' => $vids, 'at' => time()];
+                     'emoji_share' => min(1.0, tr_n($c['emoji_share'] ?? 0)), 'videos' => $vids, 'at' => time(),
+                     'first_lines' => array_values(array_filter(array_map(fn ($x) => tr_s($x, 150), array_slice((array) ($ds['first_line_examples'] ?? []), 0, 8))))];
+        $out[$cc]['desc'] = tr_desc_stats($out[$cc], $ds);
     }
     return $out ? [$out, ''] : [[], 'no country with data in the report'];
+}
+
+/** 📝 how the viral videos use their DESCRIPTION (and hashtags in the title): the app's numbers when it sends them, else counted here */
+function tr_desc_stats(array $c, array $ds): array
+{
+    $V = $c['videos']; $n = max(1, count($V));
+    $tagsIn = fn (string $t) => preg_match_all('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', $t);
+    $dTags = fn ($v) => ($v['desc_hashtags'] ?? []) ? count($v['desc_hashtags'] ?? []) : $tagsIn($v['desc_start']);
+    $have = count(array_filter($V, fn ($v) => ($v['desc_len'] ?? 0) > 0 || $v['desc_start'] !== ''));
+    $top = [];
+    foreach ($V as $v) foreach (($v['desc_hashtags'] ?? []) ?: (preg_match_all('/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/u', $v['desc_start'], $m) ? array_map('tr_tag', $m[0]) : []) as $t) $top[$t] = ($top[$t] ?? 0) + 1;
+    arsort($top);
+    $cta = count(array_filter($V, fn ($v) => preg_match('/subscrib|comment|like and|follow|share/i', $v['desc_start'])));
+    $first = ($c['first_lines'] ?? []) ?: array_values(array_filter(array_map(fn ($v) => tr_s(strtok($v['desc_start'] . "\n", "\n"), 150), array_slice($V, 0, 8))));
+    return [
+        'known' => $have > 0 || $ds,   // (false: the app sent no descriptions at all)
+        'avg_len' => isset($ds['avg_len']) ? round(tr_n($ds['avg_len'])) : round(array_sum(array_map(fn ($v) => ($v['desc_len'] ?? 0) ?: mb_strlen($v['desc_start']), $V)) / $n),
+        'empty_share' => isset($ds['empty_share']) ? min(1.0, tr_n($ds['empty_share'])) : round(count(array_filter($V, fn ($v) => ($v['desc_len'] ?? 0) === 0 && $v['desc_start'] === '')) / $n, 2),
+        'avg_desc_tags' => isset($ds['avg_hashtags']) ? round(tr_n($ds['avg_hashtags']), 1) : round(array_sum(array_map($dTags, $V)) / $n, 1),
+        'avg_title_tags' => round(array_sum(array_map(fn ($v) => $tagsIn($v['title']), $V)) / $n, 1),
+        'title_tag_share' => round(count(array_filter($V, fn ($v) => $tagsIn($v['title']) > 0)) / $n, 2),
+        'cta_share' => isset($ds['cta_share']) ? min(1.0, tr_n($ds['cta_share'])) : round($cta / $n, 2),
+        'links_share' => round(count(array_filter($V, fn ($v) => ($v['desc_links'] ?? 0) > 0)) / $n, 2),
+        'top_tags' => array_slice(array_map(fn ($k, $x) => [$k, $x], array_keys($top), $top), 0, 15),
+        'first_lines' => array_slice(array_values(array_filter($first)), 0, 6),
+    ];
 }
 
 /** keep each country's newest report (a run may bring only some countries) + a short history of the runs */
@@ -82,6 +112,11 @@ function tr_brief(int $max = 2600): string
         $line = $cc . ' (' . ($h < 1 ? 'just now' : $h . 'h ago') . '): hashtags ' . implode(' ', array_map(fn ($t) => $t[0] . '(' . $t[1] . ')', array_slice($c['top_hashtags'], 0, 8)));
         if ($c['title_patterns']) $line .= ' · patterns ' . implode(' | ', array_map(fn ($p) => '"' . $p['pattern'] . '"×' . $p['count'], array_slice($c['title_patterns'], 0, 5)));
         if ($c['avg_title_len']) $line .= ' · avg title ' . $c['avg_title_len'] . ' chars, emoji in ' . round($c['emoji_share'] * 100) . '%';
+        if ($d = $c['desc'] ?? tr_desc_stats($c, [])) {
+            $line .= ' · hashtags IN the title: ' . round($d['title_tag_share'] * 100) . '% of titles, avg ' . $d['avg_title_tags'];
+            if ($d['known']) $line .= ' · descriptions: avg ' . $d['avg_len'] . ' chars, ' . round($d['empty_share'] * 100) . '% empty, avg ' . $d['avg_desc_tags'] . ' hashtags, ' . round($d['cta_share'] * 100) . '% ask to like/comment/subscribe'
+                . ($d['first_lines'] ? ', first lines like: "' . implode('" | "', array_map(fn ($x) => mb_substr($x, 0, 70), array_slice($d['first_lines'], 0, 2))) . '"' : '');
+        }
         $brk = array_slice(array_values(array_filter($c['videos'], fn ($v) => $v['outlier'] >= 5)), 0, 3) ?: array_slice($c['videos'], 0, 2);
         if ($brk) $line .= ' · breakouts ' . implode(' | ', array_map(fn ($v) => '"' . mb_substr($v['title'], 0, 70) . '" (' . tr_k($v['views']) . ' views, ' . tr_k($v['views_per_hour']) . '/h' . ($v['outlier'] ? ', ×' . $v['outlier'] . ' its subs' : '') . ')', $brk));
         if (mb_strlen($out) + mb_strlen($line) > $max) break;
