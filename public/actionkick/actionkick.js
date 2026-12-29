@@ -76,6 +76,11 @@ function simulate(seed, n, o = PLAY) {
   const rnd = rng(seed), balls = [], kicks = [], mess = o.mess, W = WALL();
   const order = []; for (let i = 0; i < n; i++) order.push(i);   // one ball for each player
   for (let a = order.length - 1; a > 0; a--) { const c = Math.floor(rnd() * (a + 1)); [order[a], order[c]] = [order[c], order[a]]; }
+  // 🎯 aimed: every player kicks his ball AT the trophy from where he stands, with a little spin, so it rolls in a soft curve (a circle arc);
+  // the curves from the left and the right cross on the way, and every ball rolls in RIGHT BESIDE the cup. Only the chosen one (and the
+  // 2nd one in two-ball mode) goes into it. After a crash the arc is worked out again from where the ball is now, so it still just misses.
+  const weave = !!o.weave; let w1 = -1, w2 = -1;
+  if (weave) { w1 = order[Math.floor(rnd() * n)]; if (o.two && n > 1) do { w2 = order[Math.floor(rnd() * n)]; } while (w2 === w1); }
   let t = 0.8;
   const aimX = 2.4 - Math.min(mess, 2.6) * 0.5, aimZ = 1.1 - Math.min(mess, 2.6) * 0.2;   // messier = the balls are aimed closer together, so they crash more
   for (const i of order) {
@@ -86,7 +91,22 @@ function simulate(seed, n, o = PLAY) {
     const d = Math.hypot(tx - sx, tz - sz); let sp = (6.6 + rnd() * 2.0) * o.speed;
     if (FAR() && !o.long) sp = Math.max(sp, (0.22 * d * 1.45 + 2.2) * (0.92 + rnd() * 0.16) * Math.min(1, o.speed));   // a far trophy: a harder kick, so the ball still gets there (the grass slows it)
     const curl = (rnd() * 2 - 1) * 0.9 * Math.min(mess, 2.5) * Math.min(1, o.speed);   // the ball bends left or right a little while it rolls
-    balls.push({ team: i, t, x: sx, y: R, z: sz, vx: (tx - sx) / d * sp, vy: 0, vz: (tz - sz) / d * sp, curl, on: false, id: balls.length });
+    const ball = { team: i, t, x: sx, y: R, z: sz, vx: (tx - sx) / d * sp, vy: 0, vz: (tz - sz) / d * sp, curl, on: false, id: balls.length };
+    if (weave) {
+      const win = i === w1 || i === w2; let bend = (0.04 + rnd() * 0.12) * Math.min(1.4, 0.6 + mess * 0.4);   // the spin: how much it curves (a few degrees)
+      const th0 = Math.atan2(CUP.z - sz, CUP.x - sx), inward = Math.cos(th0 + bend) * (CUP.x - sx) > Math.cos(th0 - bend) * (CUP.x - sx);
+      if (inward !== (rnd() < 0.7)) bend = -bend;   // mostly kicked a little more across, never "straight ahead first, then bending in"
+      const pass = win ? rnd() * 0.3 * CUP.r : CUP.r + R * (1.05 + rnd() * 0.45);   // how far from the middle of the cup it rolls by (the chosen one: into it)
+      const wantX = rnd() < 0.65 ? Math.sign(CUP.x - sx || 1) : Math.sign(sx - CUP.x || 1);   // mostly across: a ball from the left goes by on the right
+      let px = CUP.x, pz = CUP.z, th = Math.atan2(CUP.z - sz, CUP.x - sx);
+      for (let it = 0; it < 3; it++) {   // the pass point: beside the cup, square to the way the ball comes in at the end of its curve
+        const ph = th - bend, nx = -Math.sin(ph), nz = Math.cos(ph), sd = (Math.sign(nx) || 1) * wantX;
+        px = CUP.x + sd * pass * nx; pz = CUP.z + sd * pass * nz; th = Math.atan2(pz - sz, px - sx);
+      }
+      const h0 = th + bend; ball.vx = Math.cos(h0) * sp; ball.vz = Math.sin(h0) * sp; ball.curl = 0;   // kicked at the cup, a little to one side: the spin brings it back
+      ball.w = { px, pz, done: false };
+    }
+    balls.push(ball);
     kicks.push({ team: i, t });
     t += o.within / (n - 1) * (0.4 + rnd() * 0.9);
   }
@@ -97,11 +117,21 @@ function simulate(seed, n, o = PLAY) {
   for (let s = 0; s < steps; s++, simT += DT) {
     if (cupUp && o.maxT && simT > o.maxT) return null;   // (searching) nobody touched the cup in time: try the next play
     if (!cupUp && o.want >= 0 && balls[touches[0].id].team !== o.want) return null;   // (searching) the wrong country touched it
+    if (!cupUp && weave && balls[touches[0].id].team !== w1) return null;   // (searching) 🎯 a ball that should only pass by touched it
     for (const b of balls) {
       if (!b.on && simT >= b.t) b.on = true;
       if (!b.on) continue;
       const v = Math.hypot(b.vx, b.vz);
       if (v > 0.5) { const c = b.curl * DT / v; b.vx += -b.vz * c; b.vz += b.vx * c; b.curl *= Math.exp(-0.5 * DT); }
+      if (b.w && !b.w.done && v > 0.05) {   // 🎯 aimed (see above): stay on the circle arc that ends at the pass point
+        const ex = b.w.px - b.x, ez = b.w.pz - b.z, D = Math.hypot(ex, ez);
+        if (D < 0.3 || ex * b.vx + ez * b.vz <= 0) b.w.done = true;   // there (or past it): it rolls on by itself
+        else {
+          let a = Math.atan2(ez, ex) - Math.atan2(b.vz, b.vx); a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+          const turn = Math.max(-0.25, Math.min(0.25, 2 * Math.sin(a) / D)) * v * DT;   // the arc through the pass point that fits the way it rolls now
+          const ca = Math.cos(turn), sa = Math.sin(turn), vx = b.vx; b.vx = vx * ca - b.vz * sa; b.vz = vx * sa + b.vz * ca;   // (turning keeps the speed)
+        }
+      }
       b.x += b.vx * DT; b.z += b.vz * DT;
       b.y = R; b.vy = 0;   // always on the grass, never goes up
       const f = Math.exp(-(o.fr || 0.22) * DT); b.vx *= f; b.vz *= f;
@@ -148,7 +178,7 @@ function simulate(seed, n, o = PLAY) {
     }
     balls.forEach((b, k) => { track[k][s * 3] = b.x; track[k][s * 3 + 1] = b.y; track[k][s * 3 + 2] = b.z; });
   }
-  return { balls, kicks, track, touches, near, bumps, lands, steps, fall };
+  return { balls, kicks, track, touches, near, bumps, lands, steps, fall, w1, w2 };
 }
 // exactly ONE ball knocks the cup over, a little after the kicks, with other balls close by at that moment
 // 🥈 two-ball mode: how far apart (seconds) the second touch comes after the first
@@ -178,6 +208,13 @@ function findPlay(n, want, o = PLAY) {
     if (T < minT || T > maxT) continue;
     const w = p.balls[p.touches[0].id];
     if (want >= 0 && w.team !== want) continue;
+    if (o.weave) {   // 🎯 only the chosen ball(s) touch, and the others really pass close beside the cup
+      if (w.team !== p.w1 || (o.two && p.balls[p.touches[1].id].team !== p.w2)) continue;
+      const lim = CUP.r + R + R * 1.3, endS = Math.min(p.steps - 1, Math.floor((T + 2.5) / DT));
+      let shaves = 0, others = 0;
+      for (const b of p.balls) { if (b.team === p.w1 || b.team === p.w2) continue; others++; let m = 1e9; for (let st = Math.floor(b.t / DT); st <= endS; st += 4) m = Math.min(m, Math.hypot(p.track[b.id][st * 3] - CUP.x, p.track[b.id][st * 3 + 2] - CUP.z)); if (m < lim) shaves++; }
+      if (shaves < Math.ceil(others * (easy >= 2 ? 0.6 : easy >= 1 ? 0.85 : 1))) continue;   // (all of them; a little less only if it takes long)
+    }
     if (o.two) { const gp = p.touches[1].t - T, rg = TWO_GAP[o.two] || TWO_GAP.photo; if (gp < rg[0] || gp > rg[1] + (easy >= 2 ? 0.3 : easy >= 1 ? 0.12 : 0)) continue; }   // 🥈 the second one comes this close after the first
     const close = new Set(p.near.filter((x) => x.id !== w.id && Math.abs(x.t - T) < 1.0).map((x) => x.id));
     if (close.size < 1 && easy < 2) continue;   // at least one other ball close by, so it is not easy
@@ -819,6 +856,7 @@ async function main() {
   const prepare = (codes, want) => {
     play = findPlay(codes.length, -1, ctl());
     if (!play && ctl().two) play = findPlay(codes.length, -1, { ...ctl(), two: '' });   // 🥈 no two-ball play with these settings → one ball, START never fails
+    if (!play && ctl().weave) play = findPlay(codes.length, -1, { ...ctl(), weave: false });   // 🎯 no aimed play with these settings → the old way, START never fails
     if (!play) return false;
     // the country picked in the menu simply stands where the winning ball is kicked from (the line-up order changes, the play stays fair)
     {
@@ -1043,7 +1081,7 @@ async function main() {
     const size = sharp ? 4096 : 2048;
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   };
-  const ctl = () => ({ speed: Number($('speed').value) || 1, within: Number($('within').value) || 2, two: $('win2') && $('win2').value !== '-2' ? ($('gap2').value || 'photo') : '', gap2: $('gap2') ? $('gap2').value : 'photo', len: $('vlen') ? Number($('vlen').value) || 0 : 0, mess: Number($('mess').value), size: Number($('size').value) || 1, np: Number($('np').value) || 6, ball: Number($('ball').value) || 0.45, place: $('place').value, bcol: $('bcol').value, quality: $('quality').value, grass: $('grass3d').checked, chan: $('chan').value, kvol: Number($('kvol').value), tstyle: $('tstyle').value });
+  const ctl = () => ({ weave: !$('weave') || $('weave').checked, speed: Number($('speed').value) || 1, within: Number($('within').value) || 2, two: $('win2') && $('win2').value !== '-2' ? ($('gap2').value || 'photo') : '', gap2: $('gap2') ? $('gap2').value : 'photo', len: $('vlen') ? Number($('vlen').value) || 0 : 0, mess: Number($('mess').value), size: Number($('size').value) || 1, np: Number($('np').value) || 6, ball: Number($('ball').value) || 0.45, place: $('place').value, bcol: $('bcol').value, quality: $('quality').value, grass: $('grass3d').checked, chan: $('chan').value, kvol: Number($('kvol').value), tstyle: $('tstyle').value });
   const showCtl = () => {
     const sp = Number($('speed').value);
     $('speedV').textContent = (sp < 0.95 ? 'Slow' : sp > 1.05 ? 'Fast' : 'Normal') + ` (${sp.toFixed(1)}×)`;
@@ -1053,7 +1091,7 @@ async function main() {
   $('bcol').innerHTML = Object.entries(BALL_GROUPS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('') + '<option value="rand">🎲 New colours every START (unlimited)</option>';
   try {
     const c = JSON.parse(localStorage.getItem('fft_actkick_ctl') || 'null');
-    if (c) { if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if ($('gap2') && c.gap2) $('gap2').value = c.gap2; if ($('vlen') && c.len !== undefined) $('vlen').value = String(c.len); if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
+    if (c) { if (c.weave !== undefined && $('weave')) $('weave').checked = !!c.weave; if (c.speed) $('speed').value = c.speed; if (c.within) $('within').value = c.within; if ($('gap2') && c.gap2) $('gap2').value = c.gap2; if ($('vlen') && c.len !== undefined) $('vlen').value = String(c.len); if (c.mess !== undefined) $('mess').value = String(c.mess); if (c.size) $('size').value = String(c.size); if (c.np >= 2 && c.np <= MAXP) $('np').value = String(c.np); if (c.ball) $('ball').value = String(c.ball); if (c.place && (THEMES[c.place] || c.place === 'rand')) $('place').value = c.place; if (c.bcol && (BALL_GROUPS[c.bcol] || c.bcol === 'rand')) $('bcol').value = c.bcol; if (c.quality) $('quality').value = c.quality; if (typeof c.grass === 'boolean') $('grass3d').checked = c.grass; if (typeof c.chan === 'string') $('chan').value = c.chan; if (typeof c.kvol === 'number' && c.kvol >= 0 && c.kvol <= 3) $('kvol').value = String(c.kvol); if (c.tstyle && [...$('tstyle').options].some((o) => o.value === c.tstyle)) $('tstyle').value = c.tstyle; }
   } catch (e) { /* ignore */ }
   const setBall = (r) => { r *= LAY ? SH.bs : 1; if (r === R) return; R = r; ballGeo.dispose(); ballGeo = new THREE.SphereGeometry(R, 40, 28); play = null; ballGroup.clear(); };
   // the channel name: redraw the grass and the LED board with it
@@ -1171,7 +1209,7 @@ async function main() {
   }
   $('size').addEventListener('change', () => { PS = ctl().size * HERO_X(); play = null; ballGroup.clear(); buildTeams(selects.slice(0, NP).map((x) => x.value)); });   // see the new size at once
   $('kvol').addEventListener('change', () => { if (!$('snd').checked) return; snd.on = true; snd.start(); snd.kick(); });   // hear the new loudness at once
-  ['speed', 'within', 'vlen', 'mess', 'size', 'np', 'ball', 'place', 'quality', 'chan', 'kvol', 'tstyle', 'bcol', 'grass3d'].forEach((id) => $(id) && $(id).addEventListener('input', () => {
+  ['weave', 'speed', 'within', 'vlen', 'mess', 'size', 'np', 'ball', 'place', 'quality', 'chan', 'kvol', 'tstyle', 'bcol', 'grass3d'].forEach((id) => $(id) && $(id).addEventListener('input', () => {
     showCtl(); try { localStorage.setItem('fft_actkick_ctl', JSON.stringify(ctl())); } catch (e) { /* ignore */ }
   }));
   const fillWin = () => { const v = winEl.value; winEl.innerHTML = '<option value="-1">🎲 Random</option>' + selects.slice(0, NP).map((s, i) => `<option value="${i}">${NAME(s.value)}</option>`).join(''); winEl.value = [...winEl.options].some((o) => o.value === v) ? v : '-1'; };
