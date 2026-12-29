@@ -56,6 +56,7 @@ require APP_DIR . '/pahara.php';
 require APP_DIR . '/chars.php';
 require APP_DIR . '/faces.php';
 require APP_DIR . '/blocks.php';
+require APP_DIR . '/trends.php';
 require APP_DIR . '/keeper.php';
 require APP_DIR . '/music.php';
 require APP_DIR . '/voice.php';

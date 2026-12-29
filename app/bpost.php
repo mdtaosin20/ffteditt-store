@@ -596,6 +596,7 @@ function bp_write(array &$v, array $jpgs = []): bool
             . "the FIRST line of the description says it is a Roblox video (Roblox + the game / what happens); the hashtags start with #roblox and add 2-3 Roblox ones (e.g. #robloxgames, #robloxshorts, #robloxedit) before the others; "
             . "the Facebook caption and the Instagram caption also say Roblox in their first line. Use Roblox trends and words Roblox players search for, but stay true to the video.";
         if ($P) $sys .= gb_hint_text($P);
+        if (function_exists('tr_brief') && ($tw = tr_brief()) !== '') $sys .= "\n" . $tw;   // 📈 what goes viral right now (Trend Watch app)
         if ($explore) $sys .= "\nThis time try a NEW, different title style than usual (an experiment).";
         $user = "What the video is about (from its file name): {$about}\n" . (!empty($v['seen']) ? "What is really in the video (seen in its frames): {$v['seen']}\n" : '')
             . ($cl ? 'Football clubs seen in the video (Club Kick — clubs, not countries): ' . implode(', ', $cl) . "\n" : '') . ($cs ? 'Countries seen in the video: ' . implode(', ', $cs) . "\n" : '') . ($ns ? 'Names clearly written on screen: ' . implode(', ', $ns) . "\n" : '')

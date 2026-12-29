@@ -95,6 +95,7 @@ function nav_items(): array
         'bpost'     => ['Auto Upload (Buffer)', 'bpost.php',    'live'],
         'gbrain'    => ['Growth Brain',        'gbrain.php',    'spark'],
         'agent'     => ['My AI Agent',         'agent.php',     'spark'],
+        'trends'    => ['📈 Trend Watch',      'trends.php',    'chart'],
         'costs'     => ['AI খরচ (Costs)',      'costs.php',     'chart'],
         'comments'  => ['Comments',            'comments.php',  'bell'],
         'assistant' => ['Ask Claude',          'assistant.php', 'spark'],

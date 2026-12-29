@@ -57,7 +57,7 @@ $c = ag_cfg(); $u = ag_use(); $cards = ag_load('cards'); $log = ag_load('log'); 
 $active = ag_active($c); $last = (int) (setting_get('ag_last_run') ?? 0);
 $gap = $c['mode'] === 'always' ? 1800 : (int) $c['every'] * 3600;
 $next = $active ? max(time(), $last + $gap) : 0;
-$tools = ['uploads_overview' => 'Auto Upload', 'growth_report' => 'Growth Brain', 'post_numbers' => 'post numbers', 'youtube_comments' => 'YouTube comments', 'remember' => 'its notes'];
+$tools = ['uploads_overview' => 'Auto Upload', 'growth_report' => 'Growth Brain', 'post_numbers' => 'post numbers', 'youtube_comments' => 'YouTube comments', 'trend_report' => '📈 Trend Watch', 'remember' => 'its notes'];
 page_start('My AI Agent', 'agent', $admin);
 ?>
 <link rel="stylesheet" href="/assets/digital.css?v=1">
