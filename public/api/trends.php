@@ -2,8 +2,14 @@
 // 📈 The owner's Trend Watch app sends its YouTube trend report here (Admin → 📈 Trend Watch shows the key).
 // Header "X-Trend-Key: <key>".  GET ?do=ping → {"ok":true}.  POST the JSON report (under 3 MB) → {"ok":true,"countries":[…]}.
 require __DIR__ . '/../_boot.php';
+// (the app may be a web app / WebView: the browser first asks here whether it may send the key header — say yes, the key still decides)
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: X-Trend-Key, Content-Type');
+header('Access-Control-Max-Age: 86400');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 $json = function (array $a, int $code = 200) { http_response_code($code); echo json_encode($a, JSON_UNESCAPED_UNICODE); exit; };
 $key = (string) ($_SERVER['HTTP_X_TREND_KEY'] ?? '');
 $real = (string) setting_get('trend_key');
