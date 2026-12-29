@@ -65,9 +65,9 @@ function simulate(seed, n, o = PLAY) {
   const rnd = rng(seed), balls = [], kicks = [], mess = o.mess, W = WALL();
   const order = []; for (let i = 0; i < n; i++) order.push(i);   // one ball for each player
   for (let a = order.length - 1; a > 0; a--) { const c = Math.floor(rnd() * (a + 1)); [order[a], order[c]] = [order[c], order[a]]; }
-  // 🎯 weave: each ball goes straight out of the foot, gets messy in the middle (zig-zag, crossing the others), then rolls in and passes
-  // RIGHT BESIDE the cup; only the chosen one (and the 2nd one in two-ball mode) is steered into it. The shapes go by distance, not time,
-  // so they look the same at any speed / video length.
+  // 🎯 aimed: every player kicks his ball AT the trophy from where he stands, with a little spin, so it rolls in a soft curve (a circle arc);
+  // the curves from the left and the right cross on the way, and every ball rolls in RIGHT BESIDE the cup. Only the chosen one (and the
+  // 2nd one in two-ball mode) goes into it. After a crash the arc is worked out again from where the ball is now, so it still just misses.
   const weave = !!o.weave; let w1 = -1, w2 = -1;
   if (weave) { w1 = order[Math.floor(rnd() * n)]; if (o.two && n > 1) do { w2 = order[Math.floor(rnd() * n)]; } while (w2 === w1); }
   let t = 0.8;
@@ -82,11 +82,18 @@ function simulate(seed, n, o = PLAY) {
     const curl = (rnd() * 2 - 1) * 0.9 * Math.min(mess, 2.5) * Math.min(1, o.speed);   // the ball bends left or right a little while it rolls
     const ball = { team: i, t, x: sx, y: R, z: sz, vx: (tx - sx) / d * sp, vy: 0, vz: (tz - sz) / d * sp, curl, on: false, id: balls.length };
     if (weave) {
-      const dz0 = CUP.z - sz, dir = Math.sign(dz0) || 1, L = Math.abs(dz0);
-      ball.vx = (rnd() * 2 - 1) * 0.04 * sp; ball.vz = dir * Math.sqrt(sp * sp - ball.vx * ball.vx); ball.curl = 0;   // straight out of the foot
-      Object.assign(ball, { w: { z0: sz, L, dir, mx: CUP.x + Math.max(-0.2 * L, Math.min(0.2 * L, -(sx - CUP.x) * (0.5 + rnd() * 0.9) + (rnd() * 2 - 1) * 0.12 * L)),   // the middle: mostly across (paths cross), never too far out
-        A: (0.2 + rnd() * 0.18) * 19 / Math.max(8, L), f: (0.5 + rnd() * 0.4) * 19 / Math.max(8, L), ph: rnd() * 6.283, s: 0, line: null, done: false,
-        side: rnd() < 0.5 ? -1 : 1, d: (i === w1 || i === w2) ? rnd() * 0.3 * CUP.r : CUP.r + R * (1.05 + rnd() * 0.45) } });
+      const win = i === w1 || i === w2; let bend = (0.04 + rnd() * 0.12) * Math.min(1.4, 0.6 + mess * 0.4);   // the spin: how much it curves (a few degrees)
+      const th0 = Math.atan2(CUP.z - sz, CUP.x - sx), inward = Math.cos(th0 + bend) * (CUP.x - sx) > Math.cos(th0 - bend) * (CUP.x - sx);
+      if (inward !== (rnd() < 0.7)) bend = -bend;   // mostly kicked a little more across, never "straight ahead first, then bending in"
+      const pass = win ? rnd() * 0.3 * CUP.r : CUP.r + R * (1.05 + rnd() * 0.45);   // how far from the middle of the cup it rolls by (the chosen one: into it)
+      const wantX = rnd() < 0.65 ? Math.sign(CUP.x - sx || 1) : Math.sign(sx - CUP.x || 1);   // mostly across: a ball from the left goes by on the right
+      let px = CUP.x, pz = CUP.z, th = Math.atan2(CUP.z - sz, CUP.x - sx);
+      for (let it = 0; it < 3; it++) {   // the pass point: beside the cup, square to the way the ball comes in at the end of its curve
+        const ph = th - bend, nx = -Math.sin(ph), nz = Math.cos(ph), sd = (Math.sign(nx) || 1) * wantX;
+        px = CUP.x + sd * pass * nx; pz = CUP.z + sd * pass * nz; th = Math.atan2(pz - sz, px - sx);
+      }
+      const h0 = th + bend; ball.vx = Math.cos(h0) * sp; ball.vz = Math.sin(h0) * sp; ball.curl = 0;   // kicked at the cup, a little to one side: the spin brings it back
+      ball.w = { px, pz, done: false };
     }
     balls.push(ball);
     kicks.push({ team: i, t });
@@ -105,22 +112,14 @@ function simulate(seed, n, o = PLAY) {
       if (!b.on) continue;
       const v = Math.hypot(b.vx, b.vz);
       if (v > 0.5) { const c = b.curl * DT / v; b.vx += -b.vz * c; b.vz += b.vx * c; b.curl *= Math.exp(-0.5 * DT); }
-      if (b.w && !b.w.done && v > 0.05) {   // 🎯 weave (see above)
-        const W_ = b.w, ds = v * DT, p = Math.max(0, Math.min(1, (b.z - W_.z0) * W_.dir / W_.L)); W_.s += ds;
-        const env = p > 0.12 && p < 0.78 ? Math.sin(Math.PI * Math.min(1, (p - 0.12) / 0.66)) ** 1.3 : 0;
-        let turn = W_.A * Math.sin(W_.f * W_.s + W_.ph) * env * ds;   // zig-zag: the curve swings left and right
-        let want, k;
-        if (p < 0.2) { want = Math.atan2(W_.dir, 0); k = 0.14; }   // straight on
-        else if (p < 0.62) { want = Math.atan2(CUP.z - W_.dir * 0.2 * W_.L - b.z, W_.mx - b.x); k = 0.13; }   // drift across in the middle
-        else {   // the last part: a straight line that passes the cup at exactly distance d (a tangent), followed closely
-          if (!W_.line) { const D = Math.hypot(CUP.x - b.x, CUP.z - b.z), dc = Math.atan2(CUP.z - b.z, CUP.x - b.x); W_.line = [b.x, b.z, dc + W_.side * Math.asin(Math.min(0.95, W_.d / Math.max(D, 1e-3)))]; }
-          const [lx, lz, th] = W_.line, cr = (b.x - lx) * Math.sin(th) - (b.z - lz) * Math.cos(th);
-          want = th + Math.atan(1.6 * cr); k = 0.7;
+      if (b.w && !b.w.done && v > 0.05) {   // 🎯 aimed (see above): stay on the circle arc that ends at the pass point
+        const ex = b.w.px - b.x, ez = b.w.pz - b.z, D = Math.hypot(ex, ez);
+        if (D < 0.3 || ex * b.vx + ez * b.vz <= 0) b.w.done = true;   // there (or past it): it rolls on by itself
+        else {
+          let a = Math.atan2(ez, ex) - Math.atan2(b.vz, b.vx); a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+          const turn = Math.max(-0.25, Math.min(0.25, 2 * Math.sin(a) / D)) * v * DT;   // the arc through the pass point that fits the way it rolls now
+          const ca = Math.cos(turn), sa = Math.sin(turn), vx = b.vx; b.vx = vx * ca - b.vz * sa; b.vz = vx * sa + b.vz * ca;   // (turning keeps the speed)
         }
-        let a = want - Math.atan2(b.vz, b.vx); a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-        turn += Math.max(-k * ds, Math.min(k * ds, a));
-        const ca = Math.cos(turn), sa = Math.sin(turn), vx = b.vx; b.vx = vx * ca - b.vz * sa; b.vz = vx * sa + b.vz * ca;   // (turning keeps the speed)
-        if ((b.z - CUP.z) * W_.dir > 0.6) W_.done = true;
       }
       b.x += b.vx * DT; b.z += b.vz * DT;
       b.y = R; b.vy = 0;   // always on the grass, never goes up
