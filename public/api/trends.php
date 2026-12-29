@@ -3,9 +3,13 @@
 // Header "X-Trend-Key: <key>".  GET ?do=ping → {"ok":true}.  POST the JSON report (under 3 MB) → {"ok":true,"countries":[…]}.
 require __DIR__ . '/../_boot.php';
 // (the app may be a web app / WebView: the browser first asks here whether it may send the key header — say yes, the key still decides)
-header('Access-Control-Allow-Origin: *');
+// (whatever page or app asks: its own origin back, any headers it wants to send — a fetch "with credentials" works too)
+$origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+if ($origin !== '' && preg_match('#^[a-z][a-z0-9+.-]*://[^\s/]*$|^null$#i', $origin)) { header('Access-Control-Allow-Origin: ' . $origin); header('Access-Control-Allow-Credentials: true'); header('Vary: Origin'); }
+else header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: X-Trend-Key, Content-Type');
+$ask = preg_replace('/[^A-Za-z0-9_, -]/', '', (string) ($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? ''));
+header('Access-Control-Allow-Headers: ' . ($ask !== '' ? $ask : 'X-Trend-Key, Content-Type'));
 header('Access-Control-Max-Age: 86400');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
