@@ -19,7 +19,8 @@ $key = (string) ($_SERVER['HTTP_X_TREND_KEY'] ?? '');
 $real = (string) setting_get('trend_key');
 if (strlen($real) < 20 || !hash_equals($real, $key)) { usleep(400000); $json(['error' => 'Wrong key — copy it again from Admin → 📈 Trend Watch'], 403); }
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    if (($_GET['do'] ?? '') === 'ping') { $L = tr_load(); $json(['ok' => true, 'last_report' => $L['runs'] ? date('c', $L['runs'][0]['at']) : null]); }
+    // 🔌 the panel shows "connected" from now on
+    if (($_GET['do'] ?? '') === 'ping') { setting_set('trend_ping', (string) time()); $L = tr_load(); $json(['ok' => true, 'last_report' => $L['runs'] ? date('c', $L['runs'][0]['at']) : null]); }
     $json(['error' => 'Use ?do=ping, or POST the report'], 400);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') $json(['error' => 'POST only'], 405);

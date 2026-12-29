@@ -55,8 +55,9 @@ page_start('Trend Watch', 'trends', $admin);
   <label class="small muted" style="margin-top:8px;display:block">কী (X-Trend-Key)</label>
   <div class="tw-row"><input class="input" id="twKey" type="password" readonly value=""><button class="btn btn-ghost btn-sm" type="button" id="twShow">👁 Show</button><button class="btn btn-blue btn-sm" type="button" id="twCopy">📋 Copy</button></div>
   <p class="small"><button class="btn btn-ghost btn-sm" type="button" id="twNew">↻ New key</button> <small class="muted">(পুরনো কী আর কাজ করবে না)</small></p>
+  <?php $ping = (int) (setting_get('trend_ping') ?? 0); if ($ping): ?><p class="small" style="color:#86efac">🔌 অ্যাপ যুক্ত আছে — শেষ Test connection: <b><?= e(date('g:i A', $ping)) ?></b> (<?= e($ago($ping)) ?>)</p><?php endif; ?>
   <p class="small"><?php if ($runs): $r = $runs[0]; ?>✅ শেষ রিপোর্ট: <b><?= e(date('g:i A', $r['at'])) ?></b> (<?= e($ago($r['at'])) ?>) · <?= e(implode(', ', $r['countries'])) ?> · <?= (int) $r['videos'] ?>টা ভিডিও
-    <?php else: ?>⏳ এখনো কোনো রিপোর্ট আসেনি। অ্যাপে "Test connection" চাপলে এখানে না দেখালেও চলবে — প্রথম রিপোর্ট এলে দেখাবে।<?php endif; ?></p>
+    <?php else: ?>⏳ এখনো কোনো রিপোর্ট আসেনি। অ্যাপ থেকে প্রথম রিপোর্ট পাঠালে এখানে দেখাবে।<?php endif; ?></p>
 </section>
 
 <?php if ($C): $c = $C[$cc]; ?>
