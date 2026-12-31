@@ -255,7 +255,8 @@ function ag_do(string $name, array $in): array
             $l[$k]['status'] = $l[$k]['title'] !== '' ? 'ready' : 'new'; $l[$k]['tries'] = 0; $l[$k]['err'] = ''; if ($l[$k]['at'] < time() + 600) $l[$k]['at'] = 0; bp_put($l[$k]); return [true, 'It will be sent again at its next time.'];
         case 'skip_video':
             foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
-            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation D($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && ($p['via'] ?? '') === 'rizamo') rz_delete($p['id']);
+            foreach ((array) $l[$k]['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && $p['id'] !== '' && !in_array($p['via'] ?? '', ['zernio', 'rizamo'], true)) bp_gql('mutation D($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
             @unlink(bp_file($l[$k])); $gone = $l[$k]['id']; bp_mutate(fn (array $L) => array_values(array_filter($L, fn ($x) => $x['id'] !== $gone))); return [true, 'Removed.'];
         case 'set_brain_mode':
             gb_cfg_save(['mode' => ($in['mode'] ?? '') === 'suggest' ? 'suggest' : 'auto']); return [true, 'Done.'];

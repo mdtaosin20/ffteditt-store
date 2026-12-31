@@ -38,6 +38,7 @@ require APP_DIR . '/shots.php';
 require APP_DIR . '/titlegen.php';
 require APP_DIR . '/bpost.php';
 require APP_DIR . '/zernio.php';
+require APP_DIR . '/rizamo.php';
 require APP_DIR . '/gbrain.php';
 require APP_DIR . '/viraltitle.php';
 require APP_DIR . '/nextvid.php';

@@ -880,8 +880,8 @@ function bp_tick(int $budget = 40): array
     foreach ($l as &$v) {
         $rt = (string) ($v['route'] ?? ''); $R = bp_route($rt);
         if (time() - $t0 > $budget) break;
-        if ($v['status'] === 'error' && !bp_blocked() && empty($v['gone']) && preg_match('/Too many requests|API limit reached/i', (string) ($v['err'] ?? '')) && is_file(bp_file($v))) {
-            $v['status'] = 'ready'; $v['tries'] = 0; $log[] = "🚦 {$v['title']}: Buffer's wait is over — trying again";   // it failed only because of Buffer's limit
+        if ($v['status'] === 'error' && (!bp_blocked() || rz_ready()) && empty($v['gone']) && preg_match('/Too many requests|API limit reached/i', (string) ($v['err'] ?? '')) && is_file(bp_file($v))) {
+            $v['status'] = 'ready'; $v['tries'] = 0; $log[] = "🔁 {$v['title']}: trying again" . (bp_blocked() ? ' (Facebook / Instagram through Rizamo)' : " (Buffer's wait is over)");   // it failed only because of Buffer's limit
         }
         // 🛑 never the same video twice: an older copy (same bytes / same name + size) that is not a failed one wins
         if (in_array($v['status'], ['new', 'ready'], true)) {
@@ -933,12 +933,24 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'ready' && $c['on'] && ($vCh || ($zyt !== '' && !$R['fallback'])) && $v['at'] - time() < 86400) {
             if ($v['at'] < time() + 5 * 60) { unset($taken[(int) $v['at']]); $v['at'] = bp_next_slot($taken, $rt); $taken[$v['at']] = $rt; continue; }   // missed its time → the next free slot
             $errs = []; $toZ = $zyt !== '' && (!$R['fallback'] || !empty($c['yt_zernio']));   // a Zernio-only channel, or "YouTube only through Zernio" — also when YouTube is not in Buffer any more
-            $lim = $vCh ? (bp_limits(array_column($vCh, 'id'), (int) $v['at']) ?? []) : [];
+            $bufCh = array_values(array_filter($vCh, fn ($ch) => !rz_for($ch['service'])));   // 📘📸 Facebook / Instagram through Rizamo don't ask Buffer
+            $lim = $bufCh ? (bp_limits(array_column($bufCh, 'id'), (int) $v['at']) ?? []) : [];
             foreach ($vCh as $ch) {
                 if (!empty($v['posts'][$ch['id']]['id']) || in_array($v['posts'][$ch['id']]['st'] ?? '', ['limit', 'zernio'], true)) continue;
                 if ($ch['service'] === 'youtube' && $R['fallback'] && $zyt !== '' && $c['yt_zernio']) {   // ▶️ YouTube only through Zernio
                     $v['posts'][$ch['id']] = ['id' => '', 'svc' => 'youtube', 'name' => $ch['name'], 'st' => 'zernio'];
                     $toZ = true; continue;
+                }
+                if ($ra = rz_for($ch['service'])) {   // 📘📸 Facebook / Instagram through Rizamo (no Buffer)
+                    if ($hit = bp_ledger_hit($v, $ch['id'])) {   // 📒 already on this channel → never twice
+                        $v['posts'][$ch['id']] = ['id' => (string) $hit['pid'], 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
+                        $log[] = "🛑 {$ch['name']}: “{$v['title']}” was already sent there — not sent again";
+                        continue;
+                    }
+                    [$pid, $err] = rz_create($v, $ch, $ra);
+                    if ($pid) { $v['posts'][$ch['id']] = ['id' => $pid, 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled', 'via' => 'rizamo']; bp_ledger_add($v, $ch['id'], $pid); }
+                    else $errs[] = "{$ch['name']} (Rizamo): {$err}";
+                    continue;
                 }
                 if (!empty($lim[$ch['id']]['full'])) {   // Buffer's daily limit for this channel is reached that day
                     if ($ch['service'] === 'youtube' && $R['fallback'] && $zyt !== '') {   // ↪ the main YouTube goes through Zernio instead
@@ -969,7 +981,8 @@ function bp_tick(int $budget = 40): array
                     else $errs[] = zn_chan_name($zyt) . ": {$err}";
                 }
             }
-            if ($errs) { $v['err'] = implode(' · ', $errs); if (!bp_blocked() && ++$v['tries'] >= 3) $v['status'] = 'error'; }   // 🚦 Buffer's wait is not a failed try: it goes on after the wait
+            $waitOnly = $errs && !array_filter($errs, fn ($e) => stripos($e, 'API limit reached') === false);
+            if ($errs) { $v['err'] = implode(' · ', $errs); if (!$waitOnly && ++$v['tries'] >= 3) $v['status'] = 'error'; }   // 🚦 Buffer's wait is not a failed try: it goes on after the wait
             else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
         }
         if ($v['status'] === 'error' && empty($v['gone']) && time() > $v['at'] + 3 * 86400) bp_wipe($v);
@@ -1010,7 +1023,8 @@ function bp_tick(int $budget = 40): array
             $all = true;
             foreach ($v['posts'] as $cid => &$p) {
                 if (in_array($p['st'], ['sent', 'error', 'limit', 'zernio'], true)) continue;
-                if (($p['via'] ?? '') === 'zernio') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
+                if (($p['via'] ?? '') === 'rizamo') { $z = rz_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
+                elseif (($p['via'] ?? '') === 'zernio') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
                 elseif (time() >= (int) ($p['chk'] ?? 0) && bp_spare(15)) {   // 🚦 Buffer: right after its time, then less and less often (10, 20, 40, 60 min …)
                     $s = bp_post_status($p['id']); if ($s) $p['st'] = $s;
                     $nn = (int) ($p['chkn'] ?? 0); $p['chkn'] = $nn + 1; $p['chk'] = time() + min(3600, 600 * (2 ** $nn));

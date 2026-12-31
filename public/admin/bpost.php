@@ -33,6 +33,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setting_set('zernio_key', $key); setting_set('zn_chans', json_encode($r['channels'], JSON_UNESCAPED_UNICODE));
         $json(['ok' => true, 'channels' => $r['channels']]);
     }
+    if ($do === 'rzkey') {   // 📘📸 save the Rizamo key (checked first) + load its accounts
+        $key = trim((string) ($_POST['key'] ?? ''));
+        if ($key === '') { setting_set('rizamo_key', ''); setting_set('rz_accts', '[]'); $json(['ok' => true, 'accounts' => []]); }
+        if (strlen($key) < 16 || preg_match('/\s/', $key)) $json(['error' => 'That does not look like a Rizamo API key.']);
+        $r = rz_accounts($key);
+        if (isset($r['error'])) $json(['error' => $r['error']]);
+        setting_set('rizamo_key', $key); setting_set('rz_accts', json_encode($r['accounts'], JSON_UNESCAPED_UNICODE));
+        $json(['ok' => true, 'accounts' => $r['accounts']]);
+    }
+    if ($do === 'rzaccts') { $r = rz_accounts(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('rz_accts', json_encode($r['accounts'], JSON_UNESCAPED_UNICODE)); $json(['ok' => true, 'accounts' => $r['accounts']]); }
     if ($do === 'zchans') { $r = zn_accounts(); if (isset($r['error'])) $json(['error' => $r['error']]); setting_set('zn_chans', json_encode($r['channels'], JSON_UNESCAPED_UNICODE)); $json(['ok' => true, 'channels' => $r['channels']]); }
     if ($do === 'routes') {   // 🏷 which video goes where
         $in = (array) json_decode((string) ($_POST['routes'] ?? '[]'), true); $zm = (string) ($_POST['zyt'] ?? '');
@@ -97,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $keep = []; $notBack = [];   // take back the old posts (still waiting) — Auto Upload sends them again with the new text
         foreach ($v['posts'] as $pk => $p) {
             if (($p['st'] ?? '') !== 'scheduled' || empty($p['id'])) continue;
-            $ok = ($p['via'] ?? '') === 'zernio' ? zn_delete($p['id']) : !isset(bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]])['error']);
+            $ok = ($p['via'] ?? '') === 'zernio' ? zn_delete($p['id']) : (($p['via'] ?? '') === 'rizamo' ? rz_delete($p['id']) : !isset(bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]])['error']));
             if (!$ok) { $keep[$pk] = $p; $notBack[] = $p['name'] ?? $pk; }   // could not take it back → it stays (old text), never sent twice
             else bp_ledger_del($v, (string) $pk);   // really taken back → it may go once more, with the new text
         }
@@ -123,7 +133,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
         if ($do === 'del') {
             foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
-            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') !== 'zernio') bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
+            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') === 'rizamo') rz_delete($p['id']);
+            foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && !in_array($p['via'] ?? '', ['zernio', 'rizamo'], true)) bp_gql('mutation DeletePost($input: DeletePostInput!) { deletePost(input: $input) { __typename } }', ['input' => ['id' => $p['id']]]);
             @unlink(bp_file($v)); @unlink(bp_dir('frames') . '/' . $v['id'] . '.json'); unset($l[$k]);
         }
         unset($v);
@@ -136,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $cfg = bp_cfg(); $key = bp_key(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
-$zkey = zn_key(); $zchans = zn_chans(); $routes = bp_routes(); $main = bp_route('');
+$zkey = zn_key(); $zchans = zn_chans(); $rzkey = rz_key(); $rzaccts = rz_accts(); $routes = bp_routes(); $main = bp_route('');
 $cron = 'curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
 $inbox = bp_dir('inbox');
 $last = (int) (setting_get('bp_last_tick') ?? 0);
@@ -211,6 +222,14 @@ page_start('Auto Upload', 'bpost', $admin);
   <div class="bp-row"><input type="password" id="znKey" placeholder="<?= $zkey !== '' ? '•••••••• saved — paste a new one to change' : 'Paste your Zernio API key' ?>" autocomplete="off"><button class="btn btn-blue" id="znKeySave" type="button">💾 Save &amp; connect</button></div>
   <div id="znChans" class="bp-chans"></div>
   <p class="muted small"><button class="btn btn-ghost btn-sm" id="znReload" type="button">↻ Load channels again</button></p>
+</section>
+
+<section class="card">
+  <h2>📘📸 1c · Rizamo <span class="muted small">(Facebook + Instagram — no Buffer limit)</span></h2>
+  <p class="muted small">rizamo.com → connect your Facebook page + Instagram → <b>Developers</b> → create a key, then paste it here (never in a chat). With a key saved, the Facebook / Instagram you tick go through Rizamo instead of Buffer.</p>
+  <div class="bp-row"><input type="password" id="rzKey" placeholder="<?= $rzkey !== '' ? '•••••••• saved — paste a new one to change' : 'Paste your Rizamo API key' ?>" autocomplete="off"><button class="btn btn-blue" id="rzKeySave" type="button">💾 Save &amp; connect</button></div>
+  <div id="rzAccts" class="bp-chans"></div>
+  <p class="muted small"><button class="btn btn-ghost btn-sm" id="rzReload" type="button">↻ Load accounts again</button></p>
 </section>
 
 <section class="card">
@@ -333,6 +352,18 @@ page_start('Auto Upload', 'bpost', $admin);
   $('znMain').addEventListener('change', () => { if (readRoutes().every((r) => r.tag.length >= 2 && r.zyt)) $('bpRoutesSave').click(); });   // a half-filled new tag waits for 💾 Save
   $('znOnly').addEventListener('change', () => $('bpRoutesSave').click());
   $('znPin').addEventListener('change', () => $('bpRoutesSave').click());
+  // 📘📸 Rizamo accounts
+  let RZA = <?= json_encode($rzaccts, JSON_UNESCAPED_UNICODE) ?>;
+  const RZI = { facebook: '📘 Facebook', instagram: '📸 Instagram' };
+  const drawRz = () => {
+    $('rzAccts').innerHTML = RZA.length ? RZA.map((a) => `<div class="bp-ch ${a.status === 'disconnected' ? '' : 'on'}">${a.avatar ? `<img src="${esc(a.avatar)}" alt="">` : ''}<b>${esc(a.name)}</b><span class="muted small">${RZI[a.network] || esc(a.network)}${a.handle ? ' · @' + esc(a.handle) : ''}${a.status === 'disconnected' ? ' · ⚠️ disconnected' : ''}</span></div>`).join('')
+      : '<p class="muted small">No Rizamo accounts yet — save your key.</p>';
+  };
+  drawRz();
+  $('rzKeySave').addEventListener('click', async () => { const k = $('rzKey').value.trim(); if (!k) return alert('Paste the key first.');
+    $('rzKeySave').disabled = true; const j = await post({ do: 'rzkey', key: k }); $('rzKeySave').disabled = false;
+    if (j.error) return alert(j.error); $('rzKey').value = ''; $('rzKey').placeholder = '•••••••• saved'; RZA = j.accounts || []; drawRz(); });
+  $('rzReload').addEventListener('click', async () => { const j = await post({ do: 'rzaccts' }); if (j.error) return alert(j.error); RZA = j.accounts || []; drawRz(); });
   $('znKeySave').addEventListener('click', async () => { const k = $('znKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('znKeySave').disabled = true; const j = await post({ do: 'zkey', key: k }); $('znKeySave').disabled = false;
     if (j.error) return alert(j.error); $('znKey').value = ''; $('znKey').placeholder = '•••••••• saved'; ZCH = j.channels || []; drawZ(); });
@@ -446,7 +477,7 @@ page_start('Auto Upload', 'bpost', $admin);
         <details class="bp-caps"><summary>📘 Facebook / 📸 Instagram captions</summary>
           <label>📘 Facebook<textarea class="fbt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.fb || '')}</textarea></label>
           <label>📸 Instagram<textarea class="igt" ${lock ? 'readonly' : ''} placeholder="empty = title + YouTube description">${esc(v.ig || '')}</textarea></label></details>`}
-        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
+        ${Object.values(v.posts || {}).length ? `<div class="bp-plat">${Object.values(v.posts).map((p) => `${ICON[p.svc] || p.svc}${p.via === 'zernio' ? ' ' + esc(p.name) + ' (Zernio)' : p.via === 'rizamo' ? ' (Rizamo)' : ''}: <b>${p.st === 'limit' ? '⛔ daily limit — skipped' : p.st === 'zernio' ? '↪ through Zernio' : esc(p.st)}</b>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">↗</a>` : ''}`).join(' · ')}</div>` : ''}
         ${v.pin ? `<div class="small" style="margin:4px 0">📌 পিন কমেন্ট: <b>${esc(v.pin)}</b>${Object.values(v.posts || {}).filter((p) => p.via === 'zernio').map((p) => p.pin_done
           ? ` <span style="color:#4ade80">· ✅ ${esc(p.name)}-এ কমেন্ট গেছে${p.url ? ` — <a href="${esc(p.url)}" target="_blank" rel="noopener">খুলে হাতে পিন করো ↗</a>` : ''}</span>`
           : (p.pin_err ? ` <span style="color:#f87171">· ⚠️ ${esc(p.name)}: ${esc(p.pin_err)}</span>` : ` <span class="muted">· ⏳ ${esc(p.name)}: ভিডিও লাইভ হলে কমেন্ট যাবে</span>`)).join('')}</div>` : ''}
