@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     @set_time_limit(120);
     $out = ['ok' => true];
     if ($do === 'cfg') gb_cfg_save($_POST);
-    elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); zs_snap(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
+    elseif ($do === 'pull') { $z = zs_pull(); $r = bp_key() !== '' ? gb_pull(true) : ['n' => 0]; if (isset($r['error']) && !$z) $out = ['error' => $r['error']]; else { gb_learn(); zs_snap(); $out['msg'] = '✓ ' . ($r['n'] ?? 0) . ' Buffer posts' . ($z ? ' · ' . implode(' · ', $z) : ''); } }
     elseif ($do === 'report') { if (time() - (int) (setting_get('gb_pulled') ?? 0) > 600) gb_pull(); gb_report(); }
     elseif ($do === 'times') { $m = gb_apply_times(gb_load('learn')); $out['msg'] = $m ?: 'No better time yet (needs more videos at different times).'; }
     elseif ($do === 'st_cfg') { st_cfg_save($_POST); }

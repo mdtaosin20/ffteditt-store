@@ -759,12 +759,47 @@ function bp_taken(array $l, string $except = ''): array
 }
 
 // ---------- 🔌 Buffer ----------
+// 🚦 Buffer counts every request (free plan: 150 in 15 min, 600 a day, and about 100 a day over 30 days). Every answer says how many are left.
+// After "too many requests" (429) nothing goes to Buffer until its wait is over, and things that can wait (numbers, status checks) skip
+// while only a few are left — so posting the videos always has requests to spare.
+function bp_rl(): array { $j = json_decode((string) (setting_get('bp_rl') ?? ''), true); return is_array($j) ? $j : []; }
+function bp_blocked(): int { $u = (int) (bp_rl()['until'] ?? 0); return $u > time() ? $u : 0; }
+function bp_spare(int $keep = 40): bool
+{
+    if (bp_blocked()) return false;
+    foreach ((array) (bp_rl()['left'] ?? []) as $x) if ((int) ($x['r'] ?? 99) < $keep && time() < (int) ($x['at'] ?? 0) + (int) ($x['t'] ?? 0)) return false;
+    return true;
+}
+function bp_wait_text(int $until): string
+{
+    return 'Buffer API limit reached (the free plan allows only a few requests a day). Waiting until ' . date('j M, g:i A', $until) . ' (BD), then it tries again by itself.';
+}
 function bp_gql(string $query, array $vars = [], ?string $key = null): array
 {
     $key = $key ?? bp_key();
     if ($key === '') return ['error' => 'No Buffer API key saved.'];
-    [$code, $j, $raw] = yt_http('POST', 'https://api.buffer.com/graphql', ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
-        json_encode(['query' => $query, 'variables' => (object) $vars]), 40);
+    if ($u = bp_blocked()) return ['error' => bp_wait_text($u), 'rl' => 1];   // 🚦 still waiting: don't even ask
+    $url = 'https://api.buffer.com/graphql'; if ($tb = getenv('YT_TEST_BASE')) $url = preg_replace('#^https://[^/]+#', $tb, $url);   // (local tests: a fake server)
+    $hd = []; $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CONNECTTIMEOUT => 6,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode(['query' => $query, 'variables' => (object) $vars]),
+        CURLOPT_HEADERFUNCTION => function ($c, $line) use (&$hd) { $p = strpos($line, ':'); if ($p) $hd[] = [strtolower(trim(substr($line, 0, $p))), trim(substr($line, $p + 1))]; return strlen($line); }]);
+    $raw = curl_exec($ch); $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    $j = $raw === false ? null : json_decode((string) $raw, true);
+    // 🚦 what Buffer says is left (one "RateLimit" line per window: "15m"; r=98; t=897), and the wait after a 429
+    $rl = bp_rl(); $left = []; $retry = 0;
+    foreach ($hd as [$hn, $hv]) {
+        if ($hn === 'ratelimit') foreach (explode(',', $hv) as $part) if (preg_match('/"([^"]+)"\s*;\s*r=(\d+)(?:\s*;\s*t=(\d+))?/', $part, $m)) $left[$m[1]] = ['r' => (int) $m[2], 't' => (int) ($m[3] ?? 0), 'at' => time()];
+        if ($hn === 'retry-after') $retry = (int) $hv;
+    }
+    if ($left) $rl['left'] = $left;
+    if (($rl['day'] ?? '') !== date('Y-m-d')) { $rl['day'] = date('Y-m-d'); $rl['calls'] = 0; }
+    $rl['calls'] = (int) ($rl['calls'] ?? 0) + 1;   // requests sent today (for the agent / a look later)
+    $isRl = $code === 429 || (is_array($j) && (string) ($j['errors'][0]['extensions']['code'] ?? '') === 'RATE_LIMIT_EXCEEDED');
+    if ($isRl) { $rl['until'] = time() + max(300, $retry ?: 900); $rl['window'] = (string) ($j['errors'][0]['extensions']['window'] ?? ''); }
+    setting_set('bp_rl', json_encode($rl));
+    if ($isRl) return ['error' => bp_wait_text((int) $rl['until']), 'rl' => 1];
     if ($code === 401 || $code === 403) return ['error' => 'Buffer said the API key is not valid (' . $code . ').'];
     if (!is_array($j)) return ['error' => 'Buffer did not answer (' . ($code ?: 'no connection') . ').'];
     if (!empty($j['errors'])) return ['error' => 'Buffer: ' . mb_substr((string) ($j['errors'][0]['message'] ?? 'error'), 0, 200)];
@@ -789,11 +824,14 @@ function bp_channels(?string $key = null): array
 function bp_limits(array $chanIds, int $at = 0): ?array
 {
     if (!$chanIds) return [];
+    $ck = md5(implode(',', $chanIds) . '|' . date('Y-m-d', $at ?: time())); $cache = json_decode((string) (setting_get('bp_limc') ?? ''), true) ?: [];
+    if (isset($cache[$ck]) && time() - (int) $cache[$ck]['t'] < 1200) return $cache[$ck]['v'];   // 🚦 asked in the last 20 min: the same answer
     $r = bp_gql('query L($input: DailyPostingLimitsInput!) { dailyPostingLimits(input: $input) { channelId isAtLimit limit scheduled sent } }',
         ['input' => ['channelIds' => array_values($chanIds), 'date' => gmdate('Y-m-d\TH:i:s\Z', $at ?: time())]]);
     if (isset($r['error'])) return null;
     $out = [];
     foreach ((array) ($r['data']['dailyPostingLimits'] ?? []) as $x) $out[(string) $x['channelId']] = ['limit' => $x['limit'], 'used' => (int) $x['scheduled'] + (int) $x['sent'], 'full' => !empty($x['isAtLimit'])];
+    $cache = array_filter($cache, fn ($x) => time() - (int) ($x['t'] ?? 0) < 1200); $cache[$ck] = ['t' => time(), 'v' => $out]; setting_set('bp_limc', json_encode($cache));
     return $out;
 }
 
@@ -842,6 +880,9 @@ function bp_tick(int $budget = 40): array
     foreach ($l as &$v) {
         $rt = (string) ($v['route'] ?? ''); $R = bp_route($rt);
         if (time() - $t0 > $budget) break;
+        if ($v['status'] === 'error' && !bp_blocked() && empty($v['gone']) && preg_match('/Too many requests|API limit reached/i', (string) ($v['err'] ?? '')) && is_file(bp_file($v))) {
+            $v['status'] = 'ready'; $v['tries'] = 0; $log[] = "🚦 {$v['title']}: Buffer's wait is over — trying again";   // it failed only because of Buffer's limit
+        }
         // 🛑 never the same video twice: an older copy (same bytes / same name + size) that is not a failed one wins
         if (in_array($v['status'], ['new', 'ready'], true)) {
             $older = array_values(array_filter($l, fn ($o) => $o['id'] !== $v['id'] && $o['added'] <= $v['added'] && !in_array($o['status'], ['error', 'dup'], true)));
@@ -928,7 +969,7 @@ function bp_tick(int $budget = 40): array
                     else $errs[] = zn_chan_name($zyt) . ": {$err}";
                 }
             }
-            if ($errs) { $v['err'] = implode(' · ', $errs); if (++$v['tries'] >= 3) $v['status'] = 'error'; }
+            if ($errs) { $v['err'] = implode(' · ', $errs); if (!bp_blocked() && ++$v['tries'] >= 3) $v['status'] = 'error'; }   // 🚦 Buffer's wait is not a failed try: it goes on after the wait
             else { $v['err'] = ''; $v['status'] = 'sent'; $log[] = "📅 scheduled: {$v['title']}" . ($rt !== '' ? " ({$R['name']})" : ''); }
         }
         if ($v['status'] === 'error' && empty($v['gone']) && time() > $v['at'] + 3 * 86400) bp_wipe($v);
@@ -970,7 +1011,10 @@ function bp_tick(int $budget = 40): array
             foreach ($v['posts'] as $cid => &$p) {
                 if (in_array($p['st'], ['sent', 'error', 'limit', 'zernio'], true)) continue;
                 if (($p['via'] ?? '') === 'zernio') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
-                else { $s = bp_post_status($p['id']); if ($s) $p['st'] = $s; }
+                elseif (time() >= (int) ($p['chk'] ?? 0) && bp_spare(15)) {   // 🚦 Buffer: right after its time, then less and less often (10, 20, 40, 60 min …)
+                    $s = bp_post_status($p['id']); if ($s) $p['st'] = $s;
+                    $nn = (int) ($p['chkn'] ?? 0); $p['chkn'] = $nn + 1; $p['chk'] = time() + min(3600, 600 * (2 ** $nn));
+                }
                 if (!in_array($p['st'], ['sent', 'error', 'limit'], true)) $all = false;
             }
             unset($p);

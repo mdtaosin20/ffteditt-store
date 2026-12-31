@@ -47,9 +47,13 @@ function gb_metric_kind(string $name): ?string
 }
 
 /** pulls your sent posts of the last 30 days with their numbers (about every hour) */
-function gb_pull(): array
+function gb_pull(bool $now = false): array
 {
     if (bp_key() === '') return ['error' => 'Save your Buffer key in Auto Upload first.'];
+    // 🚦 Buffer's numbers: every 6 hours (not every hour), and only while enough requests are left for posting the videos
+    if (!$now && (time() - (int) (setting_get('gb_bpulled') ?? 0) < 6 * 3600 || !bp_spare(60))) { setting_set('gb_pulled', (string) time()); return ['n' => 0, 'skip' => 1]; }
+    if ($u = bp_blocked()) return ['error' => bp_wait_text($u)];
+    setting_set('gb_bpulled', (string) time());
     $o = bp_gql('query { account { organizations { id name } } }');
     if (isset($o['error'])) return ['error' => $o['error']];
     $orgs = array_column((array) ($o['data']['account']['organizations'] ?? []), 'id');
