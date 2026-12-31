@@ -1,5 +1,5 @@
 <?php
-// 💬 YouTube comments of the channels connected in Zernio (FF T EDITT, Nova Reel …):
+// 💬 YouTube comments of the channels connected in Zernio (FF T EDITT, Nova Reel …) and 📘📸 Facebook / Instagram comments through Rizamo's inbox:
 // every 30 minutes the new comments come in → the agent's AI writes a reply for each one →
 //   "review" mode: they wait on the 💬 Comments page for ✅ / ✏️ / ❌
 //   "auto" mode:   they are sent at once (up to the daily limit)
@@ -29,6 +29,54 @@ function zc_cfg_save(array $in): void
     setting_set('zc_cfg', json_encode($c));
 }
 
+/** every channel whose comments get replies: [id, name, icon] — Zernio YouTube + Rizamo Facebook / Instagram ("rz-<account>") */
+function zc_chans(): array
+{
+    $out = [];
+    if (zn_key() !== '') foreach (zn_chans() as $ch) $out[] = ['id' => $ch['id'], 'name' => $ch['name'], 'icon' => '▶️'];
+    foreach (rz_chans() as $ch) $out[] = ['id' => $ch['id'], 'name' => $ch['name'] . ($ch['service'] === 'facebook' ? ' · Facebook' : ' · Instagram'), 'icon' => $ch['service'] === 'facebook' ? '📘' : '📸'];
+    return $out;
+}
+
+/** 📥 📘📸 open comment threads from Rizamo's inbox (Facebook + Instagram) → items with st "new". A new comment in a thread we
+ *  answered opens it again, so the item id carries the time of its newest message (each new comment gets its own reply). */
+function zc_pull_rz(array &$l, array &$known, array $skip, int $budget = 30): array
+{
+    $log = []; if (rz_key() === '' || !rz_chans()) return $log;
+    $t0 = time(); $CS = zc_chan_st(); $acc = []; foreach (rz_accts() as $a) $acc[$a['id']] = $a;
+    [$code, $j] = rz_api('GET', '/inbox/threads?status=open&kind=comment&limit=50');
+    if ($code !== 200) {
+        $e = $code === 403 ? 'the Rizamo key needs inbox:read + inbox:write — make a new key with them (Rizamo → Developers) and save it in Auto Upload → 1c' : rz_err($code, $j);
+        foreach (rz_chans() as $ch) $CS[$ch['id']] = ['at' => time(), 'err' => mb_substr($e, 0, 200), 'found' => 0, 'videos' => 0];
+        setting_set('zc_chan_st', json_encode($CS, JSON_UNESCAPED_UNICODE)); return ['⚠️ Rizamo comments: ' . $e];
+    }
+    $titles = []; foreach (bp_list() as $v) foreach ((array) ($v['posts'] ?? []) as $p) if (($p['via'] ?? '') === 'rizamo' && !empty($p['id'])) $titles[(string) $p['id']] = (string) $v['title'];
+    $found = []; $seen = [];
+    foreach ((array) ($j['items'] ?? []) as $th) {
+        if (time() - $t0 > $budget) break;
+        $net = (string) ($th['network'] ?? ''); if (!in_array($net, ['facebook', 'instagram'], true)) continue;
+        $cid = 'rz-' . (string) ($th['accountId'] ?? ''); if (in_array($cid, $skip, true)) continue;
+        $seen[$cid] = ($seen[$cid] ?? 0) + 1;
+        $last = strtotime((string) ($th['lastMessageAt'] ?? '')) ?: time(); if ($last < time() - ZC_FRESH) continue;
+        $tid = (string) ($th['id'] ?? ''); $iid = 'rz:' . $tid . '@' . $last;
+        if ($tid === '' || isset($known[$iid])) continue;
+        [$c2, $j2] = rz_api('GET', '/inbox/threads/' . rawurlencode($tid) . '?limit=6');
+        if ($c2 !== 200) continue;
+        $msgs = (array) ($j2['messages'] ?? $j2['items'] ?? $j2['thread']['messages'] ?? []);
+        $m = end($msgs); if (!is_array($m) || ($m['direction'] ?? 'in') !== 'in') { $known[$iid] = 1; continue; }   // the newest is ours: already answered
+        $text = trim((string) ($m['text'] ?? '')); if ($text === '') $text = trim((string) ($th['preview'] ?? '')); if ($text === '') continue;
+        $a = $acc[(string) ($th['accountId'] ?? '')] ?? ['name' => ucfirst($net)];
+        $l[] = ['id' => $iid, 'src' => 'rz', 'thread' => $tid, 'post' => (string) ($th['postId'] ?? ''), 'acct' => $cid, 'svc' => $net, 'chan' => $a['name'] . ($net === 'facebook' ? ' · Facebook' : ' · Instagram'),
+                'video' => mb_substr($titles[(string) ($th['postId'] ?? '')] ?? '', 0, 160), 'url' => '', 'who' => mb_substr((string) ($m['author']['name'] ?? $m['author']['handle'] ?? 'someone'), 0, 60),
+                'text' => mb_substr($text, 0, 1500), 'at' => strtotime((string) ($m['at'] ?? '')) ?: $last, 'st' => 'new', 'reply' => '', 'why' => ''];
+        $known[$iid] = 1; $found[$cid] = ($found[$cid] ?? 0) + 1;
+        $log[] = '💬 ' . ($net === 'facebook' ? '📘' : '📸') . ' ' . mb_substr($text, 0, 60);
+    }
+    foreach (rz_chans() as $ch) if (!in_array($ch['id'], $skip, true)) $CS[$ch['id']] = ['at' => time(), 'err' => '', 'found' => $found[$ch['id']] ?? 0, 'videos' => $seen[$ch['id']] ?? 0];
+    setting_set('zc_chan_st', json_encode($CS, JSON_UNESCAPED_UNICODE));
+    return $log;
+}
+
 function zc_items(): array { $j = json_decode((string) @file_get_contents(gb_dir() . '/zc_items.json'), true); return is_array($j) ? $j : []; }
 function zc_save(array $l): void
 {
@@ -50,7 +98,7 @@ function zc_pull(int $budget = 50): array
     $l = zc_items(); $known = array_flip(array_column($l, 'id'));
     $since = gmdate('Y-m-d\TH:i:s\Z', time() - ZC_FRESH);
     // ⚖️ every channel gets its own share of the time, and the one checked longest ago goes first (before: the first channel used all the time and the second was never reached)
-    $chans = array_values(array_filter(zn_chans(), fn ($ch) => !in_array($ch['id'], $c['skip'], true)));
+    $chans = zn_key() !== '' ? array_values(array_filter(zn_chans(), fn ($ch) => !in_array($ch['id'], $c['skip'], true))) : [];
     $CS = zc_chan_st(); usort($chans, fn ($a, $b) => ((int) ($CS[$a['id']]['at'] ?? 0)) <=> ((int) ($CS[$b['id']]['at'] ?? 0)));
     foreach ($chans as $ci => $ch) {
         $left = $budget - (time() - $t0); if ($left < 4) break;
@@ -79,6 +127,7 @@ function zc_pull(int $budget = 50): array
         $CS[$ch['id']] = ['at' => time(), 'err' => '', 'found' => $found, 'posts' => $posts, 'videos' => count((array) ($j['data'] ?? []))];
     }
     setting_set('zc_chan_st', json_encode($CS, JSON_UNESCAPED_UNICODE));
+    $log = array_merge($log, zc_pull_rz($l, $known, $c['skip'], max(8, $budget - (time() - $t0))));   // 📘📸 Facebook + Instagram
     zc_save($l);
     return $log;
 }
@@ -130,7 +179,7 @@ function zc_write_batch(): ?array
     while (count($todo) < 10 && $by) foreach ($by as $a => $xs) { if (count($todo) >= 10) break; if (!$xs) { unset($by[$a]); continue; } $k = array_key_first($xs); $todo[$k] = $xs[$k]; unset($by[$a][$k]); }
     if (!$todo) return null;
     $aud = AG_AUDIENCE[ag_cfg()['audience']]['say'] ?? 'a worldwide audience';
-    $sys = "You answer YouTube Shorts comments for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
+    $sys = "You answer comments on YouTube Shorts, Facebook Reels and Instagram Reels for the owner of gaming / football animation channels (fun challenge videos made by the owner; audience: {$aud}).\n"
         . "For EACH comment decide one kind:\n"
         . "- \"reply\": a short, warm, natural reply (max 140 characters, 0-2 emojis) in the SAME language as the comment; answer what they said, thank or ask a small question back to keep the talk going. Never reveal the ending of a video, never promise dates or prizes, no links, no selling, no asking for subscribes in every reply, never pretend to be a real footballer or celebrity.\n"
         . "- \"skip\": ONLY spam, scams, links, bots, hate, rude or adult comments. Every real viewer gets a reply — the owner wants EVERY comment answered.\n"
@@ -143,7 +192,7 @@ function zc_write_batch(): ?array
         . "- Never claim that a real player, club or celebrity saw, liked or said anything; never invent facts about real people.\n"
         . "- Make every reply different — never the same sentence twice, and never start like any of the recent replies listed (no repeated openings such as \"X fans always…\").\n"
         . 'Reply ONLY with JSON: [{"id":"…","kind":"reply|skip|ask","reply":"…","why":"(3-6 words)"}]';
-    $in = array_map(fn ($x) => ['id' => $x['id'], 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
+    $in = array_map(fn ($x) => ['id' => $x['id'], 'platform' => $x['svc'] ?? 'youtube', 'channel' => $x['chan'], 'video' => $x['video'], 'from' => $x['who'], 'comment' => $x['text']], array_values($todo));
     $recent = [];   // 🔁 the AI does not remember earlier batches — show it the last replies so it never repeats them
     foreach (array_reverse($l) as $x) if (in_array($x['st'], ['sent', 'draft'], true) && ($x['reply'] ?? '') !== '' && count($recent) < 25) $recent[] = mb_substr($x['reply'], 0, 90);
     $r = zc_ai_text($sys, "Recent replies (do not repeat or start the same way):\n" . ($recent ? '- ' . implode("\n- ", $recent) : '(none)') . "\n\nComments to answer:\n" . json_encode($in, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), 3000);
@@ -185,7 +234,7 @@ function zc_next_draft(array $l): ?int
 }
 function zc_drip(int $budget = 150): array
 {
-    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || zn_key() === '') return [];
+    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || (zn_key() === '' && rz_key() === '')) return [];
     if ((int) (setting_get('zc_drip_until') ?? 0) > time()) return [];   // another call is already sending
     $end = time() + $budget; setting_set('zc_drip_until', (string) ($end + 30));
     $log = []; $first = true;
@@ -206,7 +255,7 @@ function zc_drip(int $budget = 150): array
 /** 💧 ONE queued auto reply, right now (the VPS calls this 45-100 s apart, so no PHP process waits on the hosting) */
 function zc_drip_one(): array
 {
-    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || zn_key() === '') return ['sent' => false, 'left' => 0];
+    $c = zc_cfg(); if (!$c['on'] || $c['mode'] !== 'auto' || (zn_key() === '' && rz_key() === '')) return ['sent' => false, 'left' => 0];
     if ((int) (setting_get('zc_drip_until') ?? 0) > time()) return ['sent' => false, 'left' => 1, 'busy' => true];   // the old way is still sending
     $l = zc_items(); if (zc_sent_today($l) >= $c['per_day']) return ['sent' => false, 'left' => 0, 'limit' => true];
     $q = []; foreach ($l as $i => $x) if ($x['st'] === 'draft' && !empty($x['auto']) && empty($x['err']) && $x['at'] >= time() - ZC_FRESH) $q[] = $i;
@@ -226,6 +275,11 @@ function zc_drip_left(): int
 function zc_send(array &$x): ?string
 {
     if ($x['st'] === 'sent') return null;
+    if (($x['src'] ?? '') === 'rz') {   // 📘📸 Facebook / Instagram: a reply in the comment's thread (Rizamo puts it under the comment)
+        [$code, $j] = rz_api('POST', '/inbox/threads/' . rawurlencode((string) $x['thread']) . '/messages', ['text' => mb_substr($x['reply'], 0, 2000)], null, ['Idempotency-Key: zc-' . md5($x['id'] . '|' . $x['reply'])], 30);
+        if (in_array($code, [200, 201], true) && ($j['delivery'] ?? '') !== 'failed') { $x['st'] = 'sent'; $x['sent_at'] = time(); $x['err'] = ''; return null; }
+        return $x['err'] = $code === 403 ? 'The Rizamo key needs inbox:write (make a new key with inbox:read + inbox:write).' : (($j['deliveryError'] ?? '') !== '' && $j['deliveryError'] !== null ? 'Rizamo: ' . mb_substr((string) $j['deliveryError'], 0, 200) : rz_err($code, $j));
+    }
     $body = ['accountId' => $x['acct'], 'message' => $x['reply'], 'commentId' => $x['id']];
     $key = zn_key(); if ($key === '') return $x['err'] = 'No Zernio key saved.';
     $base = in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('ZN_TEST_URL') ? getenv('ZN_TEST_URL') : 'https://zernio.com/api/v1';   // local tests only
@@ -239,7 +293,7 @@ function zc_send(array &$x): ?string
 function zc_tick(bool $force = false): array
 {
     $c = zc_cfg();
-    if (!$c['on'] || zn_key() === '' || !zn_chans()) return [];
+    if (!$c['on'] || !zc_chans()) return [];
     if (!$force && time() - (int) (setting_get('zc_last') ?? 0) < 1800) return [];
     setting_set('zc_last', (string) time());
     $log = zc_pull();

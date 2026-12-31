@@ -1,5 +1,5 @@
 <?php
-// 💬 YouTube comments (through Zernio): the agent's AI writes a reply for each new comment — you send it (or it sends by itself in auto mode).
+// 💬 Comments (YouTube through Zernio, Facebook + Instagram through Rizamo): the agent's AI writes a reply for each new comment — you send it (or it sends by itself in auto mode).
 require __DIR__ . '/../_boot.php';
 $admin = require_login();
 
@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json(['error' => 'unknown']);
 }
 
-$c = zc_cfg(); $l = array_reverse(zc_items()); $chIdx = array_flip(array_column(zn_chans(), 'name')); $chans = zn_chans(); $ready = zn_key() !== '' && $chans;
+$c = zc_cfg(); $l = array_reverse(zc_items()); $chans = zc_chans(); $chIdx = array_flip(array_column($chans, 'name')); $chIcon = array_column($chans, 'icon', 'name'); $ready = (bool) $chans;
 $err = (string) (setting_get('zc_err') ?? ''); $last = (int) (setting_get('zc_last') ?? 0);
 $tabs = ['wait' => ['✍️ দেখার বাকি', ['draft', 'new']], 'ask' => ['✋ তোমার জন্য', ['ask']], 'sent' => ['✅ রিপ্লাই গেছে', ['sent']], 'skip' => ['🚫 বাদ', ['skip', 'done']]];
 $cnt = []; foreach ($tabs as $t => $d) $cnt[$t] = count(array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)));
@@ -52,7 +52,7 @@ page_start('Comments', 'comments', $admin);
   <p class="muted">প্রতি ৩০ মিনিটে তোমার চ্যানেলগুলোর নতুন কমেন্ট আসে, আর এজেন্ট প্রতিটার রিপ্লাই লিখে রাখে। স্প্যাম বা গালিতে কখনো রিপ্লাই হয় না; ব্যবসা বা ব্যক্তিগত প্রশ্ন তোমার জন্য রাখা থাকে।</p>
 </div></div>
 
-<?php if (!$ready): ?><section class="card"><p>⚠️ আগে <a href="bpost.php">📤 অটো আপলোড → সেটিং → 1b · Zernio</a>-তে key আর YouTube চ্যানেল কানেক্ট করো।</p></section><?php endif; ?>
+<?php if (!$ready): ?><section class="card"><p>⚠️ আগে <a href="bpost.php">📤 অটো আপলোড → সেটিং</a>-এ Zernio (YouTube) বা Rizamo (Facebook + Instagram) key দাও।</p></section><?php endif; ?>
 <?php $all = zc_items(); $today = date('Y-m-d'); $newToday = count(array_filter($all, fn ($x) => date('Y-m-d', $x['at']) === $today)); $sentT = zc_sent_today($all); $pctS = min(100, round($sentT / max(1, $c['per_day']) * 100)); ?>
 <section class="card dg-strip">
   <div class="dg-st"><label class="bp-switch"><input type="checkbox" id="zcOn" <?= $c['on'] ? 'checked' : '' ?>> <span></span></label>
@@ -74,7 +74,7 @@ page_start('Comments', 'comments', $admin);
     <?php $rows = array_filter($l, fn ($x) => in_array($x['st'], $d[1], true)); if (!$rows): ?><p class="muted small">এখানে কিছু নেই।</p><?php endif;
     foreach (array_slice($rows, 0, 80) as $x): ?>
     <div class="zc-it" data-id="<?= e($x['id']) ?>" data-chan="<?= e($x['chan']) ?>">
-      <div class="muted small"><span class="dg-chip <?= ($chIdx[$x['chan']] ?? 0) % 2 ? 'dg-c2' : 'dg-c1' ?>">▶️ <?= e($x['chan']) ?></span> <?= e(mb_substr(zc_plain($x['video']), 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
+      <div class="muted small"><span class="dg-chip <?= ($chIdx[$x['chan']] ?? 0) % 2 ? 'dg-c2' : 'dg-c1' ?>"><?= $chIcon[$x['chan']] ?? '▶️' ?> <?= e($x['chan']) ?></span> <?= e(mb_substr(zc_plain($x['video']), 0, 70)) ?> · <?= date('d M g:i A', $x['at']) ?><?= $x['url'] ? ' · <a href="' . e($x['url']) . '" target="_blank" rel="noopener">open ↗</a>' : '' ?></div>
       <div class="dg-bub"><b><?= e($x['who']) ?>:</b> <?= nl2br(e(zc_plain($x['text']))) ?></div>
       <?php if ($x['st'] === 'new'): ?><div class="muted small">✍️ রিপ্লাই লেখা হচ্ছে…</div>
       <?php elseif ($x['st'] === 'sent'): ?><div class="dg-bub rep">↩️ <?= e($x['reply']) ?> <span class="muted small">· <?= date('d M g:i A', (int) ($x['sent_at'] ?? 0)) ?></span></div>
@@ -119,7 +119,7 @@ page_start('Comments', 'comments', $admin);
   <?php if ($chans): $CS = zc_chan_st(); $today = date('Y-m-d'); ?><div class="zc-chans"><?php foreach ($chans as $ch): $id = $ch['id']; $st = $CS[$id] ?? null; $off = in_array($id, $c['skip'], true);
       $nSent = count(array_filter($l, fn ($x) => ($x['acct'] ?? '') === $id && $x['st'] === 'sent' && date('Y-m-d', (int) ($x['sent_at'] ?? 0)) === $today));
       $nWait = count(array_filter($l, fn ($x) => ($x['acct'] ?? '') === $id && in_array($x['st'], ['new', 'draft'], true))); ?>
-    <label style="display:flex;flex-direction:column;align-items:flex-start;gap:2px"><span><input type="checkbox" class="zcCh" value="<?= e($id) ?>" <?= $off ? '' : 'checked' ?>> ▶️ <b><?= e($ch['name']) ?></b></span>
+    <label style="display:flex;flex-direction:column;align-items:flex-start;gap:2px"><span><input type="checkbox" class="zcCh" value="<?= e($id) ?>" <?= $off ? '' : 'checked' ?>> <?= $ch['icon'] ?> <b><?= e($ch['name']) ?></b></span>
       <small class="dg-muted"><?= $off ? '⛔ বন্ধ — টিক দিলে এই চ্যানেলেও রিপ্লাই যাবে' : 'আজ রিপ্লাই ' . $nSent . 'টা · অপেক্ষায় ' . $nWait . 'টা' . ($st ? ' · শেষ চেক ' . e(date('g:i A', (int) $st['at'])) . ' (' . (int) ($st['videos'] ?? 0) . 'টা ভিডিও, নতুন কমেন্ট ' . (int) $st['found'] . 'টা)' : ' · এখনো চেক হয়নি') ?></small>
       <?php if ($st && ($st['err'] ?? '') !== ''): ?><small style="color:#f87171">⚠️ <?= e($st['err']) ?></small><?php endif; ?></label><?php endforeach; ?></div><?php endif; ?>
   <div class="dg-muted">শুধু গত ৩ দিনের কমেন্টে রিপ্লাই হয়। একই কমেন্টে কখনো দুইবার না।</div>
@@ -170,7 +170,7 @@ page_start('Comments', 'comments', $admin);
   $('zcPdSave').addEventListener('click', save);
   $('zcPd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
   document.querySelectorAll('#zcOn,[name=zcMode],#zcPd,.zcCh').forEach((el) => el.addEventListener('change', () => {
-    if (el.value === 'auto' && el.checked && !confirm('The replies will go to YouTube without you checking them. OK?')) { document.querySelector('[name=zcMode][value=review]').checked = true; return; }
+    if (el.value === 'auto' && el.checked && !confirm('The replies will go to YouTube / Facebook / Instagram without you checking them. OK?')) { document.querySelector('[name=zcMode][value=review]').checked = true; return; }
     save();
   }));
   if ($('zcChF')) $('zcChF').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return;
