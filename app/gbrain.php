@@ -453,10 +453,9 @@ function gb_comments_tick(int $budget = 25): array
 
 // ---------- ⏱ the tick (with the Auto Upload cron) ----------
 function gb_tick(int $budget = 40): array
-{
+{   // (no Buffer key any more: the Zernio numbers, reports and posting times go on without it)
     $log = []; $t0 = time();
-    if (bp_key() === '') return $log;
-    if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = gb_pull(); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); if (function_exists('vi_tick')) $log = array_merge($log, vi_tick()); }   // ⚡ every hour · 🎬 video insights
+    if (time() - (int) (setting_get('gb_pulled') ?? 0) >= 3300) { $r = bp_key() !== '' ? gb_pull() : ['n' => 0]; setting_set('gb_pulled', (string) time()); $log[] = isset($r['error']) ? '🧠 ' . $r['error'] : '🧠 numbers updated'; gb_learn(); $log = array_merge($log, zs_pull()); zs_snap(); if (function_exists('vi_tick')) $log = array_merge($log, vi_tick()); }   // ⚡ every hour · 🎬 video insights
     elseif ((int) (gb_load('learn')['ver'] ?? 0) !== GB_LEARN_V) { gb_learn(); $log[] = '🧠 learned again (new way of counting)'; }
     if (function_exists('nv_tick')) $log = array_merge($log, nv_tick());   // 🎬 a new video came in → the plan for the next one to the app
     if (function_exists('st_run')) foreach (st_run() as $tg) $log[] = '⏰ posting time' . ($tg !== '' ? ' @' . $tg : '');   // ⏰ smart posting time (once a day)

@@ -103,3 +103,35 @@ function rz_status(string $id): ?array
 }
 
 function rz_delete(string $id): bool { [$code] = rz_api('DELETE', '/posts/' . rawurlencode($id)); return ($code >= 200 && $code < 300) || $code === 404; }
+
+/** 📘📸 the Rizamo Facebook / Instagram accounts as channels you can tick ("rz-<accountId>") */
+function rz_chans(): array
+{
+    if (rz_key() === '') return [];
+    $out = [];
+    foreach (rz_accts() as $a) if (in_array($a['network'], ['facebook', 'instagram'], true)) $out[] = ['id' => 'rz-' . $a['id'], 'name' => $a['name'], 'service' => $a['network'], 'avatar' => $a['avatar'], 'via' => 'rizamo'];
+    return $out;
+}
+function rz_acc(string $id): ?array { foreach (rz_accts() as $a) if ($a['id'] === $id && $a['status'] !== 'disconnected' && $a['profileId'] !== '') return $a; return null; }
+
+/** 🔌 the owner left Buffer (Dec 2026): once Rizamo has accounts, forget the Buffer key and put the Rizamo account of the same network
+ *  where a Buffer Facebook / Instagram channel was ticked (main channel + every @tag). YouTube was only through Zernio already. Runs once. */
+function rz_leave_buffer(): ?string
+{
+    if (setting_get('bp_left') || !rz_chans()) return null;
+    $bch = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+    $svc = []; foreach ($bch as $ch) $svc[(string) $ch['id']] = (string) $ch['service'];
+    $map = function (array $ids) use ($svc): array {
+        $out = [];
+        foreach ($ids as $id) {
+            if (str_starts_with((string) $id, 'rz-')) { $out[] = $id; continue; }
+            $s = $svc[$id] ?? ''; if (!in_array($s, ['facebook', 'instagram'], true)) continue;   // Buffer YouTube → gone (Zernio does YouTube)
+            if ($a = rz_for($s)) $out[] = 'rz-' . $a['id'];
+        }
+        return array_values(array_unique($out));
+    };
+    $c = bp_cfg(); $c['channels'] = $map((array) $c['channels']); $c['yt_zernio'] = true; bp_cfg_save($c);
+    $r = bp_routes(); foreach ($r as &$x) $x['buffer'] = $map((array) ($x['buffer'] ?? [])); unset($x); bp_routes_save($r);
+    setting_set('buffer_key', ''); setting_set('bp_chans', '[]'); setting_set('bp_left', (string) time());
+    return '🔌 Buffer disconnected — Facebook + Instagram now through Rizamo';
+}

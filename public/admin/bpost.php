@@ -146,7 +146,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $json(['error' => 'unknown'], 400);
 }
 
-$cfg = bp_cfg(); $key = bp_key(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+rz_leave_buffer();
+$cfg = bp_cfg(); $key = bp_key(); $chans = array_merge($key !== '' ? (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: []) : [], rz_chans());   // 📘📸 Rizamo accounts are channels too
 $zkey = zn_key(); $zchans = zn_chans(); $rzkey = rz_key(); $rzaccts = rz_accts(); $routes = bp_routes(); $main = bp_route('');
 $cron = 'curl -s "https://' . bp_host() . '/api/bptick.php?k=' . bp_token() . '" > /dev/null';
 $inbox = bp_dir('inbox');
@@ -186,11 +187,11 @@ page_start('Auto Upload', 'bpost', $admin);
 </div></details>
 <?php endif; ?>
 
-<details class="dg-fold"><summary>⚙️ সেটিং — Buffer, Zernio, সময়, ট্যাগ, ফোন</summary><div class="dg-in">
+<details class="dg-fold"><summary>⚙️ সেটিং — চ্যানেল, Zernio, Rizamo, সময়, ট্যাগ, ফোন</summary><div class="dg-in">
 <div class="bp-grid">
 <section class="card">
-  <h2>🔑 1 · Buffer</h2>
-  <p class="muted small">Buffer → <b>Settings → API</b> → create a key, then paste it here (never in a chat).</p>
+  <h2>🔑 1 · Channels to post on</h2>
+  <p class="muted small">Tick the Facebook / Instagram to post on — your Rizamo accounts (1c) show here. Buffer is not used any more (leave its key empty; only if you ever go back: Buffer → Settings → API → key).</p>
   <div class="bp-row"><input type="password" id="bpKey" placeholder="<?= $key !== '' ? '•••••••• saved — paste a new one to change' : 'Paste your Buffer API key' ?>" autocomplete="off"><button class="btn btn-blue" id="bpKeySave" type="button">💾 Save &amp; connect</button></div>
   <div id="bpChans" class="bp-chans"></div>
   <p class="muted small">Tick the channels to post on. <button class="btn btn-ghost btn-sm" id="bpReload" type="button">↻ Load channels again</button></p>
@@ -312,7 +313,7 @@ page_start('Auto Upload', 'bpost', $admin);
   };
   let LIM = {};
   drawCh();
-  if (CH.length) post({ do: 'limits' }).then((j) => { if (j.limits) { LIM = j.limits; drawCh(); dash(); } });
+  if (CH.some((c) => !String(c.id).startsWith('rz-'))) post({ do: 'limits' }).then((j) => { if (j.limits) { LIM = j.limits; drawCh(); dash(); } });
   $('bpChans').addEventListener('change', (e) => { e.target.closest('.bp-ch').classList.toggle('on', e.target.checked); saveCfg(); });
   $('bpKeySave').addEventListener('click', async () => { const k = $('bpKey').value.trim(); if (!k) return alert('Paste the key first.');
     $('bpKeySave').disabled = true; const j = await post({ do: 'key', key: k }); $('bpKeySave').disabled = false;

@@ -88,7 +88,7 @@ function bp_route(string $tag): array
         return $r + ['fallback' => false];
     }
     $c = bp_cfg();
-    $nm = 'Main channel';
+    $nm = $c['zyt'] !== '' && function_exists('zn_chan_name') ? zn_chan_name($c['zyt']) : 'Main channel';
     foreach (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [] as $ch) if ($ch['service'] === 'youtube' && in_array($ch['id'], $c['channels'], true)) { $nm = $ch['name']; break; }
     return ['tag' => '', 'name' => $nm, 'zyt' => $c['zyt'], 'buffer' => $c['channels'], 'times' => $c['times'], 'per_day' => $c['per_day'], 'fallback' => true];
 }
@@ -874,7 +874,8 @@ function bp_tick(int $budget = 40): array
         foreach ($l as $x) foreach ((array) ($x['posts'] ?? []) as $ck => $p) if (!empty($p['id'])) foreach (bp_ledger_keys($x, (string) $ck) as $k) $L[$k] = ['pid' => (string) $p['id'], 'vid' => $x['id'], 't' => time(), 'title' => mb_substr((string) $x['title'], 0, 80)];
         return $L;
     });
-    $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+    if ($m = rz_leave_buffer()) $log[] = $m;
+    $chans = array_merge(bp_key() !== '' ? (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: []) : [], rz_chans());   // 📘📸 Rizamo accounts are channels too
     $taken = bp_taken($l);
     $zOk = function_exists('zn_key') && zn_key() !== '';
     foreach ($l as &$v) {
@@ -933,7 +934,7 @@ function bp_tick(int $budget = 40): array
         if ($v['status'] === 'ready' && $c['on'] && ($vCh || ($zyt !== '' && !$R['fallback'])) && $v['at'] - time() < 86400) {
             if ($v['at'] < time() + 5 * 60) { unset($taken[(int) $v['at']]); $v['at'] = bp_next_slot($taken, $rt); $taken[$v['at']] = $rt; continue; }   // missed its time → the next free slot
             $errs = []; $toZ = $zyt !== '' && (!$R['fallback'] || !empty($c['yt_zernio']));   // a Zernio-only channel, or "YouTube only through Zernio" — also when YouTube is not in Buffer any more
-            $bufCh = array_values(array_filter($vCh, fn ($ch) => !rz_for($ch['service'])));   // 📘📸 Facebook / Instagram through Rizamo don't ask Buffer
+            $bufCh = array_values(array_filter($vCh, fn ($ch) => !str_starts_with($ch['id'], 'rz-') && !rz_for($ch['service'])));   // 📘📸 Facebook / Instagram through Rizamo don't ask Buffer
             $lim = $bufCh ? (bp_limits(array_column($bufCh, 'id'), (int) $v['at']) ?? []) : [];
             foreach ($vCh as $ch) {
                 if (!empty($v['posts'][$ch['id']]['id']) || in_array($v['posts'][$ch['id']]['st'] ?? '', ['limit', 'zernio'], true)) continue;
@@ -941,7 +942,7 @@ function bp_tick(int $budget = 40): array
                     $v['posts'][$ch['id']] = ['id' => '', 'svc' => 'youtube', 'name' => $ch['name'], 'st' => 'zernio'];
                     $toZ = true; continue;
                 }
-                if ($ra = rz_for($ch['service'])) {   // 📘📸 Facebook / Instagram through Rizamo (no Buffer)
+                if ($ra = (str_starts_with($ch['id'], 'rz-') ? rz_acc(substr($ch['id'], 3)) : rz_for($ch['service']))) {   // 📘📸 Facebook / Instagram through Rizamo (no Buffer)
                     if ($hit = bp_ledger_hit($v, $ch['id'])) {   // 📒 already on this channel → never twice
                         $v['posts'][$ch['id']] = ['id' => (string) $hit['pid'], 'svc' => $ch['service'], 'name' => $ch['name'], 'st' => 'scheduled'];
                         $log[] = "🛑 {$ch['name']}: “{$v['title']}” was already sent there — not sent again";
@@ -1025,6 +1026,7 @@ function bp_tick(int $budget = 40): array
                 if (in_array($p['st'], ['sent', 'error', 'limit', 'zernio'], true)) continue;
                 if (($p['via'] ?? '') === 'rizamo') { $z = rz_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
                 elseif (($p['via'] ?? '') === 'zernio') { $z = zn_status($p['id']); if ($z) { $p['st'] = $z['st']; if ($z['url'] !== '') $p['url'] = $z['url']; if ($z['st'] === 'error' && $z['err'] !== '') $p['err'] = $z['err']; } }
+                elseif (bp_key() === '' && !empty($p['id'])) { $p['st'] = 'error'; $p['err'] = 'Buffer is disconnected — this post cannot be checked any more'; }
                 elseif (time() >= (int) ($p['chk'] ?? 0) && bp_spare(15)) {   // 🚦 Buffer: right after its time, then less and less often (10, 20, 40, 60 min …)
                     $s = bp_post_status($p['id']); if ($s) $p['st'] = $s;
                     $nn = (int) ($p['chkn'] ?? 0); $p['chkn'] = $nn + 1; $p['chk'] = time() + min(3600, 600 * (2 ** $nn));

@@ -148,9 +148,9 @@ function ag_read(string $name, array $in): string
     $j = fn ($x) => json_encode($x, JSON_UNESCAPED_UNICODE);
     switch ($name) {
         case 'uploads_overview':
-            $c = bp_cfg(); $chans = json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: [];
+            $c = bp_cfg(); $chans = array_merge(bp_key() !== '' ? (json_decode((string) (setting_get('bp_chans') ?? '[]'), true) ?: []) : [], rz_chans());
             $use = array_values(array_filter($chans, fn ($ch) => in_array($ch['id'], $c['channels'], true)));
-            $lim = bp_limits(array_column($use, 'id')) ?? [];
+            $bu = array_values(array_filter($use, fn ($ch) => !str_starts_with($ch['id'], 'rz-'))); $lim = $bu ? (bp_limits(array_column($bu, 'id')) ?? []) : [];
             $vids = array_map(fn ($v) => ['id' => $v['id'], 'file' => $v['name'], 'topic' => $v['about'], 'status' => $v['status'], 'WRITE_ITS_TITLE_NOW' => $v['status'] === 'new' && !empty($v['ask_agent']), 'title' => $v['title'], 'made_in_roblox' => bp_roblox($v), 'description' => mb_substr($v['desc'], 0, 400), 'facebook_caption' => mb_substr((string) ($v['fb'] ?? ''), 0, 300), 'instagram_caption' => mb_substr((string) ($v['ig'] ?? ''), 0, 300),
                 'made_on_phone' => !empty($v['phone_time']) ? date('Y-m-d H:i', (int) $v['phone_time']) : null, 'received' => date('Y-m-d H:i', (int) $v['added']), 'fingerprint' => (string) ($v['fp'] ?? ''), 'size_mb' => round($v['size'] / 1048576, 1),
                 'time' => $v['at'] ? date('Y-m-d H:i', (int) $v['at']) : null, 'time_for_viewers' => $v['at'] ? ag_viewer_time((int) $v['at']) : null, 'title_by' => $v['src'], 'platforms' => array_values(array_map(fn ($p) => $p['svc'] . ':' . $p['st'], (array) $v['posts'])), 'error' => $v['err'], 'youtube_channel' => bp_route((string) ($v['route'] ?? ''))['name'], 'seen_in_video' => $v['seen'] ?? null, 'COPY_OF' => ($tw = bp_twin(bp_list(), $v)) ? $tw['id'] . ' (' . $tw['status'] . ')' : null], array_slice(array_reverse(bp_list()), 0, 25));
