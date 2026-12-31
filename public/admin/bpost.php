@@ -115,22 +115,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         bp_put($w);   // into the NEWEST list — the AI took a while, other videos may have changed meanwhile
         $json(['ok' => true, 'title' => $w['title'], 'note' => $notBack ? 'Could not take back the old post on: ' . implode(', ', $notBack) . ' — that one keeps the old text.' : '']);
     }
-    if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now'], true)) {
+    // 🕒 a new time: posts still waiting on the old time are taken back, so every platform goes at the new time (posted ones stay)
+    $retime = function (array &$v): void {
+        foreach ($v['posts'] as $pk => $p) {
+            if (($p['st'] ?? '') !== 'scheduled' || empty($p['id'])) { if (in_array($p['st'] ?? '', ['error', 'limit', 'zernio'], true)) unset($v['posts'][$pk]); continue; }
+            $ok = ($p['via'] ?? '') === 'zernio' ? zn_delete($p['id']) : (($p['via'] ?? '') === 'rizamo' ? rz_delete($p['id']) : false);
+            if ($ok) { unset($v['posts'][$pk]); bp_ledger_del($v, (string) $pk); }
+        }
+    };
+    if (in_array($do, ['edit', 'regen', 'del', 'retry', 'now', 'retime'], true)) {
         $l = bp_list(); $k = $find($l, $id); if ($k === null) $json(['error' => 'Unknown video']);
         $v = &$l[$k];
-        if (in_array($v['status'], ['sent', 'posted'], true) && $do !== 'del') $json(['error' => 'Already sent to Buffer — change it in Buffer.']);
+        if (in_array($v['status'], ['sent', 'posted'], true) && !in_array($do, ['del', 'now', 'retime'], true)) $json(['error' => 'Already scheduled — take it back in Zernio / Rizamo to change it.']);
+        if ($do === 'now' && ($v['status'] === 'posted' || !empty($v['gone']))) $json(['error' => 'Already posted everywhere.']);
+        if (in_array($do, ['now', 'retime'], true) && $v['status'] === 'sent') $v['status'] = 'ready';   // scheduled → taken back below and sent again for the new time
+        if ($do === 'retime') {   // 🕒 your own time for a video that is already scheduled
+            $ts = strtotime((string) ($_POST['at'] ?? '') . ' Asia/Dhaka');
+            if (!$ts || $ts <= time() + 600) $json(['error' => 'সময়টা এখন থেকে অন্তত ১০ মিনিট পরে দিন (তাড়াতাড়ি চাইলে 🚀 এখনই পোস্ট চাপুন)।']);
+            $retime($v); $v['at'] = $ts; $v['tries'] = 0; $v['own_time'] = 1;
+        }   // 🚀 scheduled for later → taken back below and sent again for now
         if ($do === 'edit') {
             $v['title'] = mb_substr(trim((string) ($_POST['title'] ?? $v['title'])), 0, 95);
             $v['desc'] = mb_substr(trim((string) ($_POST['desc'] ?? $v['desc'])), 0, 4500);
             if (isset($_POST['fb'])) $v['fb'] = mb_substr(trim((string) $_POST['fb']), 0, 2000);
             if (isset($_POST['ig'])) $v['ig'] = mb_substr(trim((string) $_POST['ig']), 0, 2100);
-            if (!empty($_POST['at']) && ($ts = strtotime((string) $_POST['at'] . ' Asia/Dhaka')) && $ts > time() + 600) $v['at'] = $ts;
+            if (!empty($_POST['at'])) {   // 🕒 your own time
+                $ts = strtotime((string) $_POST['at'] . ' Asia/Dhaka');
+                if (!$ts || $ts <= time() + 600) $json(['error' => 'সময়টা এখন থেকে অন্তত ১০ মিনিট পরে দিন (তাড়াতাড়ি চাইলে 🚀 এখনই পোস্ট চাপুন)।']);
+                if ($ts !== (int) $v['at']) { $retime($v); $v['at'] = $ts; $v['tries'] = 0; $v['own_time'] = 1; }
+            }
             if ($v['status'] === 'new' && $v['title'] !== '') $v['status'] = 'ready';
         }
         if ($do === 'regen') { @set_time_limit(90); $ff = bp_dir('frames') . '/' . $v['id'] . '.json'; bp_write($v, is_file($ff) ? (array) json_decode((string) file_get_contents($ff), true) : []); if ($v['status'] === 'new') $v['status'] = 'ready'; }
         if ($do === 'retry' && ($d = bp_twin($l, $v))) $json(['error' => 'This is a copy of “' . ($d['title'] ?: $d['name']) . '” — not sent again.']);
         if ($do === 'retry') { $v['status'] = $v['title'] !== '' ? 'ready' : 'new'; $v['tries'] = 0; $v['err'] = ''; if ($v['at'] < time() + 600) $v['at'] = 0; }
-        if ($do === 'now') { $v['at'] = time() + 16 * 60; if ($v['status'] === 'new') { bp_write($v, []); $v['status'] = 'ready'; } }
+        if ($do === 'now') { $retime($v); $v['at'] = time() + 7 * 60; $v['tries'] = 0; $v['own_time'] = 1; if ($v['status'] === 'new') { @set_time_limit(150); bp_write($v, []); $v['status'] = 'ready'; } }   // 🚀 in about 7 minutes (Rizamo needs 5 ahead)
         if ($do === 'del') {
             foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') === 'zernio') zn_delete($p['id']);
             foreach ($v['posts'] as $p) if (($p['st'] ?? '') === 'scheduled' && ($p['via'] ?? '') === 'rizamo') rz_delete($p['id']);
@@ -140,6 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($v);
         if ($do === 'del') bp_mutate(fn (array $L) => array_values(array_filter($L, fn ($x) => $x['id'] !== $id)));
         else bp_put($l[$k]);   // only this video, into the newest list
+        if (in_array($do, ['now', 'retime'], true)) { @set_time_limit(240); bp_tick(200); }   // 🚀 send it to Zernio / Rizamo right away (not at the next 10-minute check)
         $json(['ok' => true]);
     }
     if ($do === 'tick') { @set_time_limit(90); $log = bp_tick(35); $json(['log' => $log, 'list' => array_map(fn ($v) => $v + ['url' => '/api/bpvid.php/' . $v['id'] . '-' . bp_sig($v['id']) . '.' . $v['ext']], array_map(fn ($v) => array_diff_key($v, ['frames' => 1]) + ['hf' => is_file(bp_dir('frames') . '/' . $v['id'] . '.json')], bp_list()))]); }
@@ -486,8 +506,8 @@ page_start('Auto Upload', 'bpost', $admin);
         ${v.ai_err ? `<div class="err">🧠 AI লিখতে পারেনি${v.ai_tries && v.status === 'new' ? ` (আবার চেষ্টা করবে · ${v.ai_tries}/8)` : ''}: ${esc(v.ai_err)}</div>` : ''}
         ${!v.seen && v.seen_err ? `<div class="err">👀 ফ্রেম দেখতে পারেনি: ${esc(v.seen_err)}</div>` : ''}
         ${v.err ? `<div class="err">⚠️ ${esc(v.err)}</div>` : ''}
-        <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">⏫ Post in 15 min</button>`}
-          ${lock && !v.gone && v.at > Date.now() / 1000 + 1200 && !Object.values(v.posts || {}).some((p) => !['scheduled', 'zernio', 'limit', 'error', ''].includes(p.st || '')) ? '<button data-a="airewrite" type="button">✨ AI দিয়ে আবার লেখো</button>' : ''}<button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
+        <div class="acts">${lock ? '' : `<button data-a="save" type="button">💾 Save</button><input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="regen" type="button">✨ New title</button><button data-a="now" type="button">🚀 এখনই পোস্ট</button>`}
+          ${lock && v.status === 'sent' && !v.gone && v.at > Date.now() / 1000 + 600 ? `<input type="datetime-local" class="at" value="${local(v.at)}" style="width:auto"><button data-a="retime" type="button">🕒 এই সময়ে পোস্ট</button><button data-a="now" type="button">🚀 এখনই পোস্ট</button>` : ''}${lock && !v.gone && v.at > Date.now() / 1000 + 1200 && !Object.values(v.posts || {}).some((p) => !['scheduled', 'zernio', 'limit', 'error', ''].includes(p.st || '')) ? '<button data-a="airewrite" type="button">✨ AI দিয়ে আবার লেখো</button>' : ''}<button data-a="cpt" type="button">📋 Title</button><button data-a="cpd" type="button">📋 Description</button>
           ${v.status === 'error' ? '<button data-a="retry" type="button">🔁 Try again</button>' : ''}<button data-a="del" type="button">🗑</button></div></div></div>`;
   };
   const render = (list) => {
@@ -506,10 +526,12 @@ page_start('Auto Upload', 'bpost', $admin);
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('.bp-it button[data-a]'); if (!b) return; const it = b.closest('.bp-it'), id = it.dataset.id, a = b.dataset.a, v = LIST.find((x) => x.id === id);
     if (a === 'cpt') return copyTxt(v.title, b); if (a === 'cpd') return copyTxt(v.desc, b);
-    if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its posts in Buffer)' : '') + '?')) return;
+    if (a === 'del' && !confirm('Delete this video' + (v.status === 'sent' ? ' (and its scheduled posts)' : '') + '?')) return;
+    if (a === 'now' && !confirm('এখনই পোস্ট করবে? প্রায় ৭ মিনিট পরে সব প্ল্যাটফর্মে যাবে (যেগুলোতে আগেই গেছে সেগুলো বাদে)।')) return;
     if (a === 'airewrite' && !confirm('AI ভিডিওটা দেখে নতুন টাইটেল আর ডিসক্রিপশন লিখবে। পুরনো শিডিউল বাতিল হয়ে নতুন লেখা দিয়ে আবার শিডিউল হবে। চালাবো?')) return;
-    b.disabled = true; if (a === 'airewrite') b.textContent = '⏳ AI দেখছে… (৩০–৬০ সেকেন্ড)';
+    b.disabled = true; if (a === 'now') b.textContent = '⏳ পাঠাচ্ছে… (১–২ মিনিট)'; if (a === 'airewrite') b.textContent = '⏳ AI দেখছে… (৩০–৬০ সেকেন্ড)';
     const d = { do: a === 'save' ? 'edit' : a, id };
+    if (a === 'retime') { const at = it.querySelector('.at').value; if (!at) { b.disabled = false; return alert('আগে সময়টা বেছে নিন।'); } d.at = at.replace('T', ' '); b.textContent = '⏳ বদলাচ্ছে…'; }
     if (a === 'save') { d.title = it.querySelector('.ti').value; d.desc = it.querySelector('.de').value; d.fb = it.querySelector('.fbt').value; d.ig = it.querySelector('.igt').value; const at = it.querySelector('.at').value; if (at) d.at = at.replace('T', ' '); }
     const j = await post(d); if (j.error) alert(j.error); else if (j.note) alert(j.note); load();
   });
